@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-  addRacer, createKartState, KART_TICK_RATE, LAPS, MAX_RACERS, MIN_FIELD, removeRacer, setInput, startRace, stepKartEngine, type KartState,
+  addRacer, BOT_LEVELS, createKartState, humans, KART_TICK_RATE, LAPS, MAX_RACERS, MIN_FIELD, removeRacer, selectBotLevel, setInput, startRace, stepKartEngine, type KartState,
 } from "../src/games/turbo-kartel/engine";
 import { Rooms } from "../src/games/turbo-kartel/host";
 import type { Conn } from "../src/games/types";
@@ -10,8 +10,9 @@ function rng(seed: number) {
   return () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
 }
 
-function race(trackIndex: number, seed = 7): KartState {
+function race(trackIndex: number, seed = 7, level = 4): KartState {
   const s = createKartState(rng(seed));
+  s.botLevel = level;
   s.trackIndex = trackIndex;
   s.track = TRACKS[trackIndex];
   addRacer(s, "p1", "Test");
@@ -156,4 +157,37 @@ test("Räume: Reconnect behält den Platz, kaputte Eingaben schaden nicht, leere
   rooms.tick();
   rooms.join(tv);
   expect(rooms.open()[0].players).toEqual([]);
+});
+
+test("Bots werden von Stufe zu Stufe schneller und kommen auch langsam über jede Lücke", () => {
+  for (const i of TRACKS.keys()) {
+    let before = 0;
+    for (const level of BOT_LEVELS.keys()) {
+      const s = race(i, 7, level);
+      let falls = 0;
+      while (s.phase !== "finished") {
+        stepKartEngine(s);
+        falls += s.events.filter((e) => e.t === "fall" && s.karts.get(e.id)!.bot).length;
+      }
+      const bots = [...s.karts.values()].filter((k) => k.bot);
+      const share = bots.reduce((a, k) => a + k.dist, 0) / bots.length / (TRACKS[i].length * LAPS);
+      expect(falls).toBeLessThan(4);
+      if (level < 3) {
+        expect(share).toBeGreaterThan(before + 0.03);
+        expect(humans(s)[0].place).toBe(1);
+      }
+      before = share;
+    }
+  }
+});
+
+test("Stärke der Bots lässt sich nur zwischen den Rennen und nur gültig wählen", () => {
+  const s = createKartState(rng(1));
+  for (const bad of [-1, 99, NaN, 1.5]) selectBotLevel(s, bad);
+  expect(BOT_LEVELS[s.botLevel]).toBe("Leicht");
+  selectBotLevel(s, 0);
+  addRacer(s, "p1");
+  startRace(s);
+  selectBotLevel(s, 5);
+  expect(s.botLevel).toBe(0);
 });

@@ -8,6 +8,9 @@ Aufbau-Strategie für 1 bis 6 Spieler. Jedes Handy ist ein vollwertiger Spieler,
 2. „Neue Runde mit anderen“. Die anderen scannen den QR-Code im selben WLAN oder Hotspot.
 3. Computergegner und Teams einstellen, starten.
 
+Computergegner gibt es in sechs Stärken, Antippen schaltet weiter: Kinderleicht (baut keine Truppen, greift nie an), Sehr leicht, Leicht
+(Vorgabe), Mittel, Schwer, Extrem. Die Werte stehen oben in `ai.ts`.
+
 Fernseher: im Browser `http://<handy-ip>:3000/g/winterreich/?room=CODE&watch=1`.
 
 Er zeigt zuerst nur Eckdaten je Spieler: Zeitalter, Einwohner, Gesammeltes, Besiegte und wer schon wen gefunden hat.
@@ -46,3 +49,16 @@ ist ein Trupp eine Einheit. Ruckelt ein Handy, schaltet das Spiel stufenweise Sc
 Frühzeit, Griechen, Römer, Ritter, Kaiser. Jedes Zeitalter hat eigene Bauten und Kämpfer (`a1_` bis `a3_` in `world/`, danach ohne
 Vorsilbe) und macht alles 12 % stärker (`AGE_BONUS`). Kosten stehen in `TECHS.age`, das Tempo mit Friedenszeit in `PACES`
 (beides `defs.ts`). Gemessen bei Tempo „Normal“: Griechen nach etwa 6, Römer nach 12, Ritter nach 17, Kaiser nach 25 Minuten.
+
+## Kartengröße
+
+In der Lobby wählbar (`LANDS` in `defs.ts`), Kantenlänge in Kacheln für 2, 3 bis 4 und 5 bis 6 Spieler:
+
+| Größe | 2 | 3 bis 4 | 5 bis 6 |
+| --- | --- | --- | --- |
+| Mittel | 64 | 80 | 96 |
+| Groß (Vorgabe) | 90 | 112 | 132 |
+| Riesig | 120 | 144 | 168 |
+
+Größere Karten bekommen zusätzliche Gold- und Beerenfunde im freien Land, für jeden Spieler an entsprechender Stelle (`map.ts`).
+

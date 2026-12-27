@@ -1,6 +1,6 @@
 // src/games/winterreich/sim.ts — komplette Spiellogik. Läuft auf dem Server (Mehrspieler) und im Browser (Solo).
 import {
-  AGE_BONUS, AGE_NAMES, BUILDINGS, DEFAULT_PACE, PACES, CARRY, DT, GATHER_RATE, GIFT_EVERY, GIFT_FIRST, GIFT_LIFE, NODES, POP_CAP,
+  AGE_BONUS, AGE_NAMES, BUILDINGS, DEFAULT_LAND, DEFAULT_PACE, PACES, CARRY, DT, GATHER_RATE, GIFT_EVERY, GIFT_FIRST, GIFT_LIFE, NODES, POP_CAP,
   TECHS, TICK_RATE, UNITS, WONDER_SECONDS,
   type BotLevel, type BuildingType, type Cost, type NodeType, type ResKind, type TechType, type UnitType,
 } from "./defs";
@@ -90,10 +90,10 @@ export class Game {
   /** Bis dahin herrscht Frieden */
   readonly peace: number;
 
-  constructor(setups: PlayerSetup[], seed: number, pace: number = DEFAULT_PACE) {
+  constructor(setups: PlayerSetup[], seed: number, pace: number = DEFAULT_PACE, land: number = DEFAULT_LAND) {
     const tempo = PACES[pace] ?? PACES[DEFAULT_PACE];
     this.eco = tempo.eco; this.mv = tempo.move; this.peace = tempo.peace;
-    this.map = generateMap(setups.length, seed);
+    this.map = generateMap(setups.length, seed, land);
     this.rand = rng(seed ^ 0x5bd1e995);
     const n = this.map.size * this.map.size;
     this.occ = new Int32Array(n);

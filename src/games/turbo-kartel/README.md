@@ -12,7 +12,8 @@ Strecken, Figuren, Module und Musik sind Eigenentwicklungen und entstehen im Cod
 - **Funken:** 5 Stück laden ein Modul auf (Turbo, Magnetfalle, Greifhaken, Schallwelle, Schild).
 - **Drift:** in der Kurve halten, beim Loslassen gibt es Schub (drei Stufen, Farbe der Funken).
 - **Trick:** in der Luft DRIFT antippen, bei der Landung gibt es Schub.
-- Bots füllen auf 6 Fahrer auf, bis zu 10 Menschen. Punkte zählen über die Rennen weiter.
+- Bots füllen auf 6 Fahrer auf, bis zu 10 Menschen. Ihre Stärke wählt man vor dem Rennen: Kinderleicht, Sehr leicht, Leicht (Vorgabe), Mittel, Schwer, Extrem (`BOT_SKILLS` in `engine.ts`).
+- Punkte zählen über die Rennen weiter.
 
 TV-Tasten: `M` Ton, `Q` Grafikstufe, `F` Vollbild. URL: `?q=low|mid|high` legt die Grafikstufe fest,
 sonst regelt sie bei Rucklern selbst herunter. `?watch=1` erzwingt die TV-Ansicht auf kleinen Touch-Geräten.

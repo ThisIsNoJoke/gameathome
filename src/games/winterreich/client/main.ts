@@ -1,6 +1,6 @@
 // client/main.ts — Ablauf im Browser: Startseite, Lobby, Steuerung, Anzeige
 import {
-  AGE_INFO, AGE_NAMES, BOT_LEVELS, PACES, unitName, BUILD_ORDER, BUILDINGS, NODES, SHOUTS, TEAM_COLORS, TECHS, UNITS, WONDER_SECONDS, TICK_RATE,
+  AGE_INFO, AGE_NAMES, BOT_LEVELS, LANDS, PACES, unitName, BUILD_ORDER, BUILDINGS, NODES, SHOUTS, TEAM_COLORS, TECHS, UNITS, WONDER_SECONDS, TICK_RATE,
   type BuildingType, type Cost, type TechType, type UnitType,
 } from "../defs";
 import type { LobbyMsg, SnapMsg, StartMsg, TvMsg } from "../host";
@@ -79,7 +79,7 @@ function backdrop(): void {
   demo = true;
   link = local("", true, receive);
   const h = link.host!;
-  h.seats = [0, 1].map((i) => ({ pid: null, name: "", color: i * 2, team: i, bot: 2 as const, on: true, offAt: 0 }));
+  h.seats = [0, 1].map((i) => ({ pid: null, name: "", color: i * 2, team: i, bot: 5 as const, on: true, offAt: 0 }));
   h.start(4242);
   for (let i = 0; i < 1900; i++) { for (const b of h.bots) b.step(); h.game!.step(); }
   h.game!.events = []; h.game!.gone = [];
@@ -125,10 +125,10 @@ function drawLobby(): void {
   };
   screen.innerHTML = `<div class="card ${link!.local ? "one" : ""}"><h2>${link!.local ? "Gegen Computer" : "Wer spielt mit?"}</h2>
     <div><ul class="seats">${l.seats.map(seat).join("")}</ul>
-      <div class="acts">${l.seats.length < 6 && l.boss ? `<button class="plain" data-a="bot+">Computer hinzufügen</button>` : ""}<button class="plain" ${l.boss ? `data-a="pace"` : "disabled"}>Tempo: ${PACES[l.pace].name}<small>${PACES[l.pace].info}</small></button></div>
+      <div class="acts">${l.seats.length < 6 && l.boss ? `<button class="plain" data-a="bot+">Computer hinzufügen</button>` : ""}<button class="plain" ${l.boss ? `data-a="pace"` : "disabled"}>Tempo: ${PACES[l.pace].name}<small>${PACES[l.pace].info}</small></button><button class="plain" ${l.boss ? `data-a="land"` : "disabled"}>Karte: ${LANDS[l.land].name}<small>${LANDS[l.land].info}</small></button></div>
       <div class="acts"><button class="plain" data-a="leave">Zurück</button>${l.boss ? `<button class="cta" data-a="start">Spiel starten</button>` : ""}</div>
       ${lobbyErr ? `<p class="err">${esc(lobbyErr)}</p>` : ""}
-      <p class="hint">${l.boss ? (teams ? "Gleiche Teamnummer heißt: ihr spielt zusammen." : l.seats.some((q) => q.bot) ? "Tippe auf „Leicht“ oder „Team“, um es zu ändern." : "Mit gleicher Teamnummer spielt ihr zusammen.") : l.you < 0 ? "Dieser Bildschirm schaut zu." : "Gleich geht’s los. Wer den Raum geöffnet hat, startet das Spiel."}</p>
+      <p class="hint">${l.boss ? (teams ? "Gleiche Teamnummer heißt: ihr spielt zusammen." : l.seats.some((q) => q.bot) ? "Tippe auf die Stärke oder „Team“, um es zu ändern." : "Mit gleicher Teamnummer spielt ihr zusammen.") : l.you < 0 ? "Dieser Bildschirm schaut zu." : "Gleich geht’s los. Wer den Raum geöffnet hat, startet das Spiel."}</p>
     </div>
     ${link!.local ? "" : `<div class="join"><div class="qr">${qr}</div><div style="margin-top:8px">Im selben WLAN scannen<b>${esc(joinUrl.replace(/^https?:\/\//, ""))}</b></div>
       ${watching ? "" : `<button class="t" data-a="tv" style="margin-top:8px;text-decoration:underline">Auf dem Fernseher zeigen</button>`}</div>`}
@@ -508,7 +508,7 @@ function act(a: string): void {
     case "color": link?.send({ t: "me", color: "next" }); break;
     case "myteam": link?.send({ t: "me", team: "next" }); break;
     case "bot": case "team": case "kick": link?.send({ t: k, i }); break;
-    case "bot+": case "pace": link?.send({ t: k }); break;
+    case "bot+": case "pace": case "land": link?.send({ t: k }); break;
     case "start": link?.send({ t: "start" }); goFull(); break;
     case "again": link?.send({ t: "again" }); break;
 

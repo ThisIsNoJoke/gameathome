@@ -6,11 +6,19 @@ export const POP_CAP = 80;
 
 /** Spieltempo, in der Lobby wählbar. peace: Sekunden, in denen niemand angreifen kann. eco: Sammeln, Ausbilden, Bauen, Forschen. move: Laufen und Kämpfen. */
 export const PACES = [
-  { name: "Gemütlich", info: "15 Minuten Frieden am Anfang", eco: 0.42, move: 0.78, peace: 900 },
-  { name: "Normal", info: "6 Minuten Frieden am Anfang", eco: 0.64, move: 0.88, peace: 360 },
-  { name: "Schnell", info: "kein Frieden, kurze Runde", eco: 1.1, move: 1, peace: 0 },
+  { name: "Gemütlich", info: "15 Min. Frieden", eco: 0.42, move: 0.78, peace: 900 },
+  { name: "Normal", info: "6 Min. Frieden", eco: 0.64, move: 0.88, peace: 360 },
+  { name: "Schnell", info: "kein Frieden", eco: 1.1, move: 1, peace: 0 },
 ] as const;
 export const DEFAULT_PACE = 1;
+
+/** Kartengröße, in der Lobby wählbar. Kantenlänge in Kacheln für 2, 3 bis 4 und 5 bis 6 Spieler. */
+export const LANDS = [
+  { name: "Mittel", info: "kurze Wege", size: [64, 80, 96] },
+  { name: "Groß", info: "Platz für jeden", size: [90, 112, 132] },
+  { name: "Riesig", info: "weite Reisen", size: [120, 144, 168] },
+] as const;
+export const DEFAULT_LAND = 1;
 export const MAX_PLAYERS = 6;
 
 export type Cost = { food?: number; wood?: number; gold?: number };
@@ -99,5 +107,9 @@ export const TEAM_COLORS = ["#d8313f", "#2f6fe0", "#f2b01e", "#8b45c9", "#19a08a
 export const TEAM_NAMES = ["Rot", "Blau", "Gelb", "Lila", "Türkis", "Orange"];
 export const SHOUTS = ["Ho ho ho!", "Hilfe, ich werde angegriffen!", "Angriff!", "Wer will Frieden?", "Das Geschenk gehört mir!", "Gleich fliegen Steine!"];
 
-export type BotLevel = 1 | 2 | 3;
-export const BOT_LEVELS = ["", "Leicht", "Mittel", "Schwer"];
+export type BotLevel = 1 | 2 | 3 | 4 | 5 | 6;
+/** Index = BotLevel, 0 = Mensch. Was die Stufen können, steht in ai.ts */
+export const BOT_LEVELS = ["", "Kinderleicht", "Sehr leicht", "Leicht", "Mittel", "Schwer", "Extrem"];
+export const BOT_DEFAULT: BotLevel = 3;
+/** Vertretung für abwesende Menschen */
+export const BOT_STAND_IN: BotLevel = 5;

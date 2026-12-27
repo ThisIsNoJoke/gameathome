@@ -1,7 +1,7 @@
 // src/games/winterreich/host.ts — Lobby + laufende Partie, unabhängig vom Transport.
 // Auf dem Server hängt ein WebSocket dran, im Solo-Modus ein direkter Funktionsaufruf.
 import { Bot } from "./ai";
-import { BUILDINGS, DEFAULT_PACE, MAX_PLAYERS, PACES, SHOUTS, TICK_RATE, UNITS, WONDER_SECONDS, type BotLevel, type BuildingType, type UnitType } from "./defs";
+import { BOT_DEFAULT, BOT_LEVELS, BOT_STAND_IN, BUILDINGS, DEFAULT_LAND, DEFAULT_PACE, LANDS, MAX_PLAYERS, PACES, SHOUTS, TICK_RATE, UNITS, WONDER_SECONDS, type BotLevel, type BuildingType, type UnitType } from "./defs";
 import { Game, type Building, type Command, type GameEvent, type Unit } from "./sim";
 
 export const UNIT_KEYS = Object.keys(UNITS) as UnitType[];
@@ -10,7 +10,7 @@ export const BUILDING_KEYS = Object.keys(BUILDINGS) as BuildingType[];
 export type Seat = { pid: string | null; name: string; color: number; team: number; bot: BotLevel | 0; on: boolean; offAt: number };
 export type Client = { pid: string; send: (msg: string) => void; watch: boolean; known: Map<string, string>; synced: boolean };
 
-export type LobbyMsg = { t: "lobby"; code: string; you: number; boss: boolean; phase: "lobby" | "game"; seats: { name: string; color: number; team: number; bot: number; on: boolean }[]; watchers: number; pace: number };
+export type LobbyMsg = { t: "lobby"; code: string; you: number; boss: boolean; phase: "lobby" | "game"; seats: { name: string; color: number; team: number; bot: number; on: boolean }[]; watchers: number; pace: number; land: number };
 export type StartMsg = {
   mv: number; peace: number;
   t: "start"; you: number; size: number; terrain: string; nodes: number[][]; starts: { x: number; y: number }[];
@@ -55,6 +55,7 @@ export class GameHost {
   bots: Bot[] = [];
   paused = false;
   pace = DEFAULT_PACE;
+  land = DEFAULT_LAND;
   emptySince: number | null = Date.now();
   /** Lebende Kulisse der Startseite: darf alles sehen */
   scenery = false;
@@ -109,7 +110,7 @@ export class GameHost {
     const boss = this.boss();
     for (const c of this.clients.values()) {
       const msg: LobbyMsg = {
-        t: "lobby", pace: this.pace, code: this.code, you: this.seats.findIndex((s) => s.pid === c.pid), boss: c.pid === boss, phase: this.game ? "game" : "lobby",
+        t: "lobby", pace: this.pace, land: this.land, code: this.code, you: this.seats.findIndex((s) => s.pid === c.pid), boss: c.pid === boss, phase: this.game ? "game" : "lobby",
         seats: this.seats.map(({ name, color, team, bot, on }) => ({ name, color, team, bot, on: on || bot > 0 })),
         watchers: [...this.clients.values()].filter((q) => q.watch).length,
       };
@@ -153,10 +154,11 @@ export class GameHost {
     if (boss) {
       const i = Number(m.i), s = this.seats[i];
       if (m.t === "pace") this.pace = (this.pace + 1) % PACES.length;
+      if (m.t === "land") this.land = (this.land + 1) % LANDS.length;
       if (m.t === "bot+" && this.seats.length < MAX_PLAYERS) {
         const names = ["Schneekönigin", "Knecht Ruprecht", "Nussknacker", "Frau Holle", "Krampus", "Zimtstern"].filter((n) => !this.seats.some((q) => q.name === n));
-        this.seats.push({ pid: null, name: names[0] ?? "Computer", color: this.freeColor(), team: this.freeTeam(), bot: 1, on: true, offAt: 0 });
-      } else if (m.t === "bot" && s?.bot) s.bot = ((s.bot % 3) + 1) as BotLevel;
+        this.seats.push({ pid: null, name: names[0] ?? "Computer", color: this.freeColor(), team: this.freeTeam(), bot: BOT_DEFAULT, on: true, offAt: 0 });
+      } else if (m.t === "bot" && s?.bot) s.bot = ((s.bot % (BOT_LEVELS.length - 1)) + 1) as BotLevel;
       else if (m.t === "kick" && s && s.pid !== pid) this.seats.splice(i, 1);
       else if (m.t === "team" && s) s.team = (s.team + 1) % Math.max(2, this.seats.length);
       else if (m.t === "start") { const err = this.start(); if (err) c.send(JSON.stringify({ t: "err", msg: err })); return; }
@@ -169,7 +171,7 @@ export class GameHost {
     this.seats = this.seats.filter((s) => s.bot || s.on);
     if (this.seats.length < 2) return "Es fehlt ein Gegner. Füge einen Computer hinzu oder warte auf Mitspieler.";
     if (new Set(this.seats.map((s) => s.team)).size < 2) return "Alle sind im selben Team. Ändere mindestens ein Team.";
-    this.game = new Game(this.seats.map((s) => ({ name: s.name, team: s.team, color: s.color, bot: s.bot })), seed, this.pace);
+    this.game = new Game(this.seats.map((s) => ({ name: s.name, team: s.team, color: s.color, bot: s.bot })), seed, this.pace, this.land);
     this.bots = this.seats.flatMap((s, i) => (s.bot ? [new Bot(this.game!, i, s.bot)] : []));
     this.standIns.clear();
     this.paused = false;
@@ -220,7 +222,7 @@ export class GameHost {
       if (s.on) this.standIns.delete(i);
       else if (now - s.offAt > OFFLINE_BOT_MS) {
         let b = this.standIns.get(i);
-        if (!b) { b = new Bot(g, i, 2); this.standIns.set(i, b); g.events.push({ to: -1, d: ["news", `${s.name} ist weg, der Computer übernimmt`] }); }
+        if (!b) { b = new Bot(g, i, BOT_STAND_IN); this.standIns.set(i, b); g.events.push({ to: -1, d: ["news", `${s.name} ist weg, der Computer übernimmt`] }); }
         b.step();
       }
     });

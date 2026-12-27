@@ -51,9 +51,30 @@ export class PathFinder {
     return top;
   }
 
+  /** Ist die Zielzone ringsum zugestellt? Spart auf großen Karten die Suche über das ganze Land. */
+  private enclosed(sx: number, sy: number, goal: Rect): boolean {
+    const { size, block, stamp } = this, run = ++this.run, todo: number[] = [];
+    const visit = (x: number, y: number) => {
+      const q = y * size + x;
+      if (x < 0 || y < 0 || x >= size || y >= size || block[q] || stamp[q] === run) return;
+      stamp[q] = run; todo.push(q);
+    };
+    for (let y = goal.y0; y <= goal.y1; y++) for (let x = goal.x0; x <= goal.x1; x++) visit(x, y);
+    for (let i = 0; i < todo.length; i++) {
+      if (todo.length > 250) return false;
+      const x = todo[i] % size, y = (todo[i] / size) | 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        if (Math.abs(x + dx - sx) <= 1 && Math.abs(y + dy - sy) <= 1) return false;
+        visit(x + dx, y + dy);
+      }
+    }
+    return true;
+  }
+
   /** Weg in die Zielzone (inklusive Kacheln). Ist sie unerreichbar, geht es so nah wie möglich heran. */
   find(sx: number, sy: number, goal: Rect): { x: number; y: number }[] {
     const { size, block, g, stamp, closed, from } = this;
+    let patience = this.enclosed(sx, sy, goal) ? 1200 : Infinity;
     const run = ++this.run;
     this.heap.length = 0; this.cost.length = 0;
     const h = (x: number, y: number) => {
@@ -71,7 +92,7 @@ export class PathFinder {
       closed[p] = run;
       const px = p % size, py = (p / size) | 0;
       const hp = h(px, py);
-      if (hp < bestH) { bestH = hp; best = p; }
+      if (hp < bestH) { bestH = hp; best = p; } else if (--patience < 0) break;
       if (hp === 0 && !block[p]) { end = p; break; }
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
         if (!dx && !dy) continue;
