@@ -13,16 +13,23 @@ bun run start    # dann http://localhost:3000 öffnen
 3. Alle stimmen am Handy ab. Die Mehrheit gewinnt, bei Gleichstand entscheidet das Los. Haben alle gewählt, geht es nach 6 Sekunden los, hat die Hälfte gewählt, nach 30.
 4. Alle Geräte springen von selbst ins gewählte Spiel. Zurück zur Auswahl: am Handy links auf den kleinen Reiter tippen, die Mehrheit muss zustimmen.
 
-Turbo Kartel und Orb Rush brauchen einen gemeinsamen Bildschirm mit offener Startseite, Winterreich nicht.
+Turbo Kartel und Orb Rush brauchen einen gemeinsamen Bildschirm mit offener Startseite. Winterreich, Kistenkracher und
+Querschläger laufen auch nur mit Handys, ein Fernseher zeigt dann zusätzlich das Spielfeld.
 
 **Handys kommen nicht drauf?** Hängt der Server in mehreren Netzen (z. B. WLAN und Hotspot), auf der Startseite das richtige antippen.
 Eine feste Adresse geht mit `ADVERTISE_HOST=192.168.1.5 bun run start`.
 
-| Spiel | Adresse | Branch |
-|---|---|---|
-| Winterreich (Aufbau-Strategie) | `/g/winterreich/` | `winterreich` |
-| Turbo Kartel (Rennspiel) | `/g/turbo-kartel/` | `turbo-kartel` |
-| Orb Rush | `/tv` und `/pad` | `main` |
+## Die Spiele
+
+| Spiel | Worum es geht | Spieler | Fernseher nötig | Adresse |
+|---|---|---|---|---|
+| [Winterreich](src/games/winterreich/README.md) | Aufbau-Strategie im Winter | 1 bis 6 | nein | `/g/winterreich/` |
+| [Turbo Kartel](src/games/turbo-kartel/README.md) | Rennen mit Gleitern und Roadstern, 7 Strecken | 1 bis 10 | ja | `/g/turbo-kartel/` |
+| [Kistenkracher](src/games/kistenkracher/README.md) | Bomben legen im Labyrinth, Kisten sprengen und schieben | 1 bis 8 | nein | `/g/kistenkracher/` |
+| [Querschläger](src/games/querschlaeger/README.md) | Panzer in zwei Teams, Geschosse prallen ab, 5 Karten | 1 bis 8 | nein | `/g/querschlaeger/` |
+| Orb Rush | 60 Sekunden Orbs sammeln | ab 1 | ja | `/tv` und `/pad` |
+
+In Kistenkracher und Querschläger füllen Computer die freien Plätze. Wer zuerst im Raum ist, stellt Karte, Stärke und Regeln ein und startet.
 
 **Wer hier mitentwickelt, liest zuerst [AGENTS.md](AGENTS.md)** (wer welche Ordner und Branches bearbeitet) **und [PLAN.md](PLAN.md)** (Stand und nächste Schritte).
 

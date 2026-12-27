@@ -1,0 +1,305 @@
+// src/kit/client.ts — GEMEINSAM. Browser-Seite kleiner Echtzeitspiele: Verbindung, Aufstellung, Touch-Steuerung, Ton, Zeichenschleife.
+// Ein Spiel liefert eine View (zeichnen, Eingabe, Ergebnis), der Rest passiert hier.
+import type { LobbyMsg } from "./rooms";
+import css from "./client.css" with { type: "text" };
+
+export const COLOR = ["#ff5a3c", "#2f9bff", "#ffd02e", "#3ecf6a", "#b36bff", "#ff8ad1", "#23d3c8", "#f4efe4"];
+export const TEAM = [{ name: "Team Rost", color: "#ff8a2b" }, { name: "Team Kobalt", color: "#3d9bff" }];
+const LEVELS = ["", "leicht", "mittel", "schwer"];
+
+export type Area = { x: number; y: number; w: number; h: number };
+export type Ctl = { x: number; y: number; ax: number; ay: number; aiming: boolean; a: boolean; aEdge: boolean; bEdge: boolean; mouse: { x: number; y: number; down: boolean } | null };
+export type Result = { title: string; text: string; rows: { name: string; color: string; value: string }[] };
+export interface View<S> {
+  /** Neue Partie, auch beim Wiedereinstieg */
+  start(intro: any, lobby: LobbyMsg): void;
+  /** Jeder neue Stand, hier Ereignisse auswerten */
+  snap(s: S, lobby: LobbyMsg): void;
+  /** t: Stelle zwischen den Ständen a und b */
+  draw(g: CanvasRenderingContext2D, area: Area, a: S, b: S, t: number, dt: number): void;
+  input(c: Ctl): object;
+  result(s: S, lobby: LobbyMsg): Result | null;
+  /** Aufschrift der beiden Knöpfe */
+  buttons?(s: S): { a: string; b: string; bOn: boolean };
+}
+export type Setup<S> = { id: string; title: string; how: string[]; right: "buttons" | "stick"; view: View<S>; preview?(option: string, value: string): HTMLCanvasElement | null };
+
+export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const store = {
+  get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } },
+  set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* privater Modus */ } },
+};
+const random = (n: number, abc: string) => Array.from({ length: n }, () => abc[Math.floor(Math.random() * abc.length)]).join("");
+export const buzz = (ms: number | number[]) => { try { navigator.vibrate?.(ms); } catch { /* iPhone */ } };
+
+// ---------- Ton: alles im Browser erzeugt ----------
+let audio: AudioContext | null = null, noise: AudioBuffer | null = null, muted = store.get("kit-mute") === "1";
+function unlock(): void {
+  if (!audio) { try { audio = new AudioContext(); } catch { return; } }
+  if (audio.state === "suspended") void audio.resume();
+}
+/** Klang mit Tonhöhenverlauf; wave "noise" = Rauschen durch einen Tiefpass */
+export function sound(wave: OscillatorType | "noise", from: number, to: number, seconds: number, volume = 0.2, delay = 0): void {
+  if (!audio || muted || audio.state !== "running") return;
+  const t = audio.currentTime + delay, gain = audio.createGain();
+  gain.gain.setValueAtTime(volume, t);
+  gain.gain.exponentialRampToValueAtTime(0.001, t + seconds);
+  gain.connect(audio.destination);
+  if (wave === "noise") {
+    if (!noise) { noise = audio.createBuffer(1, audio.sampleRate, audio.sampleRate); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+    const src = audio.createBufferSource(), f = audio.createBiquadFilter();
+    src.buffer = noise; src.loop = true; f.type = "lowpass";
+    f.frequency.setValueAtTime(from, t); f.frequency.exponentialRampToValueAtTime(to, t + seconds);
+    src.connect(f).connect(gain); src.start(t); src.stop(t + seconds);
+  } else {
+    const o = audio.createOscillator();
+    o.type = wave; o.frequency.setValueAtTime(from, t); o.frequency.exponentialRampToValueAtTime(to, t + seconds);
+    o.connect(gain); o.start(t); o.stop(t + seconds);
+  }
+}
+
+export function runGame<S extends { over: boolean }>(setup: Setup<S>): void {
+  const style = document.createElement("style");
+  style.textContent = css as unknown as string;
+  document.head.prepend(style);
+  document.body.innerHTML = `<canvas id="view"></canvas>
+    <div id="pads" hidden><div id="left"><i></i><b></b></div><div id="right"></div></div>
+    <button id="menuBtn" hidden aria-label="Menü"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    <main id="ui"></main><dialog id="menu"></dialog><div id="net" hidden>Verbindung weg, ich versuche es weiter …</div>`;
+  const $ = <T extends HTMLElement>(q: string) => document.querySelector<T>(q)!;
+  const canvas = $<HTMLCanvasElement>("#view"), g = canvas.getContext("2d")!, ui = $("#ui"), pads = $("#pads"), left = $("#left"), right = $("#right"), menu = $<HTMLDialogElement>("#menu");
+  const q = new URLSearchParams(location.search), watch = q.get("watch") === "1";
+  const own = q.get("pid") ?? q.get("partyPid") ?? store.get("kit-pid") ?? random(14, "abcdefghijkmnpqrstuvwxyz23456789");
+  if (!q.has("pid") && !q.has("partyPid")) store.set("kit-pid", own);
+  const pid = watch ? "tv" + random(10, "abcdefghijkmnpqrstuvwxyz") : own;
+  let name = (q.get("name") ?? store.get("kit-name") ?? "").slice(0, 14), room = (q.get("room") ?? "").toUpperCase();
+  let ws: WebSocket | null = null, lobby: LobbyMsg | null = null, a: S | null = null, b: S | null = null, at = 0, gap = 33, joinUrl = "", ended = false;
+  const send = (m: object) => { if (ws?.readyState === 1) ws.send(JSON.stringify(m)); };
+
+  // ---------- Verbindung ----------
+  function connect(): void {
+    ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/${setup.id}?${new URLSearchParams({ room, pid, name, ...(watch ? { watch: "1" } : {}) })}`);
+    ws.onopen = () => { $("#net").hidden = true; };
+    ws.onmessage = (e) => {
+      const m = JSON.parse(e.data as string);
+      if (m.t === "lobby") { const was = lobby?.running; lobby = m as LobbyMsg; if (!lobby.running) { a = b = null; if (was) menu.close(); } show(); }
+      else if (m.t === "start") { a = b = null; ended = false; setup.view.start(m, lobby!); show(); }
+      else if (m.t === "s") {
+        const now = performance.now();
+        if (b) gap = gap * 0.9 + Math.min(120, now - at) * 0.1;
+        a = b ?? m; b = m; at = now;
+        setup.view.snap(m, lobby!);
+        if (m.over !== ended) { ended = m.over; setTimeout(show, 1200); }
+        if (setup.view.buttons && setup.right === "buttons") label(setup.view.buttons(m));
+      }
+    };
+    ws.onclose = () => { $("#net").hidden = false; setTimeout(connect, 1000); };
+  }
+  function enter(code: string): void {
+    room = code;
+    const u = new URL(location.href);
+    u.searchParams.set("room", room);
+    if (name) { u.searchParams.set("name", name); store.set("kit-name", name); }
+    history.replaceState(null, "", u);
+    ui.innerHTML = `<section class="card"><p>Verbinde …</p></section>`;
+    void fetch("/api/info").then((r) => r.json()).then((i: { advertisedHost?: string }) => {
+      const local = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(location.hostname);
+      joinUrl = `${location.protocol}//${local && i.advertisedHost ? i.advertisedHost : location.host}/g/${setup.id}/?room=${room}`;
+      if (lobby) show();
+    }).catch(() => {});
+    connect();
+  }
+
+  // ---------- Bildschirme ----------
+  const swatch = (c: string) => `<span class="dot" style="background:${c}"></span>`;
+  function door(): void {
+    ui.innerHTML = `<section class="card door"><h1>${esc(setup.title)}</h1>
+      <label>Dein Name<input id="name" maxlength="14" autocomplete="nickname" value="${esc(name)}"></label>
+      <button class="go" data-do="${room ? "join" : "new"}">${room ? `Raum ${esc(room)} betreten` : "Neue Runde"}</button>
+      ${room ? "" : `<form id="code"><label>Raumcode<input name="c" maxlength="4" autocapitalize="characters" autocomplete="off"></label><button>Beitreten</button></form>`}
+      <a href="/">Zur Startseite</a></section>`;
+    $("#code")?.addEventListener("submit", (e) => { e.preventDefault(); const c = String(new FormData(e.target as HTMLFormElement).get("c")).toUpperCase(); if (/^[A-Z0-9]{4}$/.test(c)) { readName(); enter(c); } });
+  }
+  const readName = () => { name = ($<HTMLInputElement>("#name")?.value ?? name).trim().slice(0, 14); };
+
+  function seatRow(l: LobbyMsg, i: number): string {
+    const s = l.seats[i], me = i === l.you, team = s.team ? 0 : 1;
+    return `<li class="${me ? "me" : ""} ${s.on ? "" : "off"}">${me ? `<button class="dot" style="background:${COLOR[s.color]}" data-do="color" aria-label="Andere Farbe"></button>` : swatch(COLOR[s.color])}
+      <span class="who">${esc(s.name)}</span>
+      ${s.bot ? (l.boss ? `<button data-do="bot" data-i="${i}" aria-label="Stärke ändern">${LEVELS[s.bot]}</button>` : `<small>${LEVELS[s.bot]}</small>`) : ""}
+      ${l.teams && !me && l.boss ? `<button data-do="move" data-i="${i}" aria-label="In ${TEAM[team].name} verschieben">⇄</button>` : ""}
+      ${l.boss && !me ? `<button data-do="kick" data-i="${i}" aria-label="${esc(s.name)} entfernen">×</button>` : ""}</li>`;
+  }
+  let qr = "";
+  function lobbyView(l: LobbyMsg): void {
+    const me = l.seats[l.you], full = l.seats.length >= l.max, boss = l.seats.find((s) => !s.bot && s.on);
+    const add = (team: number) => (l.boss && !full ? `<button class="add" data-do="bot+" data-team="${team}">+ Computer</button>` : "");
+    const rows = (team: number) => l.seats.map((s, i) => (!l.teams || s.team === team ? seatRow(l, i) : "")).join("");
+    if (!qr && joinUrl && "qrcode" in window) { const c = (window as any).qrcode(0, "M"); c.addData(joinUrl); c.make(); qr = c.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); }
+    const scroll = ui.scrollTop, how = !!ui.querySelector("details[open]");
+    ui.innerHTML = `<section class="card lobby"><header><h1>${esc(setup.title)}</h1><span class="code">Raum <b>${esc(l.code)}</b></span></header>
+      <div class="cols">
+        <div class="seats">${l.teams
+          ? `<div class="teams">${[0, 1].map((t) => `<div class="team" style="--team:${TEAM[t].color}"><h2>${TEAM[t].name}</h2><ul>${rows(t)}</ul>${me && me.team !== t ? `<button class="add mine" data-do="team" data-team="${t}">Hierher wechseln</button>` : ""}${add(t)}</div>`).join("")}</div>`
+          : `<h2>Mit dabei (${l.seats.length} von ${l.max})</h2><ul>${rows(0)}</ul>${add(0)}`}
+          ${me ? `<p class="hint">Tipp auf deinen Farbpunkt für eine andere Farbe.</p>` : watch ? "" : `<p class="hint">Alle Plätze sind belegt. Du schaust zu.</p>`}
+        </div>
+        <div class="opts">${l.options.map((o) => `<fieldset${l.boss ? "" : " disabled"}><legend>${esc(o.label)}</legend><div class="pick${setup.preview?.(o.key, o.values[0].v) ? " maps" : ""}">${o.values.map((v) => `<button data-do="set" data-key="${o.key}" data-v="${v.v}" aria-pressed="${l.settings[o.key] === v.v}"><span class="pre"></span>${esc(v.label)}</button>`).join("")}</div></fieldset>`).join("")}</div>
+        ${qr && (watch || l.boss) ? `<div class="qr">${qr}<p>Scannen zum Mitspielen</p></div>` : ""}
+      </div>
+      <footer>${l.error ? `<p class="err">${esc(l.error)}</p>` : ""}${l.boss ? `<button class="go" data-do="start">Los geht's</button>` : `<p>${boss ? `${esc(boss.name)} startet die Partie.` : "Wartet auf Mitspieler."}</p>`}
+</footer>
+      <details${how ? " open" : ""}><summary>So wird gespielt</summary><ul>${setup.how.map((h) => `<li>${h}</li>`).join("")}</ul></details></section>`;
+    for (const o of ui.querySelectorAll<HTMLElement>("[data-do=set]")) { const c = setup.preview?.(o.dataset.key!, o.dataset.v!); if (c) o.querySelector(".pre")!.append(c); }
+    ui.scrollTop = scroll;
+  }
+  function show(): void {
+    const l = lobby;
+    if (!l) return;
+    const playing = l.running && !(b?.over && ended);
+    pads.hidden = !playing || watch || l.you < 0;
+    $("#menuBtn").hidden = !l.running;
+    document.body.classList.toggle("playing", l.running);
+    if (!l.running) return lobbyView(l);
+    if (playing || !b) { ui.innerHTML = l.you < 0 && !watch ? `<p class="spect">Du schaust zu und bist in der nächsten Partie dabei.</p>` : ""; return; }
+    const r = setup.view.result(b, l);
+    if (!r) return;
+    ui.innerHTML = `<section class="card result"><h1>${esc(r.title)}</h1><p>${esc(r.text)}</p><ol>${r.rows.map((x) => `<li>${swatch(x.color)}<span class="who">${esc(x.name)}</span><b>${esc(x.value)}</b></li>`).join("")}</ol>
+      ${l.boss ? `<button class="go" data-do="again">Noch mal</button><button data-do="lobby">Aufstellung ändern</button>` : `<p class="hint">Gleich geht es weiter.</p>`}</section>`;
+  }
+  function openMenu(): void {
+    menu.innerHTML = `<h2>Menü</h2><button data-do="mute">Ton ${muted ? "einschalten" : "ausschalten"}</button>
+      ${document.fullscreenEnabled ? `<button data-do="full">Vollbild</button>` : ""}
+      ${lobby?.boss ? `<button data-do="lobby">Partie abbrechen</button>` : ""}<a href="/">Spiel verlassen</a><button data-do="close" class="go">Weiterspielen</button>`;
+    menu.showModal();
+  }
+  document.addEventListener("click", (e) => {
+    unlock();
+    const el = (e.target as Element).closest<HTMLElement>("[data-do],#menuBtn");
+    if (!el) return;
+    const d = el.dataset, i = Number(d.i), team = Number(d.team);
+    if (el.id === "menuBtn") return openMenu();
+    if (d.do === "new" || d.do === "join") { readName(); return enter(d.do === "join" ? room : random(4, "ABCDEFGHJKLMNPQRSTUVWXYZ23456789")); }
+    if (d.do === "mute") { muted = !muted; store.set("kit-mute", muted ? "1" : "0"); return openMenu2(); }
+    if (d.do === "full") { void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}); return menu.close(); }
+    if (d.do === "close") return menu.close();
+    if (d.do === "lobby") menu.close();
+    if (d.do === "set") return send({ t: "set", key: d.key, v: d.v });
+    send({ t: d.do, i, team });
+  });
+  const openMenu2 = () => { menu.close(); openMenu(); };
+
+  // ---------- Steuerung ----------
+  const ctl: Ctl = { x: 0, y: 0, ax: 0, ay: 0, aiming: false, a: false, aEdge: false, bEdge: false, mouse: null };
+  const keys = new Set<string>();
+  /** Stick: Mittelpunkt dort, wo der Daumen aufsetzt; zieht er weiter weg, kommt der Mittelpunkt mit */
+  function stick(el: HTMLElement, set: (x: number, y: number, on: boolean) => void): void {
+    let id = -1, ox = 0, oy = 0;
+    const ring = el.querySelector("i")!, knob = el.querySelector("b")!;
+    const place = (x: number, y: number) => { const r = el.getBoundingClientRect(); ring.style.translate = `${ox - r.left}px ${oy - r.top}px`; knob.style.translate = `${x - r.left}px ${y - r.top}px`; };
+    el.addEventListener("pointerdown", (e) => { unlock(); if (id >= 0) return; id = e.pointerId; try { el.setPointerCapture(id); } catch { /* schon weg */ } ox = e.clientX; oy = e.clientY; el.classList.add("on"); place(ox, oy); set(0, 0, true); });
+    el.addEventListener("pointermove", (e) => {
+      if (e.pointerId !== id) return;
+      let dx = e.clientX - ox, dy = e.clientY - oy;
+      const l = Math.hypot(dx, dy), R = 46;
+      if (l > R) { ox += dx * (1 - R / l); oy += dy * (1 - R / l); dx *= R / l; dy *= R / l; }
+      place(e.clientX, e.clientY);
+      set(dx / R, dy / R, true);
+    });
+    const end = (e: PointerEvent) => { if (e.pointerId !== id) return; id = -1; el.classList.remove("on"); ring.style.translate = knob.style.translate = ""; set(0, 0, false); };
+    el.addEventListener("pointerup", end); el.addEventListener("pointercancel", end);
+  }
+  stick(left, (x, y) => { ctl.x = x; ctl.y = y; });
+  if (setup.right === "stick") { right.className = "stick"; right.innerHTML = "<i></i><b></b><span>Zielen, weit ziehen feuert</span>"; stick(right, (x, y, on) => { ctl.ax = x; ctl.ay = y; ctl.aiming = on; }); }
+  else {
+    right.innerHTML = `<button id="bb" class="round small"></button><button id="ba" class="round"></button>`;
+    for (const [id, key] of [["#ba", "aEdge"], ["#bb", "bEdge"]] as const) $(id).addEventListener("pointerdown", (e) => { e.preventDefault(); unlock(); ctl[key] = true; buzz(12); });
+  }
+  const label = (t: { a: string; b: string; bOn: boolean }) => { const A = $("#ba"), B = $("#bb"); if (A.textContent !== t.a) A.textContent = t.a; if (B.textContent !== t.b) B.textContent = t.b; B.classList.toggle("dim", !t.bOn); };
+  const typing = () => document.activeElement instanceof HTMLInputElement;
+  window.addEventListener("keydown", (e) => {
+    if (typing() || !lobby?.running || menu.open) return;
+    if (e.code === "Space" || e.code.startsWith("Arrow")) e.preventDefault();
+    if (e.repeat) return;
+    keys.add(e.code);
+    if (e.code === "Space") ctl.aEdge = true;
+    if (e.code === "KeyE" || e.code === "ShiftLeft" || e.code === "ShiftRight" || e.code === "Enter") ctl.bEdge = true;
+  });
+  window.addEventListener("keyup", (e) => keys.delete(e.code));
+  window.addEventListener("blur", () => keys.clear());
+  window.addEventListener("pointermove", (e) => { if (e.pointerType === "mouse") ctl.mouse = { x: e.clientX, y: e.clientY, down: !!(e.buttons & 1) }; });
+  window.addEventListener("pointerdown", (e) => { if (e.pointerType === "mouse") ctl.mouse = { x: e.clientX, y: e.clientY, down: true }; });
+  window.addEventListener("pointerup", (e) => { if (e.pointerType === "mouse" && ctl.mouse) ctl.mouse.down = false; });
+  window.addEventListener("contextmenu", (e) => { if (lobby?.running) e.preventDefault(); });
+  // iPhone zoomt sonst bei doppeltem Tippen
+  document.addEventListener("touchmove", (e) => { if (lobby?.running && !menu.open) e.preventDefault(); }, { passive: false });
+  document.addEventListener("dblclick", (e) => e.preventDefault());
+
+  let last = "", lastAt = 0;
+  function sendInput(now: number): void {
+    if (!lobby?.running || lobby.you < 0 || !b) return;
+    const kx = Number(keys.has("KeyD") || keys.has("ArrowRight")) - Number(keys.has("KeyA") || keys.has("ArrowLeft")), ky = Number(keys.has("KeyS") || keys.has("ArrowDown")) - Number(keys.has("KeyW") || keys.has("ArrowUp"));
+    const c = { ...ctl, a: keys.has("Space") };
+    if (kx || ky) { const l = Math.hypot(kx, ky); c.x = kx / l; c.y = ky / l; }
+    const edge = c.aEdge || c.bEdge, m = JSON.stringify({ t: "in", ...setup.view.input(c) });
+    if (!edge && (m === last || now - lastAt < 30) && now - lastAt < 150) return;
+    last = m; lastAt = now; ctl.aEdge = ctl.bEdge = false;
+    if (ws?.readyState === 1) ws.send(m);
+  }
+
+  // ---------- Zeichenschleife ----------
+  let before = performance.now();
+  function loop(now: number): void {
+    requestAnimationFrame(loop);
+    const dt = Math.min(0.1, (now - before) / 1000), ratio = Math.min(2, devicePixelRatio || 1), w = innerWidth, h = innerHeight;
+    before = now;
+    if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(h * ratio)) { canvas.width = Math.round(w * ratio); canvas.height = Math.round(h * ratio); }
+    g.setTransform(ratio, 0, 0, ratio, 0, 0);
+    g.clearRect(0, 0, w, h);
+    sendInput(now);
+    if (!a || !b) return;
+    // Hochformat: Spielfeld oben, Daumen unten
+    const tall = h > w && !pads.hidden;
+    setup.view.draw(g, { x: 0, y: 0, w, h: tall ? h - Math.min(h * 0.4, 300) : h }, a, b, Math.min(1.15, (now - at) / Math.max(16, gap)), dt);
+  }
+  requestAnimationFrame(loop);
+  (window as any).kit = { ctl, send, get lobby() { return lobby; }, get snap() { return b; } };
+  if (/^[A-Z0-9]{4}$/.test(room) && (watch || name)) enter(room); else { if (!/^[A-Z0-9]{4}$/.test(room)) room = ""; watch ? enter(random(4, "ABCDEFGHJKLMNPQRSTUVWXYZ23456789")) : door(); }
+}
+
+// ---------- Zeichenhilfen ----------
+export const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+export const mixAngle = (a: number, b: number, t: number) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * t;
+export function shade(hex: string, f: number): string {
+  const n = parseInt(hex.slice(1), 16), c = (v: number) => Math.round(f < 0 ? v * (1 + f) : v + (255 - v) * f);
+  return `rgb(${c(n >> 16)},${c((n >> 8) & 255)},${c(n & 255)})`;
+}
+export function layer(w: number, h: number, paint: (g: CanvasRenderingContext2D) => void): HTMLCanvasElement {
+  const c = document.createElement("canvas");
+  c.width = w; c.height = h;
+  paint(c.getContext("2d")!);
+  return c;
+}
+/** Beschriftung mit Rand, auf jedem Untergrund lesbar */
+export function tag(g: CanvasRenderingContext2D, text: string, x: number, y: number, size: number, color: string, font = "system-ui, sans-serif"): void {
+  g.font = `700 ${size}px ${font}`; g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round";
+  g.lineWidth = size * 0.3; g.strokeStyle = "rgba(10,10,14,.75)"; g.strokeText(text, x, y); g.fillStyle = color; g.fillText(text, x, y);
+}
+export type Bit = { x: number; y: number; vx: number; vy: number; left: number; life: number; size: number; color: string; drag: number };
+/** Teilchen für Funken, Splitter und Rauch */
+export class Bits {
+  list: Bit[] = [];
+  burst(x: number, y: number, n: number, speed: number, colors: string[], size: number, life: number, drag = 3): void {
+    if (this.list.length > 500) return;
+    for (let i = 0; i < n; i++) { const a = Math.random() * 7, v = speed * (0.3 + Math.random() * 0.7), l = life * (0.5 + Math.random() * 0.5); this.list.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, left: l, life: l, size: size * (0.5 + Math.random() * 0.5), color: colors[i % colors.length], drag }); }
+  }
+  draw(g: CanvasRenderingContext2D, dt: number): void {
+    for (const b of this.list) {
+      b.left -= dt; b.x += b.vx * dt; b.y += b.vy * dt; b.vx *= 1 - b.drag * dt; b.vy *= 1 - b.drag * dt;
+      const k = Math.max(0, b.left / b.life), s = b.size * (0.4 + k * 0.6);
+      g.globalAlpha = Math.min(1, k * 1.6); g.fillStyle = b.color; g.fillRect(b.x - s / 2, b.y - s / 2, s, s);
+    }
+    g.globalAlpha = 1;
+    this.list = this.list.filter((b) => b.left > 0);
+  }
+}

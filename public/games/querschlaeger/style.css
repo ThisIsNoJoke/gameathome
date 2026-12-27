@@ -1,0 +1,7 @@
+/* Schrift: Saira Stencil One, OFL 1.1, siehe title-LICENSE.txt */
+@font-face { font-family: "Saira Stencil One"; src: url(title.woff2) format("woff2"); font-display: swap; }
+:root {
+  --title: "Saira Stencil One", system-ui, sans-serif; --round: 4px;
+  --back: #1d2126; --card: #2a3037; --row: #353c45; --btn: #48515c; --ink: #eef0ea; --soft: #a9b2ba;
+  --accent: #e6e04a; --on-accent: #1d1d0c; --second: #9fb3c4;
+}
