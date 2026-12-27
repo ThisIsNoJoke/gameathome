@@ -43,3 +43,22 @@ Figuren, Gebäude, Natur und Bodentexturen stammen aus 0 A.D. von Wildfire Games
 
 Speerträger und Bogenschützen erscheinen als Trupp aus drei Leuten und schrumpfen mit ihrer Lebenskraft. Für die Regeln
 ist ein Trupp eine Einheit. Ruckelt ein Handy, schaltet das Spiel stufenweise Schatten und Trupps ab.
+
+## Zeitalter und Tempo
+
+Frühzeit, Griechen, Römer, Ritter, Kaiser. Jedes Zeitalter hat eigene Bauten und Kämpfer (`a1_` bis `a3_` in `world/`, danach ohne
+Vorsilbe) und macht alles 12 % stärker (`AGE_BONUS`). Kosten stehen in `TECHS.age`, das Tempo mit Friedenszeit in `PACES`
+(beides `defs.ts`). Gemessen bei Tempo „Normal“: Griechen nach etwa 6, Römer nach 12, Ritter nach 17, Kaiser nach 25 Minuten.
+
+## Kartengröße
+
+In der Lobby wählbar (`LANDS` in `defs.ts`), Kantenlänge in Kacheln für 2, 3 bis 4 und 5 bis 6 Spieler:
+
+| Größe | 2 | 3 bis 4 | 5 bis 6 |
+| --- | --- | --- | --- |
+| Mittel | 64 | 80 | 96 |
+| Groß (Vorgabe) | 90 | 112 | 132 |
+| Riesig | 120 | 144 | 168 |
+
+Größere Karten bekommen zusätzliche Gold- und Beerenfunde im freien Land, für jeden Spieler an entsprechender Stelle (`map.ts`).
+

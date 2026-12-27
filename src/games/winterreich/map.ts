@@ -1,5 +1,5 @@
 // src/games/winterreich/map.ts — faire, zufällige Karten: jeder Startplatz bekommt dieselben Rohstoffe.
-import type { NodeType } from "./defs";
+import { DEFAULT_LAND, LANDS, type NodeType } from "./defs";
 
 export type MapNode = { t: NodeType; x: number; y: number };
 export type GameMap = {
@@ -37,8 +37,9 @@ export function noise(x: number, y: number, seed: number): number {
   return a + (b - a) * sy;
 }
 
-function attempt(players: number, seed: number): GameMap | null {
-  const size = players <= 2 ? 64 : players <= 4 ? 80 : 96;
+function attempt(players: number, seed: number, land: number): GameMap | null {
+  const step = players <= 2 ? 0 : players <= 4 ? 1 : 2;
+  const size = (LANDS[land] ?? LANDS[DEFAULT_LAND]).size[step], grown = size / LANDS[0].size[step];
   const rand = rng(seed);
   const terrain = new Uint8Array(size * size);
   const taken = new Uint8Array(size * size);
@@ -69,7 +70,7 @@ function attempt(players: number, seed: number): GameMap | null {
   for (let i = 0; i < players; i++) {
     const a = spin + ((i + 0.5) / players) * Math.PI * 2;
     const lx = c + Math.cos(a) * lakeDist, ly = c + Math.sin(a) * lakeDist;
-    const r = players <= 2 ? 6 : 4;
+    const r = (players <= 2 ? 6 : 4) * grown;
     for (let y = 1; y < size - 1; y++) for (let x = 1; x < size - 1; x++) {
       const d = Math.hypot(x - lx, y - ly) + (noise(x / 3, y / 3, seed + 5) - 0.5) * 3.5;
       if (d < r) terrain[at(x, y)] = 1;
@@ -102,6 +103,19 @@ function attempt(players: number, seed: number): GameMap | null {
     cluster("tree", 14, 1.4, 22, 0.62, 6);
   }
 
+  // Größere Karten bekommen Fundorte im freien Land, für jeden Spieler an entsprechender Stelle
+  const finds = Math.round((grown - 1) * 8), glades: { x: number; y: number }[][] = [];
+  for (let f = 0; f < finds; f++) {
+    for (let tries = 0; tries < 12; tries++) {
+      const fr = size * (0.17 + rand() * 0.27), fa = (rand() - 0.5) * ((Math.PI * 2) / players), turn = rand() * 6;
+      const spots = angles.map((a) => ({ x: c + Math.cos(a + fa) * fr, y: c + Math.sin(a + fa) * fr }));
+      if (spots.some((p) => starts.some((s) => Math.hypot(s.x - p.x, s.y - p.y) < 18) || nodes.some((n) => n.t !== "tree" && Math.hypot(n.x - p.x, n.y - p.y) < 8) || terrain[at(Math.floor(p.x), Math.floor(p.y))])) continue;
+      for (const p of spots) for (let k = 0; k < (f % 3 === 1 ? 6 : 4); k++) put(f % 3 === 1 ? "bush" : "mine", p.x + Math.cos(turn + k * 2.4) * Math.sqrt(k) * 0.8, p.y + Math.sin(turn + k * 2.4) * Math.sqrt(k) * 0.8);
+      glades.push(spots);
+      break;
+    }
+  }
+
   // Umkämpfte Mitte mit viel Gold
   const mid = players <= 2 ? 6 : 10;
   for (let k = 0; k < mid; k++) {
@@ -113,6 +127,7 @@ function attempt(players: number, seed: number): GameMap | null {
   for (let y = 1; y < size - 1; y++) for (let x = 1; x < size - 1; x++) {
     if (Math.hypot(x - c, y - c) < 8) continue;
     if (starts.some((s) => Math.hypot(x - s.x, y - s.y) < 12.5)) continue;
+    if (glades.some((set) => set.some((p) => Math.hypot(x - p.x, y - p.y) < 4.5))) continue; // Funde liegen auf Lichtungen
     const n = noise(x / 6.5, y / 6.5, seed) * 0.7 + noise(x / 2.5, y / 2.5, seed + 9) * 0.3;
     const edge = Math.min(x, y, size - 1 - x, size - 1 - y) < 3 ? 0.14 : 0;
     if (n + edge > 0.63 && rand() < 0.86) put("tree", x, y);
@@ -136,12 +151,16 @@ function attempt(players: number, seed: number): GameMap | null {
     }
   }
   if (starts.some((s) => !seen[at(s.x, s.y)])) return null;
-  return { size, seed, terrain, nodes, starts };
+  // Eingeschlossene Funde entfallen, und zwar für alle Spieler zugleich
+  const open = (p: { x: number; y: number }) => { for (let d = -4; d <= 4; d++) for (let e = -4; e <= 4; e++) { const x = Math.floor(p.x) + d, y = Math.floor(p.y) + e; if (inside(x, y) && seen[at(x, y)]) return true; } return false; };
+  const shut = glades.filter((set) => !set.every(open)).flat();
+  const kept = shut.length ? nodes.filter((n) => n.t === "tree" || !shut.some((p) => Math.hypot(n.x + 0.5 - p.x, n.y + 0.5 - p.y) < 3.5)) : nodes;
+  return { size, seed, terrain, nodes: kept, starts };
 }
 
-export function generateMap(players: number, seed: number): GameMap {
+export function generateMap(players: number, seed: number, land: number = DEFAULT_LAND): GameMap {
   for (let i = 0; i < 50; i++) {
-    const map = attempt(Math.max(2, players), (seed + i * 7919) >>> 0);
+    const map = attempt(Math.max(2, players), (seed + i * 7919) >>> 0, land);
     if (map) return map;
   }
   throw new Error("Keine spielbare Karte gefunden");

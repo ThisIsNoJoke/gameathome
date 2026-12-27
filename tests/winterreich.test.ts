@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { Bot } from "../src/games/winterreich/ai";
-import { BOT_LEVELS, UNITS, type BotLevel } from "../src/games/winterreich/defs";
+import { BOT_LEVELS, LANDS, UNITS, type BotLevel } from "../src/games/winterreich/defs";
 import { GameHost, type SnapMsg, type StartMsg, type TvMsg } from "../src/games/winterreich/host";
 import { Game } from "../src/games/winterreich/sim";
 import { generateMap } from "../src/games/winterreich/map";
@@ -8,8 +8,9 @@ import { generateMap } from "../src/games/winterreich/map";
 const setup = (n: number) => Array.from({ length: n }, (_, i) => ({ name: "P" + i, team: i, color: i, bot: 5 as const }));
 
 test("Karten sind für 2 bis 6 Spieler spielbar und geben jedem Startrohstoffe", () => {
-  for (let n = 2; n <= 6; n++) for (let seed = 1; seed < 8; seed++) {
-    const m = generateMap(n, seed);
+  for (let land = 0; land < LANDS.length; land++) for (let n = 2; n <= 6; n++) for (let seed = 1; seed < 8; seed++) {
+    const m = generateMap(n, seed, land);
+    expect(m.size).toBe(LANDS[land].size[n <= 2 ? 0 : n <= 4 ? 1 : 2]);
     expect(m.starts.length).toBe(n);
     for (const s of m.starts) for (const t of ["bush", "mine", "tree"] as const) {
       expect(m.nodes.filter((k) => k.t === t && Math.hypot(k.x - s.x, k.y - s.y) < 14).length).toBeGreaterThanOrEqual(3);
@@ -112,7 +113,7 @@ test("Leichte Computer bleiben klein, der leichteste greift nie an, stärkere ge
     }
     return { most, near, won: g.winner === 0, time: g.time };
   };
-  const one = run(1, 1200), two = run(2, 1200), three = run(3, 1500), four = run(4, 1500), five = run(5, 1500);
+  const one = run(1, 1200), two = run(2, 1800), three = run(3, 2100), four = run(4, 2100), five = run(5, 2100);
   expect(one).toMatchObject({ near: false, won: false });
   expect(one.most).toBe(0);
   expect(two.most).toBeLessThanOrEqual(6);

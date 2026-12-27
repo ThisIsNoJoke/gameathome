@@ -1,6 +1,6 @@
 // src/games/winterreich/sim.ts — komplette Spiellogik. Läuft auf dem Server (Mehrspieler) und im Browser (Solo).
 import {
-  AGE_NAMES, BUILDINGS, CARRY, DT, GATHER_RATE, GIFT_EVERY, GIFT_FIRST, GIFT_LIFE, NODES, POP_CAP,
+  AGE_BONUS, AGE_NAMES, BUILDINGS, DEFAULT_LAND, DEFAULT_PACE, PACES, CARRY, DT, GATHER_RATE, GIFT_EVERY, GIFT_FIRST, GIFT_LIFE, NODES, POP_CAP,
   TECHS, TICK_RATE, UNITS, WONDER_SECONDS,
   type BotLevel, type BuildingType, type Cost, type NodeType, type ResKind, type TechType, type UnitType,
 } from "./defs";
@@ -85,8 +85,15 @@ export class Game {
   private shots: { at: number; from: number; o: number; ut: UnitType | "building"; target: number; x: number; y: number; dmg: number; splash: number }[] = [];
   private nextGift = GIFT_FIRST;
 
-  constructor(setups: PlayerSetup[], seed: number) {
-    this.map = generateMap(setups.length, seed);
+  readonly eco: number;
+  readonly mv: number;
+  /** Bis dahin herrscht Frieden */
+  readonly peace: number;
+
+  constructor(setups: PlayerSetup[], seed: number, pace: number = DEFAULT_PACE, land: number = DEFAULT_LAND) {
+    const tempo = PACES[pace] ?? PACES[DEFAULT_PACE];
+    this.eco = tempo.eco; this.mv = tempo.move; this.peace = tempo.peace;
+    this.map = generateMap(setups.length, seed, land);
     this.rand = rng(seed ^ 0x5bd1e995);
     const n = this.map.size * this.map.size;
     this.occ = new Int32Array(n);
@@ -132,7 +139,7 @@ export class Game {
   // ---------- Hilfen ----------
   get time(): number { return this.tick / TICK_RATE; }
   ally(a: number, b: number): boolean { return a >= 0 && b >= 0 && this.players[a].team === this.players[b].team; }
-  enemy(a: number, b: number): boolean { return a >= 0 && b >= 0 && this.players[a].team !== this.players[b].team; }
+  enemy(a: number, b: number): boolean { return this.time >= this.peace && a >= 0 && b >= 0 && this.players[a].team !== this.players[b].team; }
   unit(id: number): Unit | undefined { const e = this.ents.get(id); return e?.k === 0 ? e : undefined; }
   building(id: number): Building | undefined { const e = this.ents.get(id); return e?.k === 1 ? e : undefined; }
   node(id: number): Node | undefined { const e = this.ents.get(id); return e?.k === 2 ? e : undefined; }
@@ -143,6 +150,9 @@ export class Game {
     const s = this.map.size;
     return x >= 0 && y >= 0 && x < s && y < s && !this.block[y * s + x];
   }
+
+  /** Stärke durch das Zeitalter */
+  might(o: number): number { return 1 + AGE_BONUS * (this.players[o].age - 1); }
 
   /** Abstand zum Rand eines Ziels */
   private gap(u: { x: number; y: number }, e: Ent): number {
@@ -174,7 +184,7 @@ export class Game {
     const p = this.nearestFree(x, y);
     const d = UNITS[t];
     const u: Unit = {
-      k: 0, id: this.nextId++, t, o, x: p.x, y: p.y, hp: d.hp, mhp: d.hp, order: "idle", target: 0, gx: p.x, gy: p.y,
+      k: 0, id: this.nextId++, t, o, x: p.x, y: p.y, hp: d.hp * this.might(o), mhp: d.hp * this.might(o), order: "idle", target: 0, gx: p.x, gy: p.y,
       path: null, px: -1, py: -1, cd: 0, dir: this.rand() * 6.28, anim: Anim.Idle, carry: 0, ck: "food", job: null, back: false,
       inside: 0, hx: p.x, hy: p.y, lx: p.x, ly: p.y, stuck: 0, tries: 0, saved: 0, savedJob: null,
     };
@@ -186,7 +196,7 @@ export class Game {
   addBuilding(t: BuildingType, o: number, tx: number, ty: number, prog: number): Building {
     const d = BUILDINGS[t];
     const b: Building = {
-      k: 1, id: this.nextId++, t, o, tx, ty, size: d.size, x: tx + d.size / 2, y: ty + d.size / 2, hp: prog >= 1 ? d.hp : d.hp * 0.1, mhp: d.hp, prog,
+      k: 1, id: this.nextId++, t, o, tx, ty, size: d.size, x: tx + d.size / 2, y: ty + d.size / 2, hp: d.hp * this.might(o) * (prog >= 1 ? 1 : 0.1), mhp: d.hp * this.might(o), prog,
       queue: [], rally: null, rallyRes: null, auto: null, cd: 0, builders: 0, workers: 0, since: this.time, held: 0,
     };
     this.ents.set(b.id, b);
@@ -359,6 +369,7 @@ export class Game {
       if (rest.length) this.groupMove(rest, e.x, e.y, true);
       return;
     }
+    if (this.time < this.peace && e.o >= 0 && !this.ally(i, e.o)) this.say(i, "warn", "Noch herrscht Frieden");
     if (this.enemy(i, e.o)) {
       for (const u of us) this.setOrder(u, "attack", id);
       return;
@@ -537,7 +548,7 @@ export class Game {
       }
     }
     if (!u.path) return false;
-    let step = UNITS[u.t].speed * DT * (u.t === "villager" ? 1 + this.players[u.o].tools * 0.06 : 1);
+    let step = UNITS[u.t].speed * this.mv * DT * (u.t === "villager" ? 1 + this.players[u.o].tools * 0.06 : 1);
     while (step > 0 && u.path.length) {
       const w = u.path[0], dx = w.x - u.x, dy = w.y - u.y, d = Math.hypot(dx, dy);
       if (d > 0.02) u.dir = Math.atan2(dy, dx);
@@ -598,11 +609,11 @@ export class Game {
   private strike(ut: UnitType | "building", o: number, atk: number, e: Ent): number {
     const p = this.players[o];
     let d = atk;
-    if (ut !== "building") d *= (1 + 0.18 * p.weapons) * (e.k === 1 ? UNITS[ut].bonus.building ?? 1 : e.k === 0 ? UNITS[ut].bonus[e.t] ?? 1 : 1);
+    if (ut !== "building") d *= this.might(o) * (1 + 0.14 * p.weapons) * (e.k === 1 ? UNITS[ut].bonus.building ?? 1 : e.k === 0 ? UNITS[ut].bonus[e.t] ?? 1 : 1);
     if (e.k === 0) {
       const def = UNITS[e.t];
       d -= ut === "building" || UNITS[ut].projectile === "arrow" ? def.pierce : def.armor;
-      if (def.military) d *= 1 - 0.13 * this.players[e.o].armor;
+      if (def.military) d *= 1 - 0.1 * this.players[e.o].armor;
     }
     return Math.max(1, d);
   }
@@ -674,7 +685,7 @@ export class Game {
 
   // ---------- Pro Takt ----------
   private stepUnit(u: Unit): void {
-    if (u.cd > 0) u.cd -= DT;
+    if (u.cd > 0) u.cd -= DT * this.mv;
     if (u.inside) return;
     const d = UNITS[u.t];
     u.anim = Anim.Idle;
@@ -756,7 +767,7 @@ export class Game {
     if (u.ck !== kind) { u.ck = kind; u.carry = 0; }
     u.dir = t.k === 1 ? u.dir + 0.012 : Math.atan2(t.y - u.y, t.x - u.x);
     u.anim = t.k === 1 || t.t === "bush" ? Anim.Pick : t.t === "tree" ? Anim.Chop : Anim.Mine;
-    const rate = (t.k === 1 ? GATHER_RATE.farm : GATHER_RATE[kind]) * (1 + 0.2 * p.tools) * DT;
+    const rate = (t.k === 1 ? GATHER_RATE.farm : GATHER_RATE[kind]) * (1 + 0.15 * p.tools) * this.eco * DT;
     u.carry += rate;
     if (t.k === 2) {
       t.amt -= rate;
@@ -784,7 +795,7 @@ export class Game {
     u.dir = Math.atan2(b.y - u.y, b.x - u.x);
     u.anim = Anim.Build;
     b.builders++;
-    const f = (b.builders === 1 ? 1 : 0.6) * DT / BUILDINGS[b.t].time;
+    const f = (b.builders === 1 ? 1 : 0.6) * this.eco * DT / BUILDINGS[b.t].time;
     if (b.prog < 1) {
       b.prog += f;
       b.hp = Math.min(b.mhp, b.hp + b.mhp * 0.9 * f);
@@ -844,14 +855,17 @@ export class Game {
     }
     const q = b.queue[0];
     if (!q) return;
-    if (q.left > 0) q.left -= DT;
+    if (q.left > 0) q.left -= DT * this.eco;
     if (q.left > 0) return;
     if (q.u) {
       if (p.pop + UNITS[q.u].pop > p.cap) { if (this.tick % 100 === 0) this.say(b.o, "warn", p.cap >= POP_CAP ? "Höchstgrenze erreicht" : "Kein Platz mehr: Baue Häuser!"); return; }
       this.spawn(b, q.u);
     } else if (q.tech) {
       if (q.tech === "age") {
+        const was = this.might(b.o);
         p.age++;
+        const f = this.might(b.o) / was;
+        for (const e of [...this.units, ...this.buildings]) if (e.o === b.o) { e.hp *= f; e.mhp *= f; }
         this.say(-1, "age", b.o, p.age, `${p.name} erreicht die ${AGE_NAMES[p.age]}`);
       } else { p[q.tech]++; this.say(b.o, "tech", `${TECHS[q.tech].name} verbessert`); }
     }
@@ -920,7 +934,7 @@ export class Game {
   private openGift(g: Gift, u: Unit): void {
     const p = this.players[u.o];
     p.stats.gifts++;
-    const amt = 100 + p.age * 40;
+    const amt = 90 + p.age * 30;
     const roll = Math.floor(this.rand() * 6);
     let txt: string;
     if (roll === 0) { p.food += amt; txt = `${amt} Nahrung`; }
@@ -928,9 +942,9 @@ export class Game {
     else if (roll === 2) { p.gold += amt; txt = `${amt} Gold`; }
     else if (roll === 3) { p.food += 80; p.wood += 80; p.gold += 80; txt = "je 80 von allem"; }
     else if (roll === 4 && p.pop < POP_CAP - 2) {
-      const t: UnitType = p.age >= 2 ? "knight" : "spear";
+      const t: UnitType = p.age >= 3 ? "knight" : "spear";
       for (let k = 0; k < 2; k++) this.addUnit(t, u.o, g.x + k * 0.6, g.y);
-      txt = p.age >= 2 ? "zwei Ritter" : "zwei Speerträger";
+      txt = p.age >= 3 ? "zwei Reitertrupps" : "zwei Speertrupps";
     } else {
       for (const q of this.units) if (q.o === u.o) q.hp = q.mhp;
       p.gold += 60; txt = "Plätzchen: alle geheilt, dazu 60 Gold";
@@ -943,6 +957,7 @@ export class Game {
     this.tick++;
     this.pathBudget = 30;
     if (this.winner >= 0) return;
+    if (this.peace && this.tick === this.peace * TICK_RATE) this.say(-1, "peace");
     this.countWorkers();
     this.rebucket();
     for (const u of [...this.units]) if (u.hp > 0) this.stepUnit(u);

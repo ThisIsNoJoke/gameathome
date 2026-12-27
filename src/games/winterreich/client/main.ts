@@ -1,6 +1,6 @@
 // client/main.ts — Ablauf im Browser: Startseite, Lobby, Steuerung, Anzeige
 import {
-  AGE_NAMES, BOT_LEVELS, BUILD_ORDER, BUILDINGS, NODES, SHOUTS, TEAM_COLORS, TECHS, UNITS, WONDER_SECONDS, TICK_RATE,
+  AGE_INFO, AGE_NAMES, BOT_LEVELS, LANDS, PACES, unitName, BUILD_ORDER, BUILDINGS, NODES, SHOUTS, TEAM_COLORS, TECHS, UNITS, WONDER_SECONDS, TICK_RATE,
   type BuildingType, type Cost, type TechType, type UnitType,
 } from "../defs";
 import type { LobbyMsg, SnapMsg, StartMsg, TvMsg } from "../host";
@@ -125,7 +125,7 @@ function drawLobby(): void {
   };
   screen.innerHTML = `<div class="card ${link!.local ? "one" : ""}"><h2>${link!.local ? "Gegen Computer" : "Wer spielt mit?"}</h2>
     <div><ul class="seats">${l.seats.map(seat).join("")}</ul>
-      ${l.seats.length < 6 && l.boss ? `<div class="acts"><button class="plain" data-a="bot+">Computer hinzufügen</button></div>` : ""}
+      <div class="acts">${l.seats.length < 6 && l.boss ? `<button class="plain" data-a="bot+">Computer hinzufügen</button>` : ""}<button class="plain" ${l.boss ? `data-a="pace"` : "disabled"}>Tempo: ${PACES[l.pace].name}<small>${PACES[l.pace].info}</small></button><button class="plain" ${l.boss ? `data-a="land"` : "disabled"}>Karte: ${LANDS[l.land].name}<small>${LANDS[l.land].info}</small></button></div>
       <div class="acts"><button class="plain" data-a="leave">Zurück</button>${l.boss ? `<button class="cta" data-a="start">Spiel starten</button>` : ""}</div>
       ${lobbyErr ? `<p class="err">${esc(lobbyErr)}</p>` : ""}
       <p class="hint">${l.boss ? (teams ? "Gleiche Teamnummer heißt: ihr spielt zusammen." : l.seats.some((q) => q.bot) ? "Tippe auf die Stärke oder „Team“, um es zu ändern." : "Mit gleicher Teamnummer spielt ihr zusammen.") : l.you < 0 ? "Dieser Bildschirm schaut zu." : "Gleich geht’s los. Wer den Raum geöffnet hat, startet das Spiel."}</p>
@@ -161,7 +161,8 @@ function begin(m: StartMsg): void {
   scene.u.uFogOn.value = m.you >= 0 ? 1 : 0;
   mode = "game"; screen.innerHTML = ""; hud.hidden = false;
   const team = m.players[Math.max(0, m.you)].color;
-  if (iconTeam !== team) { icons = scene.portraits(team); iconTeam = team; }
+  iconTeam = team;
+  makeIcons(1);
   tv.close();
   play("tune");
   lastPanel = lastQuick = lastRes = "";
@@ -175,7 +176,18 @@ function television(m: TvMsg): void {
   for (const v of m.v) event(v);
 }
 
+/** Bilder für Knöpfe passend zum Zeitalter */
+let iconKey = "";
+function makeIcons(age: number): void {
+  const k = iconTeam + ":" + age;
+  if (k === iconKey) return;
+  iconKey = k;
+  icons = scene.portraits(iconTeam, age);
+  lastPanel = lastQuick = lastRes = "neu";
+}
+
 function snap(m: SnapMsg): void {
+  if (m.me && mode === "game" && !demo) makeIcons(m.me[5]);
   S.apply(m, performance.now());
   for (const id of m.n) {
     const n = scene.removeNode(id);
@@ -204,9 +216,10 @@ function event(v: (string | number)[]): void {
     case "alarm": if (Number(c) && loud(a, b) > 0.25) break; say(Number(c) ? "Deine Truppen kämpfen!" : "Du wirst angegriffen!", "alarm", { x: a, y: b }); play("alarm"); navigator.vibrate?.(80); pings.push({ x: a, y: b, t: scene.time, color: "#ff5a4d" }); break;
     case "warn": say(String(a), ""); play("warn"); break;
     case "news": say(String(a), "good"); break;
+    case "peace": say("Die Friedenszeit ist vorbei. Ab jetzt darf gekämpft werden!", "alarm"); play("alarm"); break;
     case "chat": say(`<b style="color:${tint(a)}">${esc(S.players[a].name)}</b> ${esc(String(b))}`, "", undefined, true); if (Number(a) !== S.you) play("tap"); break;
     case "tech": say(String(a), "good"); play("done"); break;
-    case "age": say(Number(a) === S.you ? `Willkommen in der ${AGE_NAMES[Number(b)]}! Neue Gebäude sind frei.` : String(c), "good"); if (Number(a) === S.you) { play("age"); for (const q of S.buildings.values()) if (q.o === S.you) scene.burst(q.x, q.y, 10, [1, 0.8, 0.3], 1.6, 1.5); } break;
+    case "age": say(Number(a) === S.you ? `Willkommen in der ${AGE_NAMES[Number(b)]}! Neu: ${AGE_INFO[Number(b)]}.` : String(c), "good"); if (Number(a) === S.you) { play("age"); makeIcons(Number(b)); for (const q of S.buildings.values()) if (q.o === S.you) scene.burst(q.x, q.y, 10, [1, 0.8, 0.3], 1.6, 1.5); } break;
     case "built": play("done", loud(b, c) + 0.3); scene.burst(b, c, 14, [1, 0.85, 0.45], 1.3, 0.8); if (a === "farm") goalDone.add("farm"); break;
     case "gift": say(`Im Geschenk: ${String(a)}!`, "good"); play("gift"); scene.burst(b, c, 26, [1, 0.8, 0.3], 1.8); break;
     case "bell": play("bell"); say(Number(a) ? "Alle Dorfbewohner ins Rathaus!" : "Zurück an die Arbeit!", ""); break;
@@ -495,7 +508,7 @@ function act(a: string): void {
     case "color": link?.send({ t: "me", color: "next" }); break;
     case "myteam": link?.send({ t: "me", team: "next" }); break;
     case "bot": case "team": case "kick": link?.send({ t: k, i }); break;
-    case "bot+": link?.send({ t: "bot+" }); break;
+    case "bot+": case "pace": case "land": link?.send({ t: k }); break;
     case "start": link?.send({ t: "start" }); goFull(); break;
     case "again": link?.send({ t: "again" }); break;
 
@@ -548,7 +561,7 @@ function act(a: string): void {
     case "mute": toggleMute(); pop.hidden = true; break;
     case "full": goFull(); pop.hidden = true; break;
     case "quality": autoQ = false; scene.setQuality((scene.quality + 2) % 3); pop.hidden = true; act("menu"); break;
-    case "help": showPop(`<div style="padding:4px 6px;line-height:1.35">Tippen: auswählen oder Befehl geben<br>Doppelt tippen: alle dieser Art<br>Halten und ziehen oder Rahmen-Knopf: Gruppe auswählen<br>Ziehen: Karte bewegen, zwei Finger: Zoom<br><br>Speerträger schlagen Ritter, Ritter schlagen Bogenschützen, Bogenschützen schlagen Speerträger. Katapulte brechen Gebäude.<br><br>Du gewinnst, wenn alle gegnerischen Rathäuser fallen oder dein Weihnachtsbaum 2½ Minuten steht.</div>`, "help"); break;
+    case "help": showPop(`<div style="padding:4px 6px;line-height:1.35">Tippen: auswählen oder Befehl geben<br>Doppelt tippen: alle dieser Art<br>Halten und ziehen oder Rahmen-Knopf: Gruppe auswählen<br>Ziehen: Karte bewegen, zwei Finger: Zoom<br><br>Fußsoldaten schlagen Reiter, Reiter schlagen Bogenschützen, Bogenschützen schlagen Fußsoldaten. Mit jedem Zeitalter werden alle stärker. Katapulte brechen Gebäude.<br><br>Du gewinnst, wenn alle gegnerischen Rathäuser fallen oder dein Weihnachtsbaum 2½ Minuten steht.</div>`, "help"); break;
     case "resign": showPop(`<button data-a="none2">Weiterspielen</button><button class="red" data-a="resign2">Ja, aufgeben</button>`, "resign"); break;
     case "resign2": pop.hidden = true; send({ c: "resign" }); break;
     case "none2": pop.hidden = true; break;
@@ -585,7 +598,7 @@ function drawPanel(): void {
     for (const u of us) by.set(u.t, (by.get(u.t) ?? 0) + 1);
     const vs = by.get("villager") ?? 0, one = by.size === 1 ? UNITS[us[0].t] : null;
     h = `<div class="head"><div class="who">${[...by].map(([t, n]) => `<span><img src="${icons[t]}" alt="${UNITS[t].name}">${n > 1 ? `<b>${n}</b>` : ""}</span>`).join("")}</div>
-      <div class="sp"><h3>${one ? one.name : "Truppe"}</h3><p>${vs === us.length ? "Tippe auf Bäume, Beeren oder Gold" : one ? one.info : `${us.length} Figuren`}</p></div>
+      <div class="sp"><h3>${one ? unitName(us[0].t, S.me.age) : "Truppe"}</h3><p>${vs === us.length ? "Tippe auf Bäume, Beeren oder Gold" : one ? one.info : `${us.length} Figuren`}</p></div>
       ${vs < us.length ? `<button class="txt" data-a="retreat">Rückzug</button>` : ""}${xBtn}</div>`;
     if (vs) h += `<div class="row">${BUILD_ORDER.map((t) => { const d = BUILDINGS[t], lock = S.me.age < d.age; return cookie("build:" + t, t, d.name, lock ? null : d.cost, lock || !canPay(d.cost), lock ? `<span class="c">${AGE_NAMES[d.age]}</span>` : ""); }).join("")}</div>`;
   } else if (b) {
@@ -597,19 +610,19 @@ function drawPanel(): void {
       let c = "";
       for (const t of d.trains ?? []) {
         const ud = UNITS[t], lock = S.me.age < ud.age;
-        c += cookie("train:" + t, t, ud.name, ud.cost, lock || !canPay(ud.cost));
+        c += cookie("train:" + t, t, unitName(t, S.me.age), ud.cost, lock || !canPay(ud.cost));
       }
       for (const k of Object.keys(TECHS) as TechType[]) {
         if (TECHS[k].at !== b.t) continue;
         const n = techNext(k), busy = [...S.own.values()].some((o) => o.queue.some((e) => e[0] === k));
         if (!n || busy) continue;
         const nm = k === "age" ? AGE_NAMES[S.me.age + 1] : `${TECHS[k].name} ${S.me[k] + 1}`;
-        c += cookie("tech:" + k, k === "age" ? "tc3" : k === "tools" ? "villager" : k === "weapons" ? "spear" : "knight", nm, S.me.age < n.age ? null : n.cost, S.me.age < n.age || !canPay(n.cost), `<span class="c">${AGE_NAMES[n.age]}</span>`, k === "age" ? "sel" : "");
+        c += cookie("tech:" + k, k === "age" ? "age" : k === "tools" ? "villager" : k === "weapons" ? "spear" : "knight", nm, S.me.age < n.age ? null : n.cost, S.me.age < n.age || !canPay(n.cost), `<span class="c">${AGE_NAMES[n.age]}</span>`, k === "age" ? "sel" : "");
       }
       if (c) h += `<div class="row">${c}</div>`;
       const main = d.trains?.[0];
       if (main || q.length) {
-        const label: Record<string, string> = { age: "tc", tools: "villager", weapons: "spear", armor: "knight" };
+        const label: Record<string, string> = { age: "age", tools: "villager", weapons: "spear", armor: "knight" };
         h += `<div class="queue">${q.map((e, n) => `<button data-a="cancel:${n}" aria-label="Abbrechen" style="--p:${n ? 0 : e[1]}%"><img src="${icons[label[e[0]] ?? e[0]]}" alt=""></button>`).join("")}
           ${main ? `<div class="seg">${b.t === "tc" ? `Neue zu: ${["food", "wood", "gold"].map((r) => `<button class="${info?.rallyRes === r ? "on" : ""}" data-a="rally:${r}"><img src="${icons[r]}" alt="${r}"></button>`).join("")}` : ""}<button class="${info?.auto ? "on" : ""}" data-a="auto:${main}" aria-label="Endlos ausbilden"><svg viewBox="0 0 24 24"><path d="M17 3l4 4-4 4M3 11V9a2 2 0 012-2h16M7 21l-4-4 4-4M21 13v2a2 2 0 01-2 2H3"/></svg></button></div>` : ""}</div>`;
       }
@@ -665,7 +678,8 @@ function drawGoal(): void {
       [has("house"), "Wähle Dorfbewohner aus und baue ein Haus, sonst wird es zu eng."],
       [has("depot"), "Baue ein Lager direkt neben den Wald. Kurze Wege bringen viel mehr Holz."],
       [has("barracks") || has("range"), "Baue eine Kaserne für deine ersten Speerträger."],
-      [S.me.age > 1, "Sammle 400 Nahrung und entwickle im Rathaus die Ritterzeit."],
+      [S.me.age > 1, "Sammle 400 Nahrung und führe dein Dorf im Rathaus in die Griechenzeit."],
+      [S.me.age < 2 || has("smithy"), "Baue eine Schmiede und verbessere dort deine Werkzeuge."],
       [soldiersMade, "Stelle eine Armee auf. Der Knopf mit dem Speer wählt alle Kämpfer aus."],
     ];
     if (steps[0][0]) goalDone.add("work");
@@ -673,6 +687,9 @@ function drawGoal(): void {
     const n = steps.find((s) => !s[0]);
     if (n) t = `<span>${n[1]}</span><button data-a="goal">Aus</button>`;
   }
+  // Friedenszeit: Restzeit steht unter dem Hinweis
+  const calm = S.peace - S.tick / TICK_RATE;
+  if (calm > 0 && S.you >= 0 && !ended) { const s = Math.ceil(calm / 5) * 5, c = `Frieden noch ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; t = t ? t.replace("<span>", `<span><small>${c}</small>`) : c; }
   if (el.dataset.h !== t) { el.dataset.h = t; el.innerHTML = t; hud.classList.toggle("with-goal", !!t); }
 }
 
@@ -722,7 +739,7 @@ function unitFrame(u: VUnit, now: number, dt: number): void {
   u.dir += dd * Math.min(1, dt * 12);
   const walking = u.anim === 1;
   u.walk += ((walking ? 1 : 0) - u.walk) * Math.min(1, dt * 10);
-  if (walking) u.phase += dt * UNITS[u.t].speed * (u.t === "knight" || u.t === "scout" ? 3.1 : 5.2);
+  if (walking) u.phase += dt * S.mv * UNITS[u.t].speed * (u.t === "knight" || u.t === "scout" ? 3.1 : 5.2);
   // Laufbild: passender Ablauf und Position darin
   let clip = "idle", p = (now / 5200) % 1;
   const time = now / 1000 + u.id * 0.37;
@@ -730,7 +747,7 @@ function unitFrame(u: VUnit, now: number, dt: number): void {
   else if (u.anim >= 2) {
     const farm = u.anim === 3 && S.buildingAt(u.x, u.y)?.t === "farm";
     clip = farm ? "farm" : ["", "", "chop", "pick", "mine", "build", "attack"][u.anim];
-    const period = u.anim === 6 ? UNITS[u.t].cd : u.anim === 3 ? 3.2 : 1.35;
+    const period = u.anim === 6 ? UNITS[u.t].cd / S.mv : u.anim === 3 ? 3.2 : 1.35;
     p = (time % period) / period;
     const beat = Math.floor(time / period + 0.5);
     if (beat !== u.beat) {
@@ -742,7 +759,7 @@ function unitFrame(u: VUnit, now: number, dt: number): void {
       else if (u.anim === 6 && !UNITS[u.t].projectile) { scene.burst(x, y, 3, [1, 0.85, 0.6], 0.8, 0.6); at("sword", x, y); }
     }
   }
-  scene.unit(u.t, u.id, u.x, u.y, u.dir, S.players[u.o].color, clip, p, Math.max(1, Math.ceil(u.hp / 34)));
+  scene.unit(u.t, S.stats[u.o]?.[0] ?? 1, u.id, u.x, u.y, u.dir, S.players[u.o].color, clip, p, Math.max(1, Math.ceil(u.hp / 34)));
 }
 
 function frame(now: number): void {
@@ -804,7 +821,7 @@ function step(now: number, dt: number): void {
   if (placing) {
     const n = BUILDINGS[placing.t].size;
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) scene.tile(placing.x + i + 0.5, placing.y + j + 0.5, S.tileFree(placing.x + i, placing.y + j) ? "#7be08a" : "#ff4a3d");
-    scene.building(placing.t, S.me.age, placing.x, placing.y, S.players[S.you].color, 1);
+    scene.building(placing.t, S.me.age, placing.x, placing.y, S.players[S.you].color, 1, 1);
   }
   scene.render(dt);
 

@@ -3,7 +3,7 @@ import * as THREE from "three";
 
 type Part = { arr: "big" | "small"; v: [number, number]; i: [number, number] };
 export type ModelInfo = { lo: number[]; hi: number[]; parts: Part[]; bones?: number; clips?: Record<string, [number, number]>; a?: [number, number] };
-type Manifest = { stride: number; off: [number, number, number]; tex: Record<"big" | "small" | "ground", { size: number; files: string[] }>; models: Record<string, ModelInfo> };
+type Manifest = { stride: number; size: number; off: [number, number, number]; tex: Record<"big" | "small" | "ground", { size: number; files: [number, number][] }>; models: Record<string, ModelInfo> };
 
 export type Assets = {
   models: Record<string, ModelInfo>;
@@ -12,10 +12,8 @@ export type Assets = {
   tex: Record<"big" | "small" | "ground", THREE.DataArrayTexture>;
 };
 
-async function layer(url: string, size: number, split: boolean, out: Uint8Array, at: number): Promise<void> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`${url} fehlt`);
-  const bmp = await createImageBitmap(await res.blob());
+async function layer(img: Blob, size: number, split: boolean, out: Uint8Array, at: number): Promise<void> {
+  const bmp = await createImageBitmap(img);
   const cv = document.createElement("canvas");
   cv.width = split ? size * 2 : size; cv.height = size;
   const c = cv.getContext("2d", { willReadFrequently: true })!;
@@ -33,13 +31,27 @@ async function layer(url: string, size: number, split: boolean, out: Uint8Array,
 
 export async function loadAssets(base: string, small: boolean, aniso: number, progress: (f: number) => void): Promise<Assets> {
   const man = (await (await fetch(base + "models.json")).json()) as Manifest;
-  const total = man.tex.big.files.length + man.tex.small.files.length + man.tex.ground.files.length + 1;
-  let done = 0;
-  const tick = () => progress(++done / total);
+  // Eine große Datei, stückweise gelesen, damit der Ladebalken stimmt
+  const res = await fetch(base + "models.bin");
+  if (!res.ok || !res.body) throw new Error("models.bin fehlt");
+  const bytes = new Uint8Array(man.size), reader = res.body.getReader();
+  let got = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (got + value.length > man.size) throw new Error("models.bin passt nicht zu models.json");
+    bytes.set(value, got);
+    got += value.length;
+    progress((got / man.size) * 0.7);
+  }
+  if (got !== man.size) throw new Error("models.bin ist unvollständig");
+  const buf = bytes.buffer, total = man.tex.big.files.length + man.tex.small.files.length + man.tex.ground.files.length;
+  let ready = 0;
+  const tick = () => progress(0.7 + (++ready / total) * 0.3);
   const tex = {} as Assets["tex"];
   const jobs: (() => Promise<void>)[] = [];
   for (const k of ["ground", "big", "small"] as const) {
-    const t = man.tex[k], size = k === "ground" ? 512 : small ? t.size / 2 : t.size;
+    const t = man.tex[k], size = k === "big" && small ? t.size / 2 : t.size;
     const data = new Uint8Array(size * size * 4 * t.files.length);
     const a = new THREE.DataArrayTexture(data, size, size, t.files.length);
     a.colorSpace = THREE.SRGBColorSpace;
@@ -47,12 +59,10 @@ export async function loadAssets(base: string, small: boolean, aniso: number, pr
     a.magFilter = THREE.LinearFilter; a.minFilter = THREE.LinearMipmapLinearFilter;
     a.generateMipmaps = true; a.anisotropy = aniso;
     tex[k] = a;
-    t.files.forEach((f, i) => jobs.push(() => layer(base + f, size, k !== "ground", data, size * size * 4 * i).then(tick)));
+    t.files.forEach((f, i) => jobs.push(() => layer(new Blob([bytes.subarray(f[0], f[0] + f[1])], { type: "image/webp" }), size, k !== "ground", data, size * size * 4 * i).then(tick)));
   }
-  const bin = fetch(base + "models.bin").then((r) => r.arrayBuffer()).then((b) => { tick(); return b; });
   // Höchstens sechs Bilder gleichzeitig, schont den Speicher auf Handys
   await Promise.all(Array.from({ length: 6 }, async () => { for (let j = jobs.shift(); j; j = jobs.shift()) await j(); }));
-  const buf = await bin;
   for (const k of ["ground", "big", "small"] as const) tex[k].needsUpdate = true;
 
   const geo: Assets["geo"] = {}, bones: Assets["bones"] = {}, V = new DataView(buf), st = man.stride;

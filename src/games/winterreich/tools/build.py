@@ -35,7 +35,7 @@ def finish(name,o,anim=None,info=None,h=None):
         if not m.any(): continue
         q=np.round((P[m]-lo)/(hi-lo+1e-9)*65535).astype('u2'); n=np.round(N[m]*127).astype('i1'); u=Tx[m].astype('f2')
         rec=np.zeros(m.sum(),dtype=[('p','u2',3),('w','u1'),('b0','u1'),('n','i1',3),('b1','u1'),('u','f2',2),('l','u1'),('f','u1'),('pad','u2')])
-        rec['p']=q;rec['n']=n;rec['u']=u;rec['l']=L[m]%100;rec['f']=F[m];rec['b0']=Bn[m][:,0];rec['b1']=Bn[m][:,1];rec['w']=np.round(W[m][:,0]*255)
+        rec['p']=q;rec['n']=n;rec['u']=u;rec['l']=np.where(L[m]>=100,L[m]-100,L[m]);rec['f']=F[m];rec['b0']=Bn[m][:,0];rec['b1']=Bn[m][:,1];rec['w']=np.round(W[m][:,0]*255)
         un,ix=np.unique(rec,return_inverse=True); ix=ix.reshape(-1)
         # Reihenfolge nach erstem Auftreten: besser für den Vertex-Cache
         first=np.full(len(un),-1); order=[]; 
@@ -74,9 +74,9 @@ HM=.30;
 def human(t,clips): 
     for n in walk(t):
         if n["mesh"] and("skeletal/new" in n["mesh"] or "capes" in n["mesh"]): n["clips"]={k:(v,) for k,v in clips.items()}
-for nm,fem in(("villager",0),("villagerF",1)):
-    if fem: t=T("units/celts/female_citizen.xml")
-    else: t=T("units/gauls/infantry_spearman_b.xml"); strip(t,"weapon_R","shield","helmet","sheath_01_R","sheath_01_L")
+for nm,fem,act in(("villager",0,"units/gauls/infantry_spearman_b.xml"),("villagerF",1,"units/celts/female_citizen.xml"),("villager2",0,"units/athenians/infantry_spearman_b.xml"),("villagerF2",1,"units/athenians/female_citizen.xml"),("villager3",0,"units/romans/infantry_swordsman_b.xml"),("villagerF3",1,"units/romans/female_citizen.xml")):
+    if fem: t=T(act)
+    else: t=T(act); strip(t,"weapon_R","shield","helmet","sheath_01_R","sheath_01_L")
     x="f" if fem else "m"
     c=dict(idle=B+f"citizen/idle_relax_{'f' if fem else 'm_a'}.dae",walk=B+f"citizen/jog_{x}.dae",carryF=G+f"carry_grain_{x}.dae",carryW=G+f"carry_wood_{x}.dae",carryG=G+f"carry_ore_{x}.dae",chop=G+"gather_wood.dae",mine=G+"gather_mine.dae",pick=G+f"gather_fruit_{x}.dae",farm=G+"farming.dae",build=B+"citizen/build.dae",attack=I+"swordsman/attack_melee_shield_01.dae")
     human(t,c); TL="props/units/tools/"
@@ -88,8 +88,14 @@ t=T("units/gauls/infantry_spearman_e.xml"); human(t,dict(idle=I+"spearman/idle_r
 t=T("units/gauls/infantry_swordsman_e.xml"); human(t,dict(idle=I+"swordsman/idle_ready_shield_01.dae",walk=I+"spearman/run_ready_shield.dae",attack=I+"swordsman/attack_melee_shield_03.dae")); unit("captain",t,CS,HM*.98)
 t=T("units/britons/infantry_spearman_e.xml"); strip(t,"weapon_R","shield","helmet"); prop(t,"weapon_bow","props/units/weapons/bow_recurve.xml"); prop(t,"back","props/units/quiver_greek_back.xml"); prop(t,"helmet","props/units/helmets/hele_pilos.xml"); prop(t,"weapon_R","props/units/weapons/arrow_back.xml",{"attack"})
 human(t,dict(idle=I+"archer/idle_ready.dae",walk=I+"archer/run_ready.dae",attack=I+"archer/attack_ranged.dae")); unit("archer",t,CS,HM*.93)
-for nm,act,sp in(("knight","units/gauls/cavalry_swordsman_e_m.xml",1),("scout","units/gauls/cavalry_javelinist_b_m.xml",0)):
+SPEAR=dict(idle=I+"spearman/idle_ready_shield.dae",walk=I+"spearman/run_ready_shield.dae",attack=I+"spearman/attack_melee_01.dae"); SWORD=dict(idle=I+"swordsman/idle_ready_shield_01.dae",walk=I+"spearman/run_ready_shield.dae",attack=I+"swordsman/attack_melee_shield_03.dae"); BOW=dict(idle=I+"archer/idle_ready.dae",walk=I+"archer/run_ready.dae",attack=I+"archer/attack_ranged.dae")
+for nm,act,c,sz in(("spear1","units/britons/infantry_spearman_b.xml",SPEAR,.93),("spear2","units/athenians/infantry_spearman_a.xml",SPEAR,.93),("captain2","units/athenians/hero_infantry_spearman_pericles.xml",SPEAR,.97),("spear3","units/romans/infantry_swordsman_b.xml",SWORD,.93),("captain3","units/romans/infantry_swordsman_e.xml",SWORD,.97),("archer2","units/athenians/infantry_archer_b.xml",BOW,.93),("archer3","units/athenians/infantry_archer_e.xml",BOW,.93)):
+    t=T(act)
+    if c is BOW: strip(t,"shield")
+    human(t,c); unit(nm,t,CS,HM*sz)
+for nm,act,sp in(("knight","units/gauls/cavalry_swordsman_e_m.xml",1),("scout","units/gauls/cavalry_javelinist_b_m.xml",0),("scout2","units/athenians/cavalry_javelinist_b_m.xml",0),("knight3","units/romans/cavalry_auxiliary_e_m.xml",1)):
     t=T(act); rider=[p for a,p in t["props"] if a=="rider"][0]
+    if nm[-1] in "23": rider["props"]=[(a,p) for a,p in rider["props"] if "cape" not in p["actor"] and a!="back"]
     t["clips"]={k:(v,) for k,v in dict(idle=Q+"horse_idle_01.dae",walk=Q+"horse_gallop.dae",attack=Q+"horse_attack_01.dae").items()}
     if sp:
         strip(rider,"weapon_R"); prop(rider,"weapon_R","props/units/weapons/spear.xml"); c=dict(idle=R+"spearman/idle_shield_relax_shoulder_01.dae",walk=R+"spearman/gallop_shield_ready.dae",attack=R+"spearman/attack_melee_shield_01.dae")
@@ -111,6 +117,12 @@ static("farm",[(S+"plot_field.xml",E)],0,fit=2.0)
 static("barracks",[(S+"britons/barracks.xml",E)],0,fit=3.4,skip=heavy); static("range",[(S+"gauls/range.xml",E)],0,fit=3.4,skip=heavy)
 static("stable",[(S+"gauls/stable.xml",E)],0,fit=3.3,skip=heavy); static("workshop",[(S+"gauls/workshop.xml",E)],0,fit=3.5,skip=heavy)
 static("smithy",[(S+"gauls/blacksmith.xml",E)],0,fit=2.3,skip=heavy); static("tower",[(S+"gauls/scout_tower.xml",E)],.19)
+low=heavy+("barrel","pithos","amphora","plant","ivy")
+CE,AT,HE,SP,RO=(S+x+"/" for x in("celts","athenians","hellenes","spartans","romans"))
+static("a1_tc",[(CE+"homestead.xml",E)],0,fit=4.4,skip=low); static("a1_house",[(CE+"house.xml",E)],0,fit=2.1,skip=low); static("a1_house2",[(CE+"hut.xml",E)],0,fit=1.9,skip=low); static("a1_depot",[(CE+"farmstead.xml",E)],0,fit=2.3,skip=low); static("a1_barracks",[(CE+"civic_centre.xml",E)],0,fit=3.3,skip=low)
+for a,L in(("a2",dict(tc=AT+"civil_centre",house=HE+"house",house2=SP+"house",depot=HE+"storehouse",barracks=AT+"barracks",range=HE+"range",smithy=HE+"blacksmith")),("a3",dict(tc=RO+"civic_centre",house=RO+"house",depot=RO+"storehouse",barracks=RO+"barracks",range=RO+"range",stable=RO+"stable",smithy=RO+"blacksmith"))):
+    for k,act in L.items(): static(a+"_"+k,[(act+".xml",E)],0,fit=dict(tc=4.5,house=2.15,house2=2.15,depot=2.3,barracks=3.35,range=3.35,stable=3.3,workshop=3.4,smithy=2.35)[k],skip=low)
+static("a2_tower",[(HE+"scout_tower.xml",E)],.17,skip=low); static("a3_tower",[(RO+"scout_tower.xml",E)],.17,skip=low)
 # ---------- Natur ----------
 static("tree0",[("flora/trees/snow_pine2.xml",E)],.155); static("tree1",[("flora/trees/pine_w.xml",E)],.145)
 ft=resolve("flora/trees/fir_tree_winter.xml"); static("tree2",[(ft,E)],.18)
@@ -128,7 +140,7 @@ def put(lst,size,pre):
         im=alpha_im(TEX+b); r=im.convert("RGB").resize((size,size),Image.LANCZOS); a=im.getchannel("A").resize((size,size),Image.LANCZOS)
         o=Image.new("RGB",(size*2,size)); o.paste(r,(0,0)); o.paste(a.convert("RGB"),(size,0)); fn=f"tex/{pre}{i}.webp"; o.save(OUT+"/"+fn,quality=80,method=6); out.append(fn)
     return out
-BS,SS=1024,512
+BS,SS=1024,256
 tx=dict(big=dict(size=BS,files=put(big,BS,"b")),small=dict(size=SS,files=put(small,SS,"s")))
 TT=ART+"textures/terrain/types/"; TL=["alpine_snow_a.dds","alpine_snow_rocky.dds","alpine_arctic/cliff_02.png","alpine_arctic/gravel_dirt_01.png","alpine_arctic/forestfloor_02.png","alpine_arctic/ice_01.png","alpine_cliff_snow.dds","alpine_arctic/paving_stones_01.png"]
 fs=[]
@@ -142,6 +154,10 @@ for m in models.values():
     if "a" in m: m["a"][0]//=2
 pad=lambda b:b+b"\0"*(-len(b)%4)
 V,Ix,An=pad(V),pad(Ix),pad(An)
-open(OUT+"/models.bin","wb").write(V+Ix+An)
-json.dump(dict(stride=st,off=[0,len(V),len(V)+len(Ix)],tex=tx,models=models),open(OUT+"/models.json","w"),separators=(",",":"))
+# Bilder hinten anhängen: eine Datei statt vieler Anfragen an das Host-Handy
+pos=len(V)+len(Ix)+len(An); imgs=[]
+for t in tx.values():
+    for k,f in enumerate(t["files"]): d=open(OUT+"/"+f,"rb").read(); t["files"][k]=[pos,len(d)]; pos+=len(d); imgs.append(d)
+open(OUT+"/models.bin","wb").write(V+Ix+An+b"".join(imgs))
+json.dump(dict(stride=st,size=pos,off=[0,len(V),len(V)+len(Ix)],tex=tx,models=models),open(OUT+"/models.json","w"),separators=(",",":"))
 print("big",big,"\nsmall",small); print("bin MB",round((len(V)+len(Ix)+len(An))/1e6,2),"tex MB",round(sum(os.path.getsize(OUT+"/tex/"+f) for f in os.listdir(OUT+"/tex"))/1e6,2),"stride",st)
