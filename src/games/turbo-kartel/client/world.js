@@ -2,6 +2,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { inRange, pointAt } from "../track";
+import { buildForest, driftingFlakes } from "./forest.js";
 
 /** Horizontaler Abstand und Höhe des nächsten Streckenpunkts */
 function nearest(t, x, z) {
@@ -47,6 +48,14 @@ export const THEMES = {
     stars: 1, aurora: 1, clouds: 0.3, sea: 2, seaA: "#0a3148", seaB: "#cfeef5",
     road: "#33506b", roadAlt: "#3d5e7c", neonL: "#5eead4", neonR: "#a78bfa", rail: "#5eead4", slab: "#25394f",
     bloom: 0.42, exposure: 1.0,
+  },
+  wald: {
+    vehicle: "roadster",
+    top: "#4f86bd", mid: "#b9cdc9", low: "#ffdf9e", fog: "#dcc592", fogDensity: 0.0042,
+    sun: [-0.6, 0.34, 0.62], sunColor: "#ffdca0", sunPower: 4, ambient: ["#cfdcf0", "#6b5a30", 1.35],
+    stars: 0, aurora: 0, clouds: 0.8, sea: null, seaA: "#000", seaB: "#000",
+    road: "#45474a", roadAlt: "#4b4c4e", neonL: "#e9e6da", neonR: "#e9e6da", rail: "#b9bfc4", slab: "#5b5348",
+    bloom: 0.26, exposure: 0.95,
   },
 };
 
@@ -99,7 +108,7 @@ function makeSea(th, cx, cz) {
       dens: { value: th.fogDensity }, sun: { value: new THREE.Vector3(...th.sun).normalize() }, sunColor: { value: col(th.sunColor) },
     },
     vertexShader: `varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
-    fragmentShader: `#define MODE ${th.sea}\n` + NOISE + /* glsl */ `
+    fragmentShader: `#define MODE ${th.sea ?? 0}\n` + NOISE + /* glsl */ `
       varying vec3 vW; uniform float time, dens; uniform vec3 a, b, fogC, sun, sunColor;
       void main(){
         vec2 p = vW.xz; vec3 c; vec3 view = normalize(cameraPosition - vW);
@@ -158,7 +167,7 @@ function ribbon(t, profile, { skip = () => false, from = 0, to = t.length, sub =
   return g;
 }
 
-function roadMaterial(th, t, clock) {
+function roadMaterial(th, t, clock, country) {
   const mat = new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.55, metalness: 0.25 });
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, {
@@ -170,6 +179,7 @@ function roadMaterial(th, t, clock) {
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvT = aTrack;");
     sh.fragmentShader = sh.fragmentShader
       .replace("#include <common>", `#include <common>
+        #define COUNTRY ${country}
         varying vec2 vT; uniform float time, hw, edge; uniform vec3 cA, cB, nL, nR; vec3 roadGlow; float wear; ${NOISE}
         float band(float x, float c, float w){ float f = fwidth(x) + .001; return smoothstep(w + f, w - f, abs(x - c)); }`)
       .replace("#include <color_fragment>", `
@@ -185,6 +195,18 @@ function roadMaterial(th, t, clock) {
         float run = exp(-fract(s / 60. - time * .55) * 7.); roadGlow += side * band(ad, hw, .22) * run * 2.6;
         float dash = step(fract(s / 9.), .45) * band(ad, hw / 3., .09); c = mix(c, vec3(.85), dash * .75);
         if (s < 3.2) { vec2 q = floor(vec2(d, s) / 1.05); float ch = mod(q.x + q.y, 2.); c = mix(vec3(.03), vec3(.95), ch); roadGlow *= .3; }
+        if (COUNTRY) {
+          float grain = noise(vT * 9.), patches = fbm(vT * vec2(.35, .09));
+          c = cA * (.62 + .22 * grain + .5 * patches); wear = .8;
+          float line = band(d, 2.7, .75) + band(d, -2.7, .75); c *= 1. - .22 * line * fbm(vec2(d * 2., s * .05)); // Fahrspuren
+          float worn = .55 + .45 * smoothstep(.3, .55, fbm(vT * 1.6));
+          c = mix(c, vec3(.82, .80, .74), (band(ad, hw - .35, .1) + step(fract(s / 9.), .5) * band(d, 0., .09)) * worn);
+          vec3 gravel = mix(vec3(.24, .19, .12), vec3(.46, .38, .26), noise(vT * 7.)); float lf = hash(floor(vT * 2.6));
+          gravel = mix(gravel, mix(vec3(.62, .2, .04), vec3(.75, .48, .1), fract(lf * 91.)), step(.72, lf));
+          c = mix(c, gravel, smoothstep(hw - .1, hw + .35, ad + (noise(vT * 1.7) - .5) * .5));
+          roadGlow = vec3(0.);
+          if (s < 3.2) { vec2 q = floor(vec2(d, s) / 1.05); c = mix(vec3(.05), vec3(.9), mod(q.x + q.y, 2.)); }
+        }
         diffuseColor.rgb = c;`)
       .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = .28 + .4 * wear;")
       .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += roadGlow;");
@@ -349,7 +371,9 @@ export function buildWorld(track, { shadows }) {
   const cx = (minX + maxX) / 2, cz = (minZ + maxZ) / 2;
 
   const sky = makeSky(th), sea = makeSea(th, cx, cz);
-  scene.add(sky, sea);
+  scene.add(sky);
+  const country = track.theme === "wald"; // Landstraße statt Leuchtpiste
+  if (country) { sea.geometry.dispose(); sea.material.dispose(); } else scene.add(sea);
 
   // Licht
   const [skyC, groundC, power] = th.ambient;
@@ -370,7 +394,7 @@ export function buildWorld(track, { shadows }) {
   const noRail = (s) => inGap(s) || inRange(track.open, s);
   const E = track.edge;
   const cols = [-E, -track.halfWidth, -track.halfWidth / 3, track.halfWidth / 3, track.halfWidth, E].map((d) => [d, 0]);
-  const road = new THREE.Mesh(ribbon(track, cols, { skip: inGap }), roadMaterial(th, track, clock));
+  const road = new THREE.Mesh(ribbon(track, cols, { skip: inGap }), roadMaterial(th, track, clock, country));
   road.receiveShadow = true;
   scene.add(road);
   const slab = new THREE.Mesh(
@@ -380,18 +404,26 @@ export function buildWorld(track, { shadows }) {
   slab.castShadow = shadows;
   scene.add(slab);
 
-  for (const side of [-1, 1]) {
+  if (country) { // Leitplanken aus Blech
+    const steel = new THREE.MeshStandardMaterial({ color: th.rail, metalness: 0.75, roughness: 0.42, side: THREE.DoubleSide });
+    for (const side of [-1, 1]) {
+      const o = side * (E + 0.15), i = side * (E + 0.02);
+      const rail = new THREE.Mesh(ribbon(track, [[o, 0.5], [i, 0.58], [i, 0.68], [o, 0.76], [i, 0.84], [i, 0.94], [o, 1.02]], { skip: noRail }), steel);
+      rail.castShadow = shadows;
+      scene.add(rail);
+    }
+  } else for (const side of [-1, 1]) {
     const c = side < 0 ? th.neonL : th.neonR;
     const o = side * (E + 0.15);
     scene.add(new THREE.Mesh(ribbon(track, [[o - 0.13, 1.15], [o, 1.3], [o + 0.13, 1.15], [o - 0.13, 1.15]], { skip: noRail }), glow(c, 1.5)));
     scene.add(new THREE.Mesh(ribbon(track, [[o, 0.1], [o, 1.15]], { skip: noRail }), fieldMaterial(c, clock)));
   }
   const posts = [];
-  for (let s = 0; s < track.length; s += 12) if (!noRail(s)) for (const side of [-1, 1]) {
+  for (let s = 0; s < track.length; s += country ? 6 : 12) if (!noRail(s)) for (const side of [-1, 1]) {
     const p = pointAt(track, s, side * (E + 0.15));
     posts.push({ x: p.x, y: p.y + 0.6, z: p.z, r: p.h });
   }
-  scatter(scene, new THREE.BoxGeometry(0.35, 1.5, 0.6), new THREE.MeshStandardMaterial({ color: th.slab, metalness: 0.7, roughness: 0.3 }), posts, shadows);
+  scatter(scene, country ? new THREE.BoxGeometry(0.16, 1.1, 0.16).translate(0, -0.2, 0) : new THREE.BoxGeometry(0.35, 1.5, 0.6), new THREE.MeshStandardMaterial({ color: th.slab, metalness: 0.7, roughness: 0.3 }), posts, shadows);
 
   // Boost-/Sprungfelder
   for (const pad of track.pads) {
@@ -409,14 +441,14 @@ export function buildWorld(track, { shadows }) {
   const archIn = new THREE.TorusGeometry(E + 1.15, 0.1, 6, 40, Math.PI);
   const metal = new THREE.MeshStandardMaterial({ color: th.slab, metalness: 0.8, roughness: 0.25 });
   const gates = [0.0, ...track.pads.filter((p) => p.kind === "jump").map((p) => (p.s + 3) / track.length), 0.16, 0.42, 0.6, 0.84];
-  gates.forEach((f, i) => {
+  gates.slice(0, country ? 1 : gates.length).forEach((f, i) => {
     const p = pointAt(track, f * track.length + (i ? 0 : 1.6));
     const g = new THREE.Group();
     const a = new THREE.Mesh(arch, metal);
     a.castShadow = shadows;
-    g.add(a, new THREE.Mesh(archIn, glow(i % 2 ? th.neonL : th.neonR, 2.2)));
+    g.add(a, new THREE.Mesh(archIn, glow(i % 2 ? th.neonL : th.neonR, country ? 0.8 : 2.2)));
     if (i === 0) {
-      const tex = bannerTexture("TURBO KARTEL", th.neonR, th.neonL);
+      const tex = bannerTexture("TURBO KARTEL", country ? "#ffb13d" : th.neonR, country ? "#e8542a" : th.neonL);
       const banner = new THREE.Mesh(new THREE.PlaneGeometry(20, 3.1), new THREE.MeshBasicMaterial({ map: tex, color: "#a8a8b4" }));
       const back = banner.clone();
       banner.position.set(0, 8.6, -0.25);
@@ -431,7 +463,12 @@ export function buildWorld(track, { shadows }) {
 
   // --- Kulisse ---
   const spot = (margin) => ({ x: minX - margin + rnd() * (maxX - minX + margin * 2), z: minZ - margin + rnd() * (maxZ - minZ + margin * 2) });
-  if (track.theme === "neon") {
+  let flakes = null;
+  if (track.theme === "polar") flakes = driftingFlakes(clock, { count: 900, colors: ["#ffffff"], size: 0.1, fall: 2.2, sway: 1.2 });
+  if (country) {
+    flakes = driftingFlakes(clock, { count: 260, colors: ["#d9541e", "#e8a02a", "#c23b1c", "#b98a2e"], size: 0.26, fall: 1.3, sway: 1.6 });
+    buildForest({ scene, track, rnd, clock, shadows, scatter, bounds: [minX, maxX, minZ, maxZ], updates, theme: th });
+  } else if (track.theme === "neon") {
     const towers = [], roofs = [];
     for (let i = 0; i < 900 && towers.length < 230; i++) {
       const p = spot(260), w = 9 + rnd() * 15, d = 9 + rnd() * 15;
@@ -513,6 +550,8 @@ export function buildWorld(track, { shadows }) {
     }
   }
 
+  if (flakes) scene.add(flakes);
+
   // Funken
   const sparkGeo = new THREE.OctahedronGeometry(0.62).scale(0.75, 1.25, 0.75);
   const sparks = new THREE.InstancedMesh(sparkGeo, new THREE.MeshStandardMaterial({ color: "#ffd34d", emissive: "#ffab1a", emissiveIntensity: 1.7, roughness: 0.2, metalness: 0.3, flatShading: true }), track.sparks.length);
@@ -528,6 +567,7 @@ export function buildWorld(track, { shadows }) {
       sun.target.position.copy(p);
       sun.position.copy(p).addScaledVector(sunDir, 120);
     },
+    setPointScale(v) { if (flakes) flakes.material.uniforms.scale.value = v; },
     setShadows(on) { sun.castShadow = on; },
     followCamera(p) { sky.position.copy(p); },
     update(time, dt, taken) {

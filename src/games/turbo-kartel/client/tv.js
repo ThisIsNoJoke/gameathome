@@ -177,7 +177,7 @@ function updateSled(k, index, count, time, dt) {
   let s = sleds.get(k.id);
   if (s && s.key !== sledKey(k)) { s.dispose(); s = null; }
   if (!s) {
-    s = makeSled(k, QUALITY[quality].shadows);
+    s = makeSled(k, QUALITY[quality].shadows, world.theme.vehicle);
     Object.assign(s, { lean: 0, yaw: 0, pitch: 0, roll: 0, flame: 0.3, trickAt: -9, phase: Math.random() * 6 });
     world.scene.add(s.root, s.under);
     sleds.set(k.id, s);
@@ -194,9 +194,14 @@ function updateSled(k, index, count, time, dt) {
   s.pitch = damp(s.pitch, k.air ? Math.max(-0.35, Math.min(0.35, -(k.y - (s.lastY ?? k.y)) / Math.max(dt, 0.001) * 0.018)) : -Math.atan(g.slope) * Math.cos(rel), 10, dt);
   s.roll = damp(s.roll, k.air ? 0 : -Math.atan(g.bank) * Math.cos(rel), 10, dt);
   s.lastY = k.y;
-  s.lean = damp(s.lean, k.steer * 0.16 + k.drift * 0.2, 9, dt);
+  // Schlitten legen sich in die Kurve, Autos wanken nach außen
+  s.lean = damp(s.lean, s.car ? -k.steer * 0.045 - k.drift * 0.06 : k.steer * 0.16 + k.drift * 0.2, 9, dt);
+  for (const w of s.wheels) {
+    w.spin.rotation.x += (k.v / 0.4) * dt;
+    if (w.front) w.steer.rotation.y = -k.steer * 0.4 + k.drift * 0.45;
+  }
   s.yaw = damp(s.yaw, -k.drift * 0.48 - k.steer * 0.1, 8, dt);
-  s.root.position.set(k.x, k.y + 0.32 + Math.sin(time * 3.1 + s.phase) * 0.06, k.z);
+  s.root.position.set(k.x, k.y + (s.car ? 0.02 : 0.32 + Math.sin(time * 3.1 + s.phase) * 0.06), k.z);
   s.root.rotation.set(s.pitch, k.h, s.roll);
   const trick = Math.min(1, (time - s.trickAt) / 0.6);
   s.body.rotation.set(0, s.yaw + (k.spin > 0 ? (1 - k.spin / 1.1) * Math.PI * 4 : 0), s.lean + (trick < 1 ? trick * Math.PI * 2 : 0));
@@ -204,14 +209,15 @@ function updateSled(k, index, count, time, dt) {
   for (const c of s.pilot.children) if (c.userData.wing) c.rotation.y = c.userData.wing * (0.5 + Math.sin(time * 22) * 0.35);
   s.blink = k.safe && k.spin <= 0 && Math.sin(time * 38) > 0.4;
 
-  s.flame = damp(s.flame, k.boost > 0 ? 2.6 : 0.35 + Math.abs(k.v) / 45, 12, dt);
+  s.flame = damp(s.flame, k.boost > 0 ? (s.car ? 1.7 : 2.6) : s.car ? 0.001 : 0.35 + Math.abs(k.v) / 45, 12, dt);
   for (const f of s.flames) {
-    f.scale.set(1 + (k.boost > 0 ? 0.35 : 0), 1 + (k.boost > 0 ? 0.35 : 0), s.flame * (0.85 + Math.random() * 0.3));
+    f.scale.set(...(s.car ? [0.45, 0.45] : k.boost > 0 ? [1.35, 1.35] : [1, 1]), s.flame * (0.85 + Math.random() * 0.3));
   }
   s.shield.visible = k.shield > 0 && (k.shield > 1.2 || Math.sin(time * 26) > -0.2);
   s.shield.material.uniforms.time.value = time;
   s.under.visible = !k.fall && !(k.air && track.gaps.some(([a, b]) => k.s > a && k.s < b));
   const right = [-Math.cos(g.h), Math.sin(g.h)], d = (k.x - g.x) * right[0] + (k.z - g.z) * right[1];
+  k.d = d;
   s.under.position.set(k.x, g.y + g.bank * d + 0.06, k.z);
   s.under.rotation.set(-Math.atan(g.slope), k.h, -Math.atan(g.bank));
   s.under.scale.setScalar(Math.max(0.35, 1 - Math.max(0, height) * 0.12));
@@ -231,9 +237,13 @@ function updateSled(k, index, count, time, dt) {
       const p = at(1.2, k.drift * 1.2, 0.3), c = DRIFT_COLORS[k.lvl];
       for (let n = 0; n < 1 + k.lvl; n++) fx.emit(p.x, p.y, p.z, fwd[0] * back * 0.6 - side[0] * k.drift * 5 + r() * 5, 2 + Math.random() * 4.5, fwd[1] * back * 0.6 - side[1] * k.drift * 5 + r() * 5, c, 0.4, 0.3 + k.lvl * 0.1, 14);
     }
+    if (s.car && !k.air && k.v > 12 && Math.random() < (Math.abs(k.d ?? 0) > track.halfWidth ? 0.9 : 0.12)) { // aufgewirbeltes Laub
+      const p = at(1.6, r() * 1.8, 0.2);
+      fx.emit(p.x, p.y, p.z, fwd[0] * back * 0.7 + r() * 5, 2 + Math.random() * 3, fwd[1] * back * 0.7 + r() * 5, Math.random() < 0.5 ? "#a8400f" : "#a86a10", 0.8, 0.22, 6);
+    }
     if (k.spin > 0 && Math.random() < 0.5) { const p = at(0, r() * 2, 1.8); fx.emit(p.x, p.y, p.z, r() * 4, 3, r() * 4, "#ffd166", 0.5, 0.4); }
   }
-  fx.trail(k.id, [at(1.5, -1.3, 0.62), at(1.5, 1.3, 0.62)], k.color, k.boost > 0 ? 1.7 : k.v > 25 ? 0.55 : 0);
+  fx.trail(k.id, s.car ? [at(2.2, -0.74, 0.66), at(2.2, 0.74, 0.66)] : [at(1.5, -1.3, 0.62), at(1.5, 1.3, 0.62)], s.car ? "#ff2436" : k.color, k.boost > 0 ? 1.7 : s.car ? 0 : k.v > 25 ? 0.55 : 0);
   return s;
 }
 
@@ -359,13 +369,15 @@ function drawViews(target) {
     const chase = v.mode === "chase";
     for (const [id, s] of sleds) {
       // Schlitten direkt vor der Linse ausblenden
-      s.root.visible = !s.blink && (!chase || id === v.id || s.root.position.distanceTo(v.cam.position) > 4.2);
+      s.root.visible = !s.blink && (!chase || id === v.id || s.root.position.distanceTo(v.cam.position) > 5.4);
       s.label.visible = chase ? id !== v.id && s.k && Math.hypot(s.k.x - v.cam.position.x, s.k.z - v.cam.position.z) < 75 : state.phase === "lobby";
     }
     const focus = v.mode === "orbit" || !v.shown ? pointAt(track, 5) : v.shown;
     world.focusSun(V(focus.x + Math.sin(focus.h) * 14, focus.y, focus.z + Math.cos(focus.h) * 14));
     world.followCamera(v.cam.position);
-    fx.points.material.uniforms.scale.value = vh / (2 * Math.tan((v.cam.fov * Math.PI) / 360));
+    const pointScale = vh / (2 * Math.tan((v.cam.fov * Math.PI) / 360));
+    fx.points.material.uniforms.scale.value = pointScale;
+    world.setPointScale(pointScale);
     renderer.render(world.scene, v.cam);
   });
   if (target) {

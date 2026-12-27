@@ -59,7 +59,7 @@
     <div id="setup" hidden>
       <div style="margin-bottom:14px"><label for="nick">Dein Name</label><input id="nick" maxlength="14" autocomplete="off" /></div>
       <label>Pilot</label><div class="row" id="pilots" style="margin-bottom:14px"></div>
-      <div id="trackBox"><label>Strecke</label><div class="row" id="tracks"></div></div>
+      <div id="trackBox"><label>Strecke</label><div class="row" id="tracks" style="grid-auto-flow:row;grid-template-columns:repeat(auto-fit,minmax(130px,1fr))"></div></div>
     </div>
     <button id="go" type="button" hidden>START</button>
   </main>

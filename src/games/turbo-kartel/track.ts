@@ -12,7 +12,7 @@ export type TrackPad = { kind: "boost" | "jump"; s: number; d: number; w: number
 export type Track = {
   id: string;
   name: string;
-  theme: "daemmerung" | "neon" | "polar";
+  theme: "daemmerung" | "neon" | "polar" | "wald";
   length: number;
   step: number; // tatsächlicher Abstand der Samples
   halfWidth: number; // Fahrbahn
@@ -245,6 +245,26 @@ export const TRACKS: Track[] = (
         { at: 0.03, d: -5, n: 5 }, { at: 0.12, d: 0, n: 5, dd: 1 }, { at: 0.2, d: -4, n: 5 },
         { at: 0.36, d: 4, n: 5, dd: -2 }, { at: 0.44, d: -5, n: 5 }, { at: 0.6, d: 4, n: 5 },
         { at: 0.73, d: 0, n: 5 }, { at: 0.84, d: -4, n: 5, dd: 2 },
+      ],
+    },
+    {
+      id: "herbstwald",
+      name: "Herbstwald",
+      theme: "wald",
+      halfWidth: 8,
+      points: [
+        [0, 0, 0], [0, 1, 90], [-22, 5, 170], [-82, 12, 215], [-152, 18, 195], [-192, 22, 132],
+        [-252, 26, 92], [-325, 25, 108], [-385, 19, 62], [-378, 13, -20], [-310, 9, -62], [-232, 9, -38],
+        [-168, 7, -68], [-150, 4, -138], [-92, 1, -190], [-26, 0, -165], [0, 0, -90],
+      ],
+      // Sprung über eine Kuppe, ohne Lücke
+      jumps: [{ at: 0.445, gap: 0 }],
+      open: [],
+      boosts: [{ at: 0.07, d: -3 }, { at: 0.27, d: 3 }, { at: 0.6, d: 0 }, { at: 0.91, d: 3 }],
+      sparks: [
+        { at: 0.03, d: 4, n: 5 }, { at: 0.12, d: -4, n: 5, dd: 2 }, { at: 0.21, d: 4, n: 5 },
+        { at: 0.33, d: 0, n: 5 }, { at: 0.4, d: -4, n: 5 }, { at: 0.52, d: 4, n: 5, dd: -2 },
+        { at: 0.67, d: -4, n: 5 }, { at: 0.76, d: 0, n: 5, dd: 1 }, { at: 0.86, d: -4, n: 5 },
       ],
     },
   ] satisfies TrackDef[]

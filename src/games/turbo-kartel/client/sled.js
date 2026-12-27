@@ -2,6 +2,7 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { addRoadster } from "./roadster.js";
 import { glow as makeGlow } from "./world.js";
 
 // Materialien teilen, damit gleiche Teile zu einem Zeichenaufruf verschmelzen
@@ -188,15 +189,7 @@ const SHIELD = (color) => new THREE.ShaderMaterial({
     void main(){ float f = pow(1. - abs(dot(n, e)), 2.2); float b = smoothstep(.9, 1., sin(p.y * 7. - time * 6.)); gl_FragColor = vec4(c * (f * 1.6 + b * .22 + .05), 1.); }`,
 });
 
-export function makeSled(k, shadows) {
-  const root = new THREE.Group(); // Position + Fahrtrichtung + Fahrbahnneigung
-  root.rotation.order = "YXZ";
-  const body = new THREE.Group(); // Lehnen, Driften, Schleudern
-  body.rotation.order = "YXZ";
-  root.add(body);
-  const paint = new THREE.MeshPhysicalMaterial({ color: k.color, roughness: 0.4, metalness: 0.1, clearcoat: 0.8, clearcoatRoughness: 0.08 });
-  const lit = glow(k.color, 1.7);
-
+function buildSled(body, paint, lit) {
   body.add(mesh(HULL, paint));
   body.add(mesh(new THREE.BoxGeometry(0.22, 0.03, 2.5), std("#f7f7ff", { roughness: 0.3 }), 0, 0.79, 0.2));
   const rim = mesh(new THREE.TorusGeometry(0.55, 0.075, 8, 28).rotateX(Math.PI / 2), DARK, 0, 0.8, -0.35);
@@ -212,17 +205,32 @@ export function makeSled(k, shadows) {
   }
   for (const s of [-1, 1]) body.add(mesh(ENGINE, DARK, s * 0.46, 0.5, -1.6), mesh(NOZZLE, CHROME, s * 0.46, 0.5, -2.06), mesh(DISC, lit, s * 0.46, 0.5, -2.05));
   bake(body);
+}
+
+export function makeSled(k, shadows, vehicle = "sled") {
+  const car = vehicle === "roadster";
+  const root = new THREE.Group(); // Position + Fahrtrichtung + Fahrbahnneigung
+  root.rotation.order = "YXZ";
+  const body = new THREE.Group(); // Lehnen, Driften, Schleudern
+  body.rotation.order = "YXZ";
+  root.add(body);
+  const paint = new THREE.MeshPhysicalMaterial({ color: k.color, roughness: 0.4, metalness: 0.1, clearcoat: 0.8, clearcoatRoughness: 0.08 });
+  const lit = glow(k.color, 1.7);
+
+  let wheels = [];
+  if (car) wheels = addRoadster(body, { paint, DARK, CHROME, lit, std, glow, mesh, bake });
+  else buildSled(body, paint, lit);
   const flames = [];
   const flameMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(k.color).lerp(new THREE.Color("#fff"), 0.25).multiplyScalar(1.7), transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
   for (const s of [-1, 1]) {
-    const f = mesh(FLAME, flameMat, s * 0.46, 0.5, -2.06);
+    const f = car ? mesh(FLAME, flameMat, s * 0.3, 0.4, -2.28) : mesh(FLAME, flameMat, s * 0.46, 0.5, -2.06);
     flames.push(f);
     body.add(f);
   }
   const pilot = PILOTS[k.pilot](k.color);
   bake(pilot);
-  pilot.position.set(0, 0.86, -0.35);
-  pilot.scale.setScalar(1.05);
+  pilot.position.set(0, car ? 0.72 : 0.86, car ? -0.36 : -0.35);
+  pilot.scale.setScalar(car ? 0.8 : 1.05);
   body.add(pilot);
   body.traverse((o) => (o.castShadow = shadows && !o.material?.transparent));
 
@@ -235,7 +243,7 @@ export function makeSled(k, shadows) {
   root.add(label);
 
   return {
-    root, body, pilot, flames, shield, under, label,
+    root, body, pilot, wheels, car, flames, shield, under, label,
     key: sledKey(k),
     dispose() {
       root.traverse((o) => { if (o.isMesh) o.geometry.dispose(); if (o.isSprite) { o.material.map.dispose(); o.material.dispose(); } });
