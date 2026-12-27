@@ -41,10 +41,11 @@ Sobald es spielbar ist, `ready: true` in `src/games/turbo-kartel/server.ts` setz
 - [x] Spielregeln: Rohstoffe, Gebäude, Einheiten, drei Zeitalter, Geschenke, Weihnachtsbaum-Sieg
 - [x] Computergegner in drei Stärken, Partien dauern 10 bis 17 Minuten
 - [x] Räume, Lobby, Wiederverbinden, Nebel des Krieges auf dem Server
-- [ ] 3D-Grafik und Animationen
-- [ ] Touch-Steuerung und Oberfläche
-- [ ] Ton
-- [ ] Tests mit mehreren Handys
+- [x] 3D-Grafik und Animationen
+- [x] Touch-Steuerung und Oberfläche
+- [x] Ton
+- [x] Automatische Tests, simulierte Partie mit zwei Handys und Fernseher
+- [ ] Probespiel auf echten Handys, danach Balancing in `defs.ts`
 
 ## Gemeinsam noch offen
 
