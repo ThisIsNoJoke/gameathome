@@ -99,3 +99,60 @@ export class RoomManager {
     if (role === "screen") {
       room.screens.delete(ws);
     } else {
+      room.pads.delete(id);
+
+      // Spieler-Slot kurz für WLAN-Wackler / Display-Lock behalten
+      const existingTimer = room.reconnectTimers.get(id);
+      if (existingTimer) clearTimeout(existingTimer);
+
+      const timer = setTimeout(() => {
+        room.reconnectTimers.delete(id);
+        if (!room.pads.has(id)) {
+          removePlayer(room.engine, id);
+        }
+      }, RECONNECT_GRACE_MS);
+
+      room.reconnectTimers.set(id, timer);
+    }
+
+    if (room.screens.size === 0 && room.pads.size === 0) {
+      room.emptySince = Date.now();
+    }
+  }
+
+  pushInput(roomCode: string, playerId: string, input: PlayerInputMessage): boolean {
+    const room = this.rooms.get(roomCode);
+    if (!room) return false;
+    return enqueueInput(room.engine, playerId, input);
+  }
+
+  tickAll(onRoomTick: (room: Room, players: PlayerSnapshot[]) => void): void {
+    const now = Date.now();
+
+    for (const [code, room] of this.rooms) {
+      const players = stepEngine(room.engine);
+
+      if (room.screens.size > 0 || room.pads.size > 0) {
+        onRoomTick(room, players);
+        continue;
+      }
+
+      if (room.emptySince !== null && now - room.emptySince >= EMPTY_ROOM_TTL_MS) {
+        for (const timer of room.reconnectTimers.values()) {
+          clearTimeout(timer);
+        }
+        room.reconnectTimers.clear();
+        this.rooms.delete(code);
+      }
+    }
+  }
+
+  getStats(roomCode: string): { room: string; players: number; screens: number } {
+    const room = this.getOrCreateRoom(roomCode);
+    return {
+      room: room.code,
+      players: room.engine.players.size,
+      screens: room.screens.size,
+    };
+  }
+}
