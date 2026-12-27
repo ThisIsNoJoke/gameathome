@@ -2,6 +2,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { pointAt } from "../track";
+import { GRAIN, grain } from "./lite.js";
 
 const CELL = 5;
 const TILE = 24; // Felder je Bodenkachel
@@ -118,13 +119,19 @@ export function buildLand({ scene, track, bounds, clock, shape, color, roughness
   g.computeVertexNormals();
   const ground = new THREE.MeshStandardMaterial({ color: "#ffffff", roughness });
   ground.onBeforeCompile = (sh) => {
-    sh.uniforms.time = clock;
+    Object.assign(sh.uniforms, { grain, time: clock });
     sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vW, vUp;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvW = position; vUp = normal;");
     sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>
       varying vec3 vW, vUp; uniform float time;
       float h2(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+      #ifdef LITE
+      ${GRAIN}
+      float n2(vec2 p){ return grainAt(p).r; }
+      float f2(vec2 p){ return grainAt(p).b; }
+      #else
       float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(h2(i), h2(i+vec2(1,0)), f.x), mix(h2(i+vec2(0,1)), h2(i+vec2(1,1)), f.x), f.y); }
-      float f2(vec2 p){ return n2(p) * .5 + n2(p * 2.1 + 7.) * .3 + n2(p * 4.7 + 3.) * .2; }`)
+      float f2(vec2 p){ return n2(p) * .5 + n2(p * 2.1 + 7.) * .3 + n2(p * 4.7 + 3.) * .2; }
+      #endif`)
       .replace("#include <color_fragment>", `${color}
         diffuseColor.rgb = c;`);
   };

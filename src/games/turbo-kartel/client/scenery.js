@@ -115,7 +115,7 @@ function branchCoral(seed) {
 }
 const tubeSponge = () => mergeGeometries([[0, 0, 2.6, 0.5], [0.8, 0.3, 1.8, 0.4], [-0.6, 0.6, 2.1, 0.42], [0.1, -0.8, 1.4, 0.36]].map(([x, z, h, r]) =>
   painted(new THREE.CylinderGeometry(r * 1.25, r * 0.75, h, 9, 1, true).translate(x, h / 2, z), "#ffffff", (_x, y) => 0.45 + (y / h) * 0.7)));
-const brainCoral = () => { const g = new THREE.IcosahedronGeometry(1, 4).scale(1, 0.7, 1); return painted(g, "#ffffff", (x, y, z) => 0.62 + 0.4 * Math.abs(Math.sin(x * 9 + Math.sin(z * 8) * 1.6 + y * 5))); };
+const brainCoral = (detail = 4) => { const g = new THREE.IcosahedronGeometry(1, detail).scale(1, 0.7, 1); return painted(g, "#ffffff", (x, y, z) => 0.62 + 0.4 * Math.abs(Math.sin(x * 9 + Math.sin(z * 8) * 1.6 + y * 5))); };
 
 /** Halbe Muschelschale mit Rippen, Öffnung nach +z */
 function shell(lift) {
@@ -150,7 +150,7 @@ export function buildReef(kit) {
     if (k < 4) kinds[k].push({ ...e, s }); else stones.push({ ...e, s: s * 1.3, c: "#4d7476" });
   }
   const coral = vertexColors({ roughness: 0.65, side: THREE.DoubleSide, flatShading: false });
-  [branchCoral(0.3), branchCoral(1.7), tubeSponge(), brainCoral()].forEach((g, i) => scatter(scene, g, coral, kinds[i], shadows));
+  [branchCoral(0.3), branchCoral(1.7), tubeSponge(), brainCoral()].forEach((g, i) => scatter(scene, g, coral, kinds[i], shadows, Infinity, i === 3 ? brainCoral(1) : null));
   scatter(scene, new THREE.DodecahedronGeometry(1.3, 1), new THREE.MeshStandardMaterial({ roughness: 1, flatShading: true }), stones, shadows);
 
   // Seetang wiegt sich im Grafikchip

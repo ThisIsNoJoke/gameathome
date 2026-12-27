@@ -43,6 +43,9 @@ const ACCEL = 20;
 const GRAVITY = 30;
 const JUMP_VY = 11;
 const KART_RADIUS = 1.7;
+/** Wie schnell das Lenkrad von Menschen dem Daumen folgt (pro Sekunde): hin weich, zurück zur Mitte flotter */
+const WHEEL_IN = 9;
+const WHEEL_BACK = 15;
 export const SPARKS_PER_ITEM = 5;
 const SPARK_RESPAWN = 6 * KART_TICK_RATE;
 const HOOK_RANGE = 130;
@@ -68,6 +71,7 @@ export type Kart = {
   lastInputTick: number;
   itemHeld: boolean;
   driftHeld: boolean;
+  wheel: number; // tatsächlicher Lenkeinschlag, folgt der Eingabe geglättet
 
   x: number;
   y: number;
@@ -104,9 +108,9 @@ export type Kart = {
 export type Trap = { id: number; owner: string; x: number; y: number; z: number; armed: number };
 
 export type KartEvent = {
-  t: "boost" | "spark" | "item" | "hit" | "block" | "wave" | "hook" | "fall" | "land" | "bump" | "lap" | "finish" | "trap" | "trick";
+  t: "boost" | "spark" | "item" | "hit" | "block" | "wave" | "hook" | "fall" | "land" | "bump" | "lap" | "finish" | "trap" | "trick" | "strike";
   id: string;
-  /** Zusatzwert: Boost-Stufe, Modulname, Ziel-ID ... */
+  /** Zusatzwert: Boost-Stufe, Modulname, Ziel-ID, bei "strike" der Name des Getroffenen ... */
   v?: string | number;
 };
 
@@ -155,7 +159,7 @@ function makeKart(state: KartState, id: string, name: string, bot: boolean): Kar
     id, name, bot, pilot,
     color: PLAYER_COLORS.find((c) => !used.has(c)) ?? PLAYER_COLORS[0],
     points: 0,
-    input: { ...NEUTRAL }, lastInputTick: state.tick, itemHeld: false, driftHeld: false,
+    input: { ...NEUTRAL }, lastInputTick: state.tick, itemHeld: false, driftHeld: false, wheel: 0,
     x: 0, y: 0, z: 0, h: 0, v: 0, vy: 0, kx: 0, kz: 0, seg: 0, s: 0, d: 0, dist: 0,
     air: false, trick: false, drift: 0, driftTime: 0, boost: 0, spin: 0, shield: 0, safe: 0, falling: 0,
     hookTarget: null, hookTime: 0, sparks: 0, item: null, place: 0, finishTick: null,
@@ -258,7 +262,7 @@ export function startRace(state: KartState): boolean {
     const s = -7 - Math.floor(i / 2) * 6 - (i % 2) * 2.5;
     placeAt(state, k, s, i % 2 ? 3.6 : -3.6);
     Object.assign(k, {
-      dist: s, v: 0, boost: 0, spin: 0, shield: 0, safe: 0, hookTarget: null, hookTime: 0,
+      dist: s, v: 0, wheel: 0, boost: 0, spin: 0, shield: 0, safe: 0, hookTarget: null, hookTime: 0,
       sparks: 0, item: null, place: i + 1, finishTick: null, input: { ...NEUTRAL },
       botItemAt: 0, lane: (state.rng() - 0.5) * 9,
     });
@@ -273,8 +277,8 @@ export function setInput(state: KartState, id: string, input: KartInput): void {
   k.lastInputTick = state.tick;
 }
 
-/** Treffer; Schild und Schonzeit fangen ihn ab. */
-function hit(state: KartState, k: Kart): boolean {
+/** Treffer; Schild und Schonzeit fangen ihn ab. by = wer ihn ausgelöst hat */
+function hit(state: KartState, k: Kart, by: string): boolean {
   if (k.safe > 0 || k.falling > 0) return false;
   if (k.shield > 0) {
     k.shield = 0;
@@ -289,6 +293,7 @@ function hit(state: KartState, k: Kart): boolean {
   k.driftTime = 0;
   k.v *= 0.35;
   state.events.push({ t: "hit", id: k.id });
+  if (by !== k.id) state.events.push({ t: "strike", id: by, v: k.name });
   return true;
 }
 
@@ -327,7 +332,7 @@ function useItem(state: KartState, k: Kart): void {
     for (const o of state.karts.values()) {
       const gap = Math.hypot(o.x - k.x, o.z - k.z);
       if (o === k || gap > WAVE_RADIUS || Math.abs(o.y - k.y) > 6) continue;
-      if (hit(state, o)) {
+      if (hit(state, o, k.id)) {
         o.kx += ((o.x - k.x) / (gap || 1)) * 14;
         o.kz += ((o.z - k.z) / (gap || 1)) * 14;
       }
@@ -337,7 +342,7 @@ function useItem(state: KartState, k: Kart): void {
       .filter((o) => o !== k && o.finishTick === null && o.falling === 0 && o.dist > k.dist && o.dist - k.dist < HOOK_RANGE)
       .sort((a, b) => a.dist - b.dist)[0];
     if (!target) return; // Modul behalten, bis jemand in Reichweite ist
-    if (target.shield > 0) hit(state, target);
+    if (target.shield > 0) hit(state, target, k.id);
     else {
       k.hookTarget = target.id;
       k.hookTime = 2.2;
@@ -404,7 +409,10 @@ function stepKart(state: KartState, k: Kart, input: KartInput, rubber: number): 
   }
 
   // --- Lenken & Driften ---
-  const steer = k.spin > 0 ? 0 : input.steer;
+  const human = input === k.input;
+  if (human) k.wheel += (input.steer - k.wheel) * (1 - Math.exp(-(Math.abs(input.steer) < Math.abs(k.wheel) ? WHEEL_BACK : WHEEL_IN) * DT));
+  else k.wheel = input.steer;
+  const steer = k.spin > 0 ? 0 : k.wheel;
   const grip = Math.min(1, k.v / 12) * (k.air ? 0.45 : 1);
   if (input.drift && !k.driftHeld) {
     if (k.air && !k.trick && k.spin === 0) {
@@ -413,8 +421,8 @@ function stepKart(state: KartState, k: Kart, input: KartInput, rubber: number): 
     }
   }
   k.driftHeld = input.drift;
-  if (input.drift && !k.drift && !k.air && k.v > 20 && Math.abs(steer) > 0.2) {
-    k.drift = steer > 0 ? 1 : -1;
+  if (input.drift && !k.drift && !k.air && k.v > 20 && k.spin === 0 && Math.abs(input.steer) > 0.2) {
+    k.drift = input.steer > 0 ? 1 : -1; // Absicht des Daumens zählt, nicht das nachlaufende Lenkrad
     k.driftTime = 0;
   }
   if (k.drift && (!input.drift || k.v < 14)) {
@@ -428,10 +436,11 @@ function stepKart(state: KartState, k: Kart, input: KartInput, rubber: number): 
     k.h -= k.drift * (1.05 + 0.85 * steer * k.drift) * grip * DT;
   } else {
     k.h -= steer * 1.55 * grip * DT;
-    // sanfte Lenkhilfe fürs Handy: ohne Eingabe zur Fahrtrichtung ausrichten
-    if (Math.abs(steer) < 0.12 && k.spin === 0) {
+    // sanfte Lenkhilfe fürs Handy: je weniger Eingabe, desto stärker zur Fahrtrichtung ausrichten
+    const help = human ? Math.max(0, 1 - Math.abs(steer) / 0.35) : Number(Math.abs(steer) < 0.12);
+    if (help > 0 && k.spin === 0) {
       const along = wrapAngle(pointAt(t, k.s + 5).h - k.h);
-      if (Math.abs(along) < 1.2) k.h += along * 1.6 * DT;
+      if (Math.abs(along) < 1.2) k.h += along * 1.6 * help * DT;
     }
   }
 
@@ -530,7 +539,7 @@ function stepKart(state: KartState, k: Kart, input: KartInput, rubber: number): 
     for (const trap of state.traps) {
       if (trap.armed > state.tick || Math.hypot(trap.x - k.x, trap.z - k.z) > 2.6 || Math.abs(trap.y - k.y) > 3) continue;
       trap.armed = Infinity; // verbraucht
-      hit(state, k);
+      hit(state, k, trap.owner);
     }
   }
 

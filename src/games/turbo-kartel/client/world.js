@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { inRange, pointAt } from "../track";
 import { buildForest, driftingFlakes } from "./forest.js";
+import { freeMaterial, GRAIN, grain, useLite } from "./lite.js";
 import { buildCanyon, buildCrater, buildReef } from "./scenery.js";
 
 /** Horizontaler Abstand und Höhe des nächsten Streckenpunkts */
@@ -26,10 +27,16 @@ function seeded(seed) {
 
 const NOISE = /* glsl */ `
   float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+  #ifdef LITE
+  ${GRAIN}
+  float noise(vec2 p){ return grainAt(p).r; }
+  float fbm(vec2 p){ return grainAt(p).g; }
+  #else
   float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
     return mix(mix(hash(i), hash(i+vec2(1,0)), f.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y); }
   uniform int octaves; // weniger Stufen = schneller; was fehlt, ersetzt der Mittelwert
   float fbm(vec2 p){ float a = .5, s = 0.; for(int i=0;i<5;i++){ if (i >= octaves) break; s += a*noise(p); p = p*2.03 + 17.; a *= .5; } return s + a - .03125; }
+  #endif
 `;
 
 export const THEMES = {
@@ -95,7 +102,7 @@ function makeSky(th) {
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
     uniforms: {
-      octaves, time: { value: 0 }, top: { value: col(th.top) }, mid: { value: col(th.mid) }, low: { value: col(th.low) },
+      octaves, grain, time: { value: 0 }, top: { value: col(th.top) }, mid: { value: col(th.mid) }, low: { value: col(th.low) },
       sun: { value: new THREE.Vector3(...th.sun).normalize() }, sunColor: { value: col(th.sunColor) },
       stars: { value: th.stars }, aurora: { value: th.aurora }, clouds: { value: th.clouds },
     },
@@ -132,7 +139,7 @@ function makeSea(th, cx, cz) {
   const mat = new THREE.ShaderMaterial({
     fog: false,
     uniforms: {
-      octaves, time: { value: 0 }, a: { value: col(th.seaA) }, b: { value: col(th.seaB) }, fogC: { value: col(th.fog) },
+      octaves, grain, time: { value: 0 }, a: { value: col(th.seaA) }, b: { value: col(th.seaB) }, fogC: { value: col(th.fog) },
       dens: { value: th.fogDensity }, sun: { value: new THREE.Vector3(...th.sun).normalize() }, sunColor: { value: col(th.sunColor) },
     },
     vertexShader: `varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
@@ -204,7 +211,7 @@ function roadMaterial(th, t, clock, country) {
   const mat = new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.55, metalness: 0.25 });
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, {
-      octaves, time: clock, cA: { value: col(th.road) }, cB: { value: col(th.roadAlt) },
+      octaves, grain, time: clock, cA: { value: col(th.road) }, cB: { value: col(th.roadAlt) },
       nL: { value: col(th.neonL) }, nR: { value: col(th.neonR) }, hw: { value: t.halfWidth }, edge: { value: t.edge },
     });
     sh.vertexShader = sh.vertexShader
@@ -389,7 +396,7 @@ function bannerTexture(text, a, b) {
 function towerMaterial(clock) {
   const m = new THREE.MeshStandardMaterial({ color: "#12132a", roughness: 0.35, metalness: 0.6 });
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.time = clock;
+    Object.assign(sh.uniforms, { octaves, grain, time: clock });
     sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vP; varying vec3 vN; varying float vSeed;")
       .replace("#include <begin_vertex>", `#include <begin_vertex>
         vec4 wp = instanceMatrix * vec4(position, 1.); vP = wp.xyz; vN = normal; vSeed = instanceMatrix[3].x * .37 + instanceMatrix[3].z;`);
@@ -620,6 +627,8 @@ export function buildWorld(track) {
   scene.add(sparks);
   const o = new THREE.Object3D();
   const chunks = scene.children.filter((m) => m.userData.far);
+  // Unbewegtes nicht in jedem Bild neu berechnen
+  for (const m of scene.children) if (m.userData.far || (m.isMesh && m !== sky && !m.isInstancedMesh)) { m.updateMatrix(); m.matrixAutoUpdate = false; }
   let reach = 1000, near = 120;
 
   return {
@@ -631,13 +640,15 @@ export function buildWorld(track) {
     setPointScale(v) { if (flakes) flakes.material.uniforms.scale.value = v; },
     setShadows(on) { sun.castShadow = on; },
     /** Feinheit der Muster, Sichtweite (1 = bis der Nebel alles schluckt) und Spiegelungen */
-    setDetail({ noise, view, reflections }, split) {
+    setDetail({ noise, view, reflections, lite }, split) {
       octaves.value = noise;
       reach = (2.1 / th.fogDensity) * view * (split ? 0.7 : 1);
-      near = split ? 70 : 120;
+      near = split || lite ? 70 : 120;
       scene.environment = reflections ? this.envTarget.texture : null;
       ambient.intensity = power * (reflections ? 1 : 1.3);
     },
+    /** Einfache Materialien für schwache Grafikchips; nur beim Wechsel der Stufe aufrufen */
+    setLite(on) { useLite(scene, on); },
     followCamera(p) {
       sky.position.copy(p);
       for (const m of chunks) {
@@ -680,7 +691,7 @@ export function buildWorld(track) {
         m.geometry?.dispose();
         m.userData.full?.dispose();
         m.userData.lite?.dispose();
-        for (const x of [m.material].flat()) { x?.map?.dispose(); x?.dispose(); }
+        for (const x of [m.material].flat()) if (x) freeMaterial(x);
         if (m.isInstancedMesh || m.isLight) m.dispose?.();
       });
     },

@@ -11,6 +11,7 @@ export class Effects {
     this.vel = new Float32Array(MAX * 3);
     this.meta = new Float32Array(MAX * 4); // Restzeit, Lebenszeit, Schwerkraft, Größe
     this.next = 0;
+    this.limit = MAX; // auf Fernsehern weniger, siehe setLimit
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute("aColor", new THREE.BufferAttribute(this.colr, 4).setUsage(THREE.DynamicDrawUsage));
@@ -28,11 +29,23 @@ export class Effects {
     this.beams = new Map();
     this.trails = new Map();
     this.tmp = new THREE.Color();
+    // Haken-Strahl schon jetzt anlegen, damit sein Shader nicht erst mitten im Rennen übersetzt wird
+    this.beam("warm", new THREE.Vector3(), new THREE.Vector3(0, 0, 1), -1);
+    this.beams.get("warm").visible = false;
+  }
+
+  setLimit(n) {
+    this.limit = Math.min(MAX, n);
+    this.next = 0;
+    this.meta.fill(0);
+    const g = this.points.geometry;
+    g.setDrawRange(0, this.limit);
+    for (const a of ["position", "aColor", "aSize"].map((x) => g.attributes[x])) { a.clearUpdateRanges(); if (this.limit < MAX) a.addUpdateRange(0, this.limit * a.itemSize); }
   }
 
   emit(x, y, z, vx, vy, vz, color, life, size, gravity = 0) {
     const i = this.next;
-    this.next = (i + 1) % MAX;
+    this.next = (i + 1) % this.limit;
     this.pos.set([x, y, z], i * 3);
     this.vel.set([vx, vy, vz], i * 3);
     this.tmp.set(color);
@@ -116,7 +129,7 @@ export class Effects {
 
   update(dt, time) {
     const { pos, vel, meta, colr, size } = this;
-    for (let i = 0; i < MAX; i++) {
+    for (let i = 0; i < this.limit; i++) {
       const m = i * 4, p = i * 3;
       if (meta[m] <= 0) { size[i] = 0; continue; }
       meta[m] -= dt;
