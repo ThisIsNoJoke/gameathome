@@ -1,0 +1,15 @@
+{
+  "name": "phone-party-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "bun run src/server.ts",
+    "typecheck": "tsc --noEmit",
+    "build": "bun build ./src/server.ts --compile --outfile ./dist/party-server"
+  },
+  "devDependencies": {
+    "bun-types": "latest",
+    "typescript": "^5.7.0"
+  }
+}
