@@ -1,6 +1,6 @@
 // src/games/malen-raten/client/main.ts — Oberfläche für Handy und Fernseher
 import { buzz, esc } from "../../../kit/client";
-import { H, OPTIONS, W, type Ink, type OptionKey, type StateMsg } from "../room";
+import { CATS, H, OPTIONS, W, type Cat, type Ink, type OptionKey, type StateMsg } from "../shared";
 import { INKS, Paper, SIZES } from "./paper";
 
 const WHO = ["#ff6b5a", "#5fb4ff", "#ffd24a", "#c79bff", "#ff9d45", "#58e0d2", "#ff8fc7", "#b6e05a", "#8f9dff", "#e8c39a", "#ff5c93", "#d5dde0"];
@@ -15,7 +15,8 @@ const ROOM = /^[A-Z0-9]{4}$/;
 
 // Ton: im Browser erzeugt, startet mit dem ersten Fingertipp
 let audio: AudioContext | null = null;
-addEventListener("pointerdown", () => { try { audio ??= new AudioContext(); if (audio.state === "suspended") void audio.resume(); } catch { /* ohne Ton */ } }, { capture: true });
+// iPhones geben den Ton erst beim Loslassen frei, darum mehrere Ereignisse
+for (const k of ["pointerdown", "pointerup", "click", "keydown"]) addEventListener(k, () => { try { audio ??= new AudioContext(); if (audio.state !== "running") void audio.resume(); } catch { /* ohne Ton */ } }, { capture: true });
 function sound(wave: OscillatorType, from: number, to: number, seconds: number, volume: number, delay = 0): void {
   if (audio?.state !== "running") return;
   const t = audio.currentTime + delay, o = audio.createOscillator(), g = audio.createGain();
@@ -53,7 +54,7 @@ const own = q.get("pid") ?? q.get("partyPid") ?? store.get("kit-pid") ?? random(
 if (!q.has("pid") && !q.has("partyPid")) store.set("kit-pid", own);
 const pid = watch ? "tv" + random(10, "abcdefghijkmnpqrstuvwxyz") : own;
 let name = (q.get("name") ?? store.get("kit-name") ?? "").slice(0, 14), room = (q.get("room") ?? "").toUpperCase();
-let ws: WebSocket | null = null, s: StateMsg | null = null, ends = 0, qr = "", gallery: { name: string; word: string; ink: Ink[] }[] = [], turn = "", beep = 0;
+let ws: WebSocket | null = null, s: StateMsg | null = null, ends = 0, qr = "", gallery: { name: string; word: string; ink: Ink[] }[] = [], turn = "", beep = 0, catsOpen = false;
 let ink = 0, size = 1, filling = false;
 document.body.classList.toggle("tv", watch);
 const send = (m: object) => { if (ws?.readyState === 1) ws.send(JSON.stringify(m)); };
@@ -101,13 +102,15 @@ const readName = () => { name = ($<HTMLInputElement>("#name")?.value ?? name).tr
 
 function lobby(): void {
   const l = s!, enough = l.players.filter((p) => p.on).length >= 2, boss = l.players.find((p) => p.on), code = qr ? `<div class="qr">${qr}<p>Scannen zum Mitspielen</p></div>` : "";
+  const chosen = !l.cats.length ? "Alle" : l.cats.length > 3 ? `${l.cats.length} ausgewählt` : l.cats.map((c) => CATS[c]).join(", ");
   page.innerHTML = `<section class="card lobby"><header><h1>Malen und Raten</h1><span>Raum <b>${l.code}</b></span></header>
     <div class="cols"><div><h2>Mit dabei</h2><ul class="crowd">${l.players.map((p, i) => `<li class="${i === l.you ? "me" : ""} ${p.on ? "" : "off"}">${dot(p.color)}${esc(p.name)}</li>`).join("") || "<li>Noch niemand</li>"}</ul>
       ${l.you < 0 && !watch ? "<p>Alle Plätze sind belegt. Du schaust zu.</p>" : ""}</div>
-    <div class="opts">${(Object.keys(OPTIONS) as OptionKey[]).map((k) => `<fieldset ${l.boss ? "" : "disabled"}><legend>${OPTIONS[k].label}</legend>${OPTIONS[k].values.map(([v, t]) => `<button data-set="${k}" data-v="${v}" aria-pressed="${l.settings[k] === v}">${t}</button>`).join("")}</fieldset>`).join("")}</div>
+    <div class="opts">${(Object.keys(OPTIONS) as OptionKey[]).map((k) => `<fieldset ${l.boss ? "" : "disabled"}><legend>${OPTIONS[k].label}</legend>${OPTIONS[k].values.map(([v, t]) => `<button data-set="${k}" data-v="${v}" aria-pressed="${l.settings[k] === v}">${t}</button>`).join("")}</fieldset>`).join("")}
+      ${watch || !l.boss ? `<p><b>Kategorien</b><br>${chosen}</p>` : `<details id="cats" ${catsOpen ? "open" : ""}><summary>Kategorien: ${chosen}</summary><fieldset><button data-cat="alle" aria-pressed="${!l.cats.length}">Alle</button>${(Object.keys(CATS) as Cat[]).map((c) => `<button data-cat="${c}" aria-pressed="${l.cats.includes(c)}">${CATS[c]}</button>`).join("")}</fieldset></details>`}</div>
     ${watch ? code : ""}</div>
     <footer>${l.boss && enough ? `<button class="go" data-do="start">Los geht's</button>` : `<p>${enough ? `${esc(boss?.name ?? "")} startet das Spiel.` : "Es braucht mindestens zwei, ab drei macht es richtig Spaß."}</p>`}</footer>${watch || !l.boss ? "" : code}
-    <details ${watch ? "hidden" : ""}><summary>So wird gespielt</summary><p>Reihum malt jeder einen Begriff. Alle anderen tippen, was es ist. Wer schnell richtig liegt, bekommt mehr Punkte, und auch der Maler verdient mit, je besser geraten wird. Buchstaben und Zahlen zu malen ist geschummelt.</p></details></section>`;
+    <details ${watch ? "hidden" : ""}><summary>So wird gespielt</summary><p>Reihum malt jeder. Bist du dran, zählt dein Handy 3, 2, 1, dann siehst du fünf Sekunden lang deinen Begriff und malst los. Einmal darfst du ihn tauschen. Alle anderen tippen, was es ist. Wer schnell richtig liegt, bekommt mehr Punkte, und auch der Maler verdient mit, je besser geraten wird. Buchstaben und Zahlen zu malen ist geschummelt.</p></details></section>`;
 }
 
 function finale(): void {
@@ -129,23 +132,24 @@ function finale(): void {
 const blanks = (m: string) => m.split(" ").map((w) => `<span>${[...w].map((c) => (c === "_" ? "<i></i>" : `<b>${esc(c)}</b>`)).join("")}</span>`).join("");
 
 function show(was: StateMsg | null): void {
-  const l = s!, playing = l.phase === "choose" || l.phase === "draw" || l.phase === "reveal", draws = l.you >= 0 && l.you === l.drawer, artist = l.players[l.drawer]?.name ?? "";
+  const l = s!, playing = l.phase !== "lobby" && l.phase !== "end", draws = l.you >= 0 && l.you === l.drawer, artist = l.players[l.drawer]?.name ?? "";
   page.hidden = playing; play.hidden = !playing;
   if (l.phase !== was?.phase) page.scrollTop = 0;
   if (l.phase === "lobby") { gallery = []; return lobby(); }
   if (l.phase === "end") { if (was?.phase !== "end") [523, 659, 784, 1047].forEach((f, i) => sound("triangle", f, f, 0.25, 0.15, i * 0.12)); return finale(); }
 
-  if (l.phase === "choose" && was?.phase !== "choose") { stopStroke(); paper.load([]); feed.innerHTML = ""; note.textContent = ""; tip.value = ""; ink = 0; size = 1; filling = false; tools(); }
+  if (l.phase === "ready" && was?.phase !== "ready") { stopStroke(); paper.load([]); feed.innerHTML = ""; note.textContent = ""; tip.value = ""; ink = 0; size = 1; filling = false; tools(); }
   if (l.phase !== was?.phase) {
     stopStroke();
-    if (l.phase === "choose" && draws) { buzz([60, 60, 60]); sound("triangle", 660, 880, 0.2, 0.2); }
-    if (l.phase === "draw") { sound("triangle", 520, 780, 0.15, 0.15); beep = 0; }
+    beep = 0;
+    if (l.phase === "draw") { sound("triangle", 520, 780, 0.15, 0.15); if (draws) buzz(60); }
+    if (l.phase === "show" && draws) { buzz([90, 40, 90]); sound("triangle", 880, 1320, 0.45, 0.35); }
     if (l.phase === "reveal") { sound("triangle", 700, 500, 0.3, 0.15); tip.blur(); }
   }
   const me = l.players[l.you], guessing = l.phase === "draw" && !!me && !draws && !me.got;
   document.body.classList.toggle("drawing", draws && l.phase !== "reveal");
-  $("#round").textContent = `Runde ${l.round} von ${l.rounds}`;
-  $("#word").innerHTML = l.phase === "choose" ? "" : l.word ? `<strong>${esc(l.word)}</strong>` : blanks(l.mask);
+  $("#round").textContent = l.phase === "draw" && l.cat ? CATS[l.cat] : `Runde ${l.round} von ${l.rounds}`;
+  $("#word").innerHTML = l.phase === "ready" || l.phase === "show" ? "" : l.word ? `<strong>${esc(l.word)}</strong>` : blanks(l.mask);
   $("#word").setAttribute("aria-label", l.word || (l.mask ? `${[...l.mask].filter((c) => c === "_").length} Buchstaben fehlen` : ""));
   $("#tools").hidden = !draws || l.phase !== "draw";
   $("#guess").hidden = !guessing;
@@ -157,12 +161,14 @@ function show(was: StateMsg | null): void {
     .map(({ p, i }) => `<li class="${p.got ? "got" : ""} ${p.on ? "" : "off"} ${i === l.you ? "me" : ""}">${dot(p.color)}<span>${esc(p.name)}${i === l.drawer ? " <em>malt</em>" : ""}</span><b>${p.score}</b></li>`).join("");
 
   // Tafel über dem Blatt nur neu bauen, wenn sich etwas ändert, sonst gehen Fingertipps verloren
-  const key = `${l.phase}|${l.round}|${l.drawer}|${l.choices.join()}|${l.word && l.phase === "reveal"}|${l.waiting}`;
+  const key = `${l.phase}|${l.round}|${l.drawer}|${l.phase === "draw" ? "" : l.word}|${l.cat}|${l.waiting}`;
   if (key === turn) return;
   turn = key;
   veil.hidden = l.phase === "draw";
   veil.className = l.phase;
-  if (l.phase === "choose") veil.innerHTML = draws ? `<h2>Was malst du?</h2>${l.choices.map((w, i) => `<button class="go" data-pick="${i}">${esc(w)}</button>`).join("")}` : `<h2>${esc(artist)} sucht sich etwas aus</h2>`;
+  if (l.phase === "ready") veil.innerHTML = `<p>${draws ? "Du bist dran!" : `${esc(artist)} ist dran`}</p><div class="count" aria-hidden="true"></div>`;
+  if (l.phase === "show") veil.innerHTML = draws ? `<p>${CATS[l.cat as Cat]}</p><h2 class="term">${esc(l.word)}</h2><div class="fuse"><i style="animation-duration:${l.left}ms"></i></div>${l.swap ? `<button data-swap>Anderer Begriff</button>` : ""}` : `<p>${esc(artist)} malt gleich etwas aus</p><h2>${CATS[l.cat as Cat]}</h2>`;
+  count();
   if (l.phase === "reveal") {
     const got = l.players.filter((p) => p.gain).sort((a, b) => b.gain - a.gain);
     veil.innerHTML = `<h2>${esc(l.word || "Pause")}</h2><ul>${got.map((p) => `<li>${dot(p.color)}${esc(p.name)} <b>+${p.gain}</b></li>`).join("") || (l.word ? "<li>Das hat niemand erkannt.</li>" : "")}</ul>${l.waiting ? "<p>Warte, bis wieder jemand da ist …</p>" : ""}`;
@@ -182,10 +188,23 @@ function say(m: { i: number; kind: string; text: string }): void {
   if (m.kind === "right") { sound("triangle", 660, 990, 0.18, 0.2); if (mine) buzz([40, 40, 80]); }
 }
 
+/** 3, 2, 1: groß auf allen Geräten, Ton und Rütteln nur beim Maler */
+function count(): void {
+  const n = $(".count");
+  if (!s || s.phase !== "ready" || !n) return;
+  const left = Math.max(1, Math.min(3, Math.ceil((ends - performance.now()) / 1000)));
+  if (n.textContent === String(left)) return;
+  n.textContent = String(left);
+  n.getAnimations().forEach((a) => { a.cancel(); a.play(); });
+  if (s.you >= 0 && s.you === s.drawer) { sound("triangle", 587, 587, 0.22, 0.35); buzz(50); }
+}
+setInterval(count, 40);
+
 setInterval(() => {
   if (!s || play.hidden) return;
   const left = Math.max(0, Math.ceil((ends - performance.now()) / 1000)), c = $("#clock");
   if (c.textContent !== String(left)) c.textContent = String(left);
+  c.hidden = s.phase === "ready" || s.phase === "show";
   c.classList.toggle("hurry", s.phase === "draw" && left <= 10);
   if (s.phase === "draw" && left <= 5 && left > 0 && beep !== left) { beep = left; sound("sine", 880, 880, 0.06, 0.12); }
 }, 200);
@@ -240,7 +259,8 @@ document.addEventListener("click", (e) => {
   if (d.do === "new" || d.do === "join") { readName(); enter(room || random(4, "ABCDEFGHJKLMNPQRSTUVWXYZ23456789")); }
   else if (d.do) send({ t: d.do });
   else if (d.set) send({ t: "set", key: d.set, v: d.v });
-  else if (d.pick) send({ t: "pick", i: Number(d.pick) });
+  else if (d.cat) send({ t: "cat", id: d.cat });
+  else if ("swap" in d) send({ t: "swap" });
   else if (d.ink) { ink = Number(d.ink); tools(); }
   else if (d.size) { size = Number(d.size); filling = false; tools(); }
   else if ("fill" in d) { filling = !filling; tools(); }
@@ -248,5 +268,6 @@ document.addEventListener("click", (e) => {
   else if ("clear" in d && canDraw() && paper.ink.length) { pen = -1; put(["x"]); }
   else if (b.id === "quit" && confirm("Spiel für alle beenden?")) send({ t: "lobby" });
 });
+document.addEventListener("toggle", (e) => { const t = e.target as HTMLDetailsElement; if (t.id === "cats") catsOpen = t.open; }, true);
 tools();
 if (ROOM.test(room) && (watch || name)) enter(room); else { if (!ROOM.test(room)) room = ""; if (watch) enter(random(4, "ABCDEFGHJKLMNPQRSTUVWXYZ23456789")); else door(); }

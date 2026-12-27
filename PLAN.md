@@ -55,7 +55,7 @@ Sobald es spielbar ist, `ready: true` in `src/games/turbo-kartel/server.ts` setz
 
 ## Malen und Raten
 
-- [x] Regeln, 370 Begriffe, Malen am Handy, Galerie, Tests
+- [x] Regeln, Begriffe in 20 Kategorien, Malen am Handy, Galerie, Tests
 - [ ] Probespiel auf echten Handys
 
 ## Startseite

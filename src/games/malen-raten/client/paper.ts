@@ -1,5 +1,5 @@
 // src/games/malen-raten/client/paper.ts — das Blatt: Striche, Füllen, Zurück. Auf jedem Gerät gleich groß, damit Füllen überall gleich aussieht.
-import { H, W, type Ink } from "../room";
+import { H, W, type Ink } from "../shared";
 
 export const INKS = ["#17181c", "#ffffff", "#8a8f98", "#e8323c", "#ff8a1f", "#ffd21f", "#2fae4a", "#1c6b3a", "#38b6ff", "#2348d8", "#9a4fe0", "#8a5430"];
 export const SIZES = [7, 16, 34, 76];

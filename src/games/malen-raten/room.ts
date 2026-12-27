@@ -1,27 +1,12 @@
 // src/games/malen-raten/room.ts — Spielregeln und Raum. Zeit kommt von außen, damit alles testbar bleibt.
 // Wichtig: Das Wort geht nur an Geräte, die es kennen dürfen. Der Fernseher gehört nicht dazu.
 import type { Conn } from "../types";
-import { EASY, HARD } from "./words";
+import { CATS, COLORS, H, OPTIONS, READY_MS, SHOW_MS, W, WIDTHS, type Cat, type Ink, type OptionKey, type Phase, type StateMsg } from "./shared";
+import { WORDS } from "./words";
 
-export const W = 1200, H = 900;
-export const COLORS = 12, WIDTHS = 4;
 export const MAX_PLAYERS = 12;
-const CHOOSE_MS = 15_000, REVEAL_MS = 7_000, AWAY_MS = 10_000, LEAVE_MS = 15_000, WAIT_MS = 30_000, GUESS_GAP_MS = 250;
+const REVEAL_MS = 7_000, AWAY_MS = 10_000, LEAVE_MS = 15_000, WAIT_MS = 30_000, GUESS_GAP_MS = 250;
 const MAX_NUMBERS = 80_000;
-export const OPTIONS = {
-  rounds: { label: "Runden", values: [["1", "1"], ["2", "2"], ["3", "3"]], standard: "2" },
-  time: { label: "Zeit zum Malen", values: [["50", "50 s"], ["80", "80 s"], ["120", "120 s"]], standard: "80" },
-  words: { label: "Begriffe", values: [["leicht", "Leicht"], ["gemischt", "Gemischt"], ["schwer", "Schwer"]], standard: "gemischt" },
-} as const;
-export type OptionKey = keyof typeof OPTIONS;
-
-/** ["s", Farbe, Breite, x, y, …] Strich, ["p", x, y, …] Fortsetzung, ["f", Farbe, x, y] Füllen, ["x"] alles weg, ["u"] zurück */
-export type Ink = [string, ...number[]];
-export type Phase = "lobby" | "choose" | "draw" | "reveal" | "end";
-export type StateMsg = {
-  t: "state"; code: string; phase: Phase; you: number; boss: boolean; settings: Record<OptionKey, string>; round: number; rounds: number; left: number; total: number;
-  players: { name: string; color: number; score: number; gain: number; on: boolean; got: boolean }[]; drawer: number; word: string; mask: string; choices: string[]; waiting: boolean;
-};
 type Player = { pid: string; name: string; color: number; score: number; gain: number; on: boolean; offAt: number; got: boolean; guessAt: number };
 
 /** Groß/klein, Umlaute, Leerzeichen und Bindestriche sind beim Raten egal */
@@ -39,7 +24,10 @@ export function judge(guess: string, word: string): "right" | "close" | "wrong" 
   const g = fold(guess), w = fold(word);
   if (!g) return "wrong";
   if (g === w || fold(guess.replace(/^\s*(der|die|das|ein|eine|einen)\s+/i, "")) === w) return "right";
-  return w.length > 3 && distance(g, w) <= (w.length > 7 ? 2 : 1) ? "close" : "wrong";
+  // Bei langen Redensarten soll ein Tippfehler nicht die Punkte kosten
+  const off = distance(g, w);
+  if (w.length > 13 && off <= 2) return "right";
+  return w.length > 3 && off <= (w.length > 7 ? 2 : 1) ? "close" : "wrong";
 }
 
 export class Room {
@@ -53,7 +41,10 @@ export class Room {
   round = 0;
   private numbers = 0;
   private drawer: Player | null = null;
-  private choices: string[] = [];
+  private cat: Cat | "" = "";
+  private swapped = false;
+  /** Gewählte Kategorien, leer = alle */
+  cats: Cat[] = [];
   private queue: Player[] = [];
   private until = 0;
   private total = 0;
@@ -101,11 +92,15 @@ export class Room {
     if (!me) return;
     if (m.t === "ink") { if (this.phase === "draw" && me === this.drawer && Array.isArray(m.ops)) this.draw(c, m.ops.slice(0, 60)); return; }
     if (m.t === "guess") { if (this.phase === "draw" && typeof m.text === "string") this.guess(me, m.text.trim().slice(0, 40)); return; }
-    if (m.t === "pick") { if (this.phase === "choose" && me === this.drawer) { const w = this.choices[Number(m.i)]; if (w) this.begin(w); } return; }
+    if (m.t === "swap") { if (this.phase === "show" && me === this.drawer && !this.swapped) { this.swapped = true; this.show(); } return; }
     if (me !== this.boss()) return;
     if (m.t === "set" && this.phase === "lobby") {
       const o = Object.hasOwn(OPTIONS, String(m.key)) ? OPTIONS[m.key as OptionKey] : null;
       if (o?.values.some(([v]) => v === m.v)) { this.settings[m.key as OptionKey] = m.v as string; this.tell(); }
+    } else if (m.t === "cat" && this.phase === "lobby") {
+      if (m.id === "alle") this.cats = [];
+      else if (Object.hasOwn(CATS, String(m.id))) { const id = m.id as Cat; this.cats = this.cats.includes(id) ? this.cats.filter((c) => c !== id) : [...this.cats, id]; if (this.cats.length === Object.keys(CATS).length) this.cats = []; }
+      this.tell();
     } else if (m.t === "start" && (this.phase === "lobby" || this.phase === "end") && this.here().length >= 2) this.start();
     else if (m.t === "lobby" && this.phase !== "lobby") this.stop();
   }
@@ -168,7 +163,7 @@ export class Room {
 
   private next(): void {
     if (this.here().length < 2) { // allein malt niemand: Pause, bis jemand kommt oder die Geduld endet
-      this.phase = "reveal"; this.word = ""; this.ink = []; this.timer(0);
+      this.phase = "reveal"; this.word = ""; this.cat = ""; this.ink = []; this.timer(0);
       return this.tell();
     }
     for (;;) {
@@ -182,24 +177,28 @@ export class Room {
       if (p.on) { this.drawer = p; break; }
     }
     for (const p of this.players) { p.got = false; p.gain = 0; }
-    this.phase = "choose"; this.word = ""; this.ink = []; this.numbers = 0; this.shown = [];
-    this.choices = this.deal();
-    this.timer(CHOOSE_MS);
+    this.phase = "ready"; this.word = ""; this.cat = ""; this.ink = []; this.numbers = 0; this.shown = []; this.swapped = false;
+    this.timer(READY_MS);
     this.tell();
   }
-  private deal(): string[] {
-    const mode = this.settings.words, out: string[] = [];
-    for (let k = 0; k < 3; k++) {
-      const pool = mode === "leicht" ? EASY : mode === "schwer" ? HARD : k === 0 ? EASY : k === 1 ? HARD : this.random() < 0.5 ? EASY : HARD;
-      let free = pool.filter((w) => !this.used.has(w) && !out.includes(w));
-      if (!free.length) { for (const w of pool) this.used.delete(w); free = pool.filter((w) => !out.includes(w)); }
-      out.push(free[Math.floor(this.random() * free.length)]);
-    }
-    return out;
+  /** Erst die Kategorie losen, dann den Begriff: So kommen kleine Kategorien genauso oft dran */
+  private deal(): void {
+    const cats = this.cats.length ? this.cats : (Object.keys(CATS) as Cat[]), mode = this.settings.words, one = <T>(a: readonly T[]) => a[Math.floor(this.random() * a.length)];
+    this.cat = one(cats);
+    const pool = WORDS[this.cat][mode === "leicht" ? "easy" : mode === "schwer" ? "hard" : this.random() < 0.5 ? "easy" : "hard"];
+    let free = pool.filter((w) => !this.used.has(w));
+    if (!free.length) { for (const w of pool) this.used.delete(w); free = pool.filter((w) => w !== this.word); }
+    this.word = one(free);
+    this.used.add(this.word);
   }
-  private begin(word: string): void {
-    this.word = word;
-    for (const w of this.choices) this.used.add(w);
+  /** Der Maler sieht seinen Begriff, alle anderen nur die Kategorie */
+  private show(): void {
+    this.deal();
+    this.phase = "show";
+    this.timer(SHOW_MS);
+    this.tell();
+  }
+  private begin(): void {
     this.phase = "draw";
     this.timer(Number(this.settings.time) * 1000);
     this.tell();
@@ -226,7 +225,7 @@ export class Room {
     if (this.phase === "lobby") { if (this.tidy(LEAVE_MS)) this.tell(); return; }
     if (this.phase === "end") return;
     const gone = !!d && !d.on && now - d.offAt > AWAY_MS;
-    if (this.phase === "choose") { if (gone) this.next(); else if (late) this.begin(this.choices[Math.floor(this.random() * 3)]); }
+    if (this.phase === "ready" || this.phase === "show") { if (gone || (late && !d?.on)) this.next(); else if (late) { if (this.phase === "ready") this.show(); else this.begin(); } }
     else if (this.phase === "draw") { if (late || gone) this.reveal(); else this.hint(); }
     else if (late) { // zu zweit weiter, sonst kurz auf Rückkehrer warten
       if (this.here().length >= 2) this.next();
@@ -253,14 +252,14 @@ export class Room {
   private tell(): void {
     const boss = this.boss(), mask = [...this.word].map((ch, i) => (/\p{L}/u.test(ch) && !this.shown.includes(i) ? "_" : ch)).join("");
     const base = {
-      t: "state" as const, code: this.code, phase: this.phase, settings: this.settings, round: this.round, rounds: Number(this.settings.rounds), left: Math.max(0, this.until - this.now()), total: this.total,
+      t: "state" as const, code: this.code, phase: this.phase, settings: this.settings, cats: this.cats, cat: this.cat, round: this.round, rounds: Number(this.settings.rounds), left: Math.max(0, this.until - this.now()), total: this.total,
       players: this.players.map(({ name, color, score, gain, on, got }) => ({ name, color, score, gain, on, got })), drawer: this.drawer ? this.players.indexOf(this.drawer) : -1, waiting: this.phase === "reveal" && this.here().length < 2,
     };
     for (const c of this.conns.values()) {
-      const p = this.players.find((q) => q.pid === c.pid), knows = this.phase === "reveal" || (this.phase === "draw" && !!p && (p === this.drawer || p.got));
+      const p = this.players.find((q) => q.pid === c.pid), draws = !!p && p === this.drawer, knows = this.phase === "reveal" || (this.phase === "show" && draws) || (this.phase === "draw" && (draws || !!p?.got));
       const m: StateMsg = {
         ...base, you: p ? this.players.indexOf(p) : -1, boss: !!p && p === boss, word: knows ? this.word : "", mask: this.phase === "draw" ? mask : "",
-        choices: this.phase === "choose" && !!p && p === this.drawer ? this.choices : [],
+        swap: this.phase === "show" && draws && !this.swapped,
       };
       c.send(JSON.stringify(m));
     }
