@@ -5,7 +5,7 @@ import { SONGS } from "../songs";
 import type { State } from "../server";
 import { Shake, Swipe, type Hit } from "./motion";
 import { connect, esc, query, random, store, type Net } from "./net";
-import { COLORS, dancerRow, LEVELS, songName, starRow } from "./shared";
+import { beatAt, COLORS, dancerRow, LEVELS, songName, starRow, videoDialog } from "./shared";
 
 type Permission = { requestPermission?: () => Promise<string> };
 const buzz = (ms: number | number[]) => { try { navigator.vibrate?.(ms); } catch { /* iPhone */ } };
@@ -20,6 +20,8 @@ export function phone(): void {
   if (!query.has("pid") && !query.has("partyPid")) store.set("zb-pid", own);
   let name = (query.get("name") ?? store.get("zb-name") ?? "").trim().slice(0, 14), room = (query.get("room") ?? "").toUpperCase();
   let net: Net | null = null, st: State | null = null;
+
+  const askVideo = videoDialog((m) => net?.send(m));
 
   // ---------- Eingang ohne Raum oder Namen ----------
   function door(): void {
@@ -90,10 +92,10 @@ export function phone(): void {
     const me = s.players[s.you];
     document.body.style.setProperty("--me", me ? COLORS[me.color] : "#fff3dc");
     dance.hidden = s.phase !== "play" || !me; ui.hidden = !dance.hidden;
-    if (!dance.hidden) { $("#dance header b").textContent = me.name; $("#dance header strong").textContent = String(me.points); $("#dance footer").textContent = sensor === "an" ? "" : "Irgendwo im Takt wischen"; return; }
+    if (!dance.hidden) { $("#dance header b").textContent = me.name; $("#dance header strong").textContent = String(me.points); $("#dance footer").textContent = s.run?.paused ? "Das Video macht Pause, gleich geht es weiter" : sensor === "an" ? "" : "Irgendwo im Takt wischen"; return; }
     if (!me) { ui.innerHTML = `<h1>Zappelbude</h1><p class="lead">Gerade tanzen schon acht. Sobald jemand geht, bist du dran.</p>`; return; }
     if (s.phase === "tap") {
-      ui.innerHTML = s.boss ? `<h1>Musik an!</h1><p class="lead">${s.error ? esc(s.error) : "Starte die Musik in ihrer App. Tippe dann auf jeden Schlag, der erste Tipp auf die „Eins“."}</p><button id="tapper"><b>${s.taps || "Tipp"}</b><span>${s.taps ? `noch ${TAPS - s.taps}` : "auf jeden Schlag"}</span></button><button data-do="lobby">Abbrechen</button>`
+      ui.innerHTML = s.boss ? `<h1>Musik an!</h1><p class="lead">${s.error ? esc(s.error) : s.song === "youtube" ? "Das Video läuft auf dem Bildschirm. Sobald die Musik spielt, tippe auf jeden Schlag, der erste Tipp auf die „Eins“." : "Starte die Musik in ihrer App. Tippe dann auf jeden Schlag, der erste Tipp auf die „Eins“."}</p><button id="tapper"><b>${s.taps || "Tipp"}</b><span>${s.taps ? `noch ${TAPS - s.taps}` : "auf jeden Schlag"}</span></button><button data-do="lobby">Abbrechen</button>`
         : `<h1>Gleich geht es los</h1><p class="lead">${esc(s.players.find((p) => p.on)?.name ?? "")} klopft gerade den Takt ein.</p>${motionBox()}`;
       return;
     }
@@ -103,8 +105,8 @@ export function phone(): void {
         <dl>${[3, 2, 1, 0].map((i) => `<div><dt>${GRADES[i]}</dt><dd>${me.grades[i]}</dd></div>`).join("")}</dl>${s.boss ? `<button class="go" data-do="start">Noch einmal</button><button data-do="lobby">Anderes Lied</button>` : ""}`;
       return;
     }
-    const warn = s.error || (s.song !== "extern" && s.stage === "keine" ? "Öffnet auf Fernseher, Laptop oder dem Server-Handy den Bildschirm dazu." : s.song !== "extern" && s.stage === "stumm" ? "Tippt einmal auf den Bildschirm, damit er Ton machen darf." : "");
-    const songs = [...SONGS.map((x) => [x.id, x.title, x.style]), ...(s.file ? [["datei", s.file.name, "eure Datei"]] : []), ["extern", "Musik von woanders", "Musik-App, Radio …"]];
+    const warn = s.error || (s.song === "youtube" && s.yt ? s.yt.error || (s.stage === "bereit" && !s.yt.title ? "Das Video wird geladen …" : "") : "") || (s.song !== "extern" && s.stage === "keine" ? "Öffnet auf Fernseher, Laptop oder dem Server-Handy den Bildschirm dazu." : s.song !== "extern" && s.stage === "stumm" ? "Tippt einmal auf den Bildschirm, damit er Ton machen darf." : "");
+    const songs = [...SONGS.map((x) => [x.id, x.title, x.style]), ...(s.file ? [["datei", s.file.name, "eure Datei"]] : []), ["youtube", s.yt?.title || "YouTube-Video", s.yt ? "tippen zum Wechseln" : "Link einfügen"], ["extern", "Musik von woanders", "Musik-App, Radio …"]];
     ui.innerHTML = `<h1>Hallo ${esc(me.name)}</h1>${motionBox()}${s.boss
       ? `<div class="songs">${songs.map(([id, t, d]) => `<button data-song="${id}" aria-pressed="${s.song === id}"><b>${esc(t)}</b><span>${esc(d)}</span></button>`).join("")}</div>
         <div class="levels">${LEVELS.map((l, i) => `<button data-level="${i}" aria-pressed="${s.level === i}">${l}</button>`).join("")}</div>
@@ -115,7 +117,8 @@ export function phone(): void {
   ui.addEventListener("click", (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>("button");
     if (!b || !net) return;
-    if (b.dataset.song) net.send({ t: "song", v: b.dataset.song });
+    if (b.dataset.song === "youtube" && (!st?.yt || st.song === "youtube")) askVideo();
+    else if (b.dataset.song) net.send({ t: "song", v: b.dataset.song });
     else if (b.dataset.level) net.send({ t: "level", v: Number(b.dataset.level) });
     else if (b.dataset.dancer) net.send({ t: "dancer", v: b.dataset.dancer });
     else if (b.dataset.do === "motion") void sensorOn();
@@ -134,7 +137,7 @@ export function phone(): void {
     requestAnimationFrame(loop);
     const run = st?.run;
     if (dance.hidden || !run || !net) return;
-    const beat = ((net.server() - run.startAt) * run.bpm) / 60_000, i = Math.max(0, Math.min(run.bars.length - 1, Math.floor((beat + 0.6) / 4))), n = Math.floor(beat);
+    const beat = beatAt(run, net.server()), i = Math.max(0, Math.min(run.bars.length - 1, Math.floor((beat + 0.6) / 4))), n = Math.floor(beat);
     if (i !== bar) {
       bar = i;
       const { m, gold } = run.bars[i], move = MOVE.get(m)!;

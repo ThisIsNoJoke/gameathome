@@ -12,6 +12,7 @@ export const THEMES: Record<string, Theme> = {
   karussell: { sky: "#e39a1f", ray: "#ecab39", floor: "#6e3512", floorEdge: "#4c220a", stripe: "#b8261f", bulb: "#fff3bf", dancer: "sepp" },
   geisterbahn: { sky: "#3d2c68", ray: "#4a377c", floor: "#1a1030", floorEdge: "#100920", stripe: "#5f8f2c", bulb: "#c9ff8a", dancer: "flatter" },
   datei: { sky: "#c8472c", ray: "#d5573a", floor: "#4f1610", floorEdge: "#360d09", stripe: "#16706d", bulb: "#ffe9a6", dancer: "locke" },
+  youtube: { sky: "#b0304a", ray: "#bf3f58", floor: "#3d0f1c", floorEdge: "#290912", stripe: "#23304f", bulb: "#ffeeb0", dancer: "rosti" },
   extern: { sky: "#138a80", ray: "#1f9c91", floor: "#0b3d3c", floorEdge: "#062928", stripe: "#e8702a", bulb: "#fff0b8", dancer: "juna" },
 };
 export const LOOKS: Record<Exclude<DancerId, "auto">, Look> = {

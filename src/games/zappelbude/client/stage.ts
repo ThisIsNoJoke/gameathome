@@ -5,9 +5,10 @@ import { SONG, SONGS } from "../songs";
 import type { FileSong, RateMsg, State } from "../server";
 import { findBeat } from "./beat";
 import { drawDancer, lookFor, THEMES, type Look, type Theme } from "./dancer";
-import { connect, esc, query, random, type Net } from "./net";
-import { COLORS, dancerRow, LEVELS, starRow } from "./shared";
+import { connect, esc, query, random, store, type Net } from "./net";
+import { beatAt, COLORS, dancerRow, LEVELS, starRow, videoDialog } from "./shared";
 import { RATE, render } from "./synth";
+import { Video } from "./video";
 
 declare const qrcode: ((type: number, level: string) => { addData(s: string): void; make(): void; createSvgTag(o: object): string }) | undefined;
 
@@ -15,10 +16,10 @@ export function stage(): void {
   document.body.className = "stage";
   document.body.innerHTML = `<canvas id="view"></canvas>
     <section id="lobby" hidden>
-      <div id="left"><h1>Zappel&shy;bude</h1><div id="songs"></div><div id="levels"></div><div class="dancers"></div><button id="shift">Schritte neben dem Takt? Um einen halben Schlag verschieben</button></div>
+      <div id="left"><h1>Zappel&shy;bude</h1><div id="songs"></div><div id="levels"></div><div class="dancers"></div><div id="fix"><button id="shift">Takt um einen halben Schlag verschieben</button><button id="retap">Takt neu klopfen</button></div></div>
       <div id="right"><div id="qr"></div><p id="join"></p><ul id="crew"></ul><p id="msg"></p><button id="start">Tanzen</button></div>
     </section>
-    <section id="tap" hidden><h2>Startet jetzt eure Musik</h2><p>Dann tippt am Handy auf jeden Schlag mit.</p><div id="dots"></div></section>
+    <div id="video"></div><section id="tap" hidden><h2></h2><p></p><div id="dots"></div></section>
     <div id="title" hidden></div><ol id="score" hidden></ol><div id="big"></div>
     <section id="result" hidden></section>
     <button id="unlock" hidden><b>Einmal tippen</b><span>dann darf dieser Bildschirm Musik machen</span></button>
@@ -65,7 +66,7 @@ export function stage(): void {
   }
   function silence(): void { if (playing) { try { playing.src.stop(); } catch { /* lief noch nicht */ } playing = null; } }
   async function music(s: State): Promise<void> {
-    const run = s.run, want = s.phase === "play" && run && s.speaker && run.song !== "extern" && audible() ? `${run.song}@${run.startAt}` : null;
+    const run = s.run, want = s.phase === "play" && run && s.speaker && run.song !== "extern" && run.song !== "youtube" && audible() ? `${run.song}@${run.startAt}` : null;
     if (playing?.key === want) return;
     if (!want || !run) { if (s.phase !== "result") silence(); return; }
     const buffer = await prepare(run.song);
@@ -81,6 +82,27 @@ export function stage(): void {
     volume.gain.cancelScheduledValues(0); volume.gain.setValueAtTime(1, ctx.currentTime);
     if (run.song === "datei") { const end = Math.max(ctx.currentTime, when + lead + total); volume.gain.setValueAtTime(1, end); volume.gain.linearRampToValueAtTime(0, end + 1.4); }
     playing = { key: want, src };
+  }
+
+  // ---------- YouTube ----------
+  const beatKey = (id: string) => `zb-yt-${id}`;
+  const video = new Video($("#video"), {
+    info: (id, title) => {
+      // Einmal geklopft, für immer gemerkt (auf diesem Bildschirm)
+      let known: { bpm?: unknown; first?: unknown } = {};
+      try { known = JSON.parse(store.get(beatKey(id)) ?? "{}") ?? {}; } catch { /* unlesbar: neu klopfen */ }
+      net.send({ t: "ytinfo", id, title, bpm: known.bpm, first: known.first });
+    },
+    error: (id, error) => net.send({ t: "ytinfo", id, error }),
+    clock: (c, ended) => { const now = performance.now(); net.send(c ? { t: "clock", playing: true, at: net.server(now), pos: (now - c.zero) / 1000, duration: c.duration } : { t: "clock", playing: false, ended }); },
+  });
+  const askVideo = videoDialog((m) => { note = ""; net.send(m); });
+  function videoFor(s: State): void {
+    const mine = s.speaker && s.song === "youtube" && !!s.yt, on = mine && (s.phase === "tap" || s.phase === "load" || s.phase === "play");
+    document.body.classList.toggle("video", on);
+    if (mine && !s.yt!.error && !s.yt!.title) void video.load(s.yt!.id);
+    if (mine && s.yt!.bpm) store.set(beatKey(s.yt!.id), JSON.stringify({ bpm: s.yt!.bpm, first: s.yt!.first }));
+    video.run(on);
   }
 
   async function openFile(f: File): Promise<void> {
@@ -103,6 +125,8 @@ export function stage(): void {
     const b = (e.target as HTMLElement).closest<HTMLElement>("button");
     if (!b || !st) return;
     if (b.dataset.song === "datei" && (!st.file || st.song === "datei")) $("#file").click();
+    else if (b.dataset.song === "youtube" && (!st.yt || st.song === "youtube")) askVideo();
+    else if (b.id === "retap" || (b.id === "shift" && st.song === "youtube")) net.send({ t: b.id });
     else if (b.id === "shift" && st.file) {
       // Verhört: Taktanfang wandert in halben Schlägen, nach acht Mal ist man wieder am Anfang
       const f = st.file, half = 30 / f.bpm;
@@ -123,15 +147,21 @@ export function stage(): void {
     $("#score").hidden = $("#title").hidden = s.phase !== "play"; $("#stop").hidden = s.phase !== "play" && s.phase !== "tap";
     $("#unlock").hidden = audible() || !s.speaker || s.song === "extern";
     if (lobby) {
-      $("#songs").innerHTML = [...SONGS.map((x) => [x.id, x.title, `${x.style}, ${x.bpm} Schläge`]), ["datei", s.file ? s.file.name : "Eigene Musikdatei", s.file ? `${Math.round(s.file.bpm)} Schläge, tippen zum Wechseln` : "von diesem Gerät"], ["extern", "Musik von woanders", "Takt selbst tippen"]]
+      $("#songs").innerHTML = [...SONGS.map((x) => [x.id, x.title, `${x.style}, ${x.bpm} Schläge`]), ["datei", s.file ? s.file.name : "Eigene Musikdatei", s.file ? `${Math.round(s.file.bpm)} Schläge, tippen zum Wechseln` : "von diesem Gerät"], ["youtube", s.yt?.title || "YouTube-Video", s.yt ? (s.yt.bpm ? `${Math.round(s.yt.bpm)} Schläge, wechseln` : "Takt noch klopfen") : "Link einfügen, braucht Internet"], ["extern", "Musik von woanders", "Takt selbst tippen"]]
         .map(([id, title, sub]) => `<button data-song="${id}" aria-pressed="${s.song === id}" style="--c:${THEMES[id].sky}"><b>${esc(title)}</b><span>${esc(sub)}</span></button>`).join("");
       $("#levels").innerHTML = LEVELS.map((l, i) => `<button data-level="${i}" aria-pressed="${s.level === i}">${l}</button>`).join("");
       $(".dancers").innerHTML = dancerRow(s);
-      $("#shift").hidden = s.song !== "datei" || !s.speaker;
+      $("#retap").hidden = s.song !== "youtube" || !s.yt?.bpm;
+      $("#fix").hidden = !s.speaker || (s.song !== "datei" && $("#retap").hidden);
       $("#crew").innerHTML = s.players.map((p) => `<li class="${p.on ? "" : "off"}" style="--c:${COLORS[p.color]}">${esc(p.name)}</li>`).join("");
-      $("#msg").textContent = note || s.error || (s.phase === "load" ? "Die Kapelle stimmt sich ein …" : s.players.length ? "" : "Handy zücken, QR-Code scannen, mittanzen.");
+      $("#msg").textContent = note || s.error || (s.song === "youtube" && s.yt?.error) || (s.song === "youtube" && !s.yt?.title ? "Das Video wird geladen …" : "") || (s.phase === "load" ? "Die Kapelle stimmt sich ein …" : s.players.length ? "" : "Handy zücken, QR-Code scannen, mittanzen.");
       $<HTMLButtonElement>("#start").disabled = !s.players.length || s.phase === "load";
       $("#join").innerHTML = `<b>${s.code}</b><span>${esc(joinUrl.replace(/^https?:\/\//, "").split("?")[0])}</span>`;
+    }
+    if (s.phase === "tap") {
+      const yt = s.song === "youtube";
+      $("#tap h2").textContent = yt ? "Klopft den Takt ein" : "Startet jetzt eure Musik";
+      $("#tap p").textContent = yt ? `Sobald die Musik spielt, tippt ${s.players.find((p) => p.on)?.name ?? "ihr"} am Handy auf jeden Schlag.` : "Dann tippt am Handy auf jeden Schlag mit.";
     }
     if (s.phase === "tap") $("#dots").innerHTML = s.error ? esc(s.error) : Array.from({ length: 16 }, (_, i) => `<i class="${i < s.taps ? "on" : ""}"></i>`).join("");
     if (s.phase === "play") { $("#title").textContent = s.run!.title; scores(s); }
@@ -162,6 +192,7 @@ export function stage(): void {
       if (s.phase === "load" && s.speaker) { if (s.song === "datei" ? fileBuffer : cache?.song === s.song) net.send({ t: "ready", song: s.song }); else void load(s.song); }
       if (old && s.phase === "lobby" && old.song !== s.song) note = "";
       show();
+      videoFor(s);
       void music(s);
     },
     rate: (m: RateMsg) => { if (!st) return; m.r.forEach((r, i) => { const p = st!.players[i]; if (p) { p.points = r.points; p.last = r.last; } }); if (st.phase === "play") scores(st, true); },
@@ -202,9 +233,11 @@ export function stage(): void {
     if (!st) return;
     const s = st, now = performance.now(), run = s.phase === "play" ? s.run : null, theme = THEMES[s.run && s.phase !== "lobby" ? s.run.song : s.song] ?? THEMES.extern;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const bpm = run?.bpm ?? SONG.get(s.song)?.bpm ?? 110, beat = run ? ((net.server(now) - run.startAt) * bpm) / 60_000 : (now * bpm) / 60_000, small = w < h, look = lookFor(s.dancer, theme);
+    const bpm = run?.bpm ?? SONG.get(s.song)?.bpm ?? 110, beat = run ? beatAt(run, net.server(now)) : (now * bpm) / 60_000, small = w < h, look = lookFor(s.dancer, theme);
     // In der Aufstellung steht die Figur zwischen den Tafeln, beim Tanzen in der Mitte
-    const cx = run || small ? w / 2 : w * 0.53, floor = run ? h * (small ? 0.66 : 0.8) : h * 0.9;
+    const tv = document.body.classList.contains("video"), clip = tv && !small ? $("#video").offsetLeft : w;
+    // Neben dem Video tanzt die Figur im freien Platz links davon
+    const cx = tv && !small ? clip * 0.62 : run || small ? w / 2 : w * 0.53, floor = run ? h * (small ? 0.66 : 0.8) : h * 0.9;
     booth(theme, beat, cx, floor);
     if (s.phase === "result" || (small && !run)) return void ($("#big").textContent = "");
     const bars = run?.bars ?? [{ m: "wippen" }], pose = poseAt(bars, run ? beat : ((beat % 4) + 4) % 4), size = Math.min(h * (run ? 0.33 : 0.31), w * (small ? 0.4 : 0.2)), bounce = Math.sin(((beat % 1) + 1) * Math.PI * 2);
@@ -223,7 +256,8 @@ export function stage(): void {
     if (run) upcoming(run.bars, beat, theme, look, small);
 
     let count = "";
-    if (run && beat < 0 && beat >= -4) count = String(Math.ceil(-beat));
+    if (run?.paused || (tv && video.stuck)) count = run ? "Das Video macht Pause" : "Läuft das Video? Sonst einmal darauf tippen";
+    else if (run && beat < 0 && beat >= -4) count = String(Math.ceil(-beat));
     else if (run && beat < -4) count = "Handy gut festhalten!";
     if (count !== shown.count) { shown.count = count; const b = $("#big"); b.textContent = count; b.classList.toggle("text", count.length > 1); if (count.length === 1) b.animate([{ transform: "scale(1.5)", opacity: 0 }, { transform: "scale(1)", opacity: 1, offset: 0.25 }, { transform: "scale(.9)", opacity: 0.2 }], { duration: 60_000 / bpm }); }
   }

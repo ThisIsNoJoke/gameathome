@@ -4,9 +4,10 @@ import { choreograph, grade, judge, MAX_POINTS, MOVE, tapTempo, TAPS, worth, typ
 import { isDancer, type DancerId } from "./dancers";
 import { startHttps } from "./https";
 import { SONG, SONGS } from "./songs";
+import { isVideoId } from "./youtube";
 
 export const MAX_PLAYERS = 8;
-const LEAVE_MS = 15_000, EMPTY_MS = 5 * 60_000, LOAD_MS = 30_000, LEAD_MS = 4_000, LATE_MS = 350, EXTERN_BARS = 34;
+const LEAVE_MS = 15_000, EMPTY_MS = 5 * 60_000, LOAD_MS = 30_000, LEAD_MS = 4_000, LATE_MS = 350, EXTERN_BARS = 34, VIDEO_BARS = 64, VIDEO_LOAD_MS = 90_000, CLOCK_MS = 3_000;
 
 type Player = {
   pid: string; name: string; color: number; mode: "touch" | "motion"; on: boolean; offAt: number;
@@ -14,12 +15,14 @@ type Player = {
   /** Eigenheit von Handy und Mensch: kommt im Schnitt so viele ms zu spät */
   bias: number; quality: number;
 };
-export type Run = { song: string; title: string; startAt: number; bpm: number; bars: Bar[] };
+export type Run = { song: string; title: string; startAt: number; bpm: number; bars: Bar[]; /** Serverzeit, bei der das Video stehen blieb: Der Tanz wartet */ paused?: number };
+/** first: Sekunde im Video, auf die ein Taktanfang fällt; bpm null = noch nicht geklopft */
+export type VideoSong = { id: string; title: string; bpm: number | null; first: number; error: string };
 export type FileSong = { name: string; bpm: number; first: number; bars: number };
 export type Phase = "lobby" | "tap" | "load" | "play" | "result";
 export type State = {
   t: "state"; code: string; phase: Phase; you: number; boss: boolean; speaker: boolean; stage: "keine" | "stumm" | "bereit";
-  song: string; level: Level; dancer: DancerId; file: FileSong | null; taps: number; error: string; run: Run | null;
+  song: string; level: Level; dancer: DancerId; file: FileSong | null; yt: VideoSong | null; taps: number; error: string; run: Run | null;
   players: { name: string; color: number; on: boolean; mode: string; points: number; last: Grade | null; grades: number[] }[];
 };
 export type RateMsg = { t: "rate"; bar: number; r: { points: number; last: Grade }[] };
@@ -35,6 +38,11 @@ class Room {
   private level: Level = 0;
   private dancer: DancerId = "auto";
   private file: (FileSong & { from: Conn }) | null = null;
+  private yt: VideoSong | null = null;
+  /** Zur Serverzeit at war das Video bei Sekunde pos */
+  private clock: { at: number; pos: number; duration: number; heard: number } | null = null;
+  /** Sekunde im Video, bei der der Tanz beginnt */
+  private videoStart = 0;
   private taps: number[] = [];
   private run: Run | null = null;
   private judged = 0;
@@ -91,7 +99,7 @@ class Room {
       const s: State = {
         t: "state", code: this.code, phase: this.phase, you: this.players.findIndex((p) => p.pid === c.pid), boss: !!boss && boss.pid === c.pid,
         speaker: c === speaker, stage: !speaker ? "keine" : this.audio.has(speaker) ? "bereit" : "stumm",
-        song: this.song, level: this.level, dancer: this.dancer, file, taps: this.taps.length, error: this.error, run: this.run, players,
+        song: this.song, level: this.level, dancer: this.dancer, file, yt: this.yt, taps: this.taps.length, error: this.error, run: this.run, players,
       };
       c.send(JSON.stringify(s));
     }
@@ -108,7 +116,7 @@ class Room {
     const now = Date.now();
     if (m.t === "g") {
       const at = num(m.at, now - 2_000, now + 250), p = num(m.p, 0, 1);
-      if (this.phase === "play" && at !== null && p !== null && (m.k === "v" || m.k === "h") && me.gestures.length < 80) me.gestures.push({ at, k: m.k, p });
+      if (this.phase === "play" && !this.run?.paused && at !== null && p !== null && (m.k === "v" || m.k === "h") && me.gestures.length < 80) me.gestures.push({ at, k: m.k, p });
       return;
     }
     if (m.t === "mode" && (m.v === "touch" || m.v === "motion")) { me.mode = m.v; me.bias = 0; return this.sync(); }
@@ -125,8 +133,17 @@ class Room {
       if (this.phase === "tap") this.toLobby();
       this.song = "datei";
     }
+    else if (m.t === "ytinfo" && this.yt && m.id === this.yt.id && c === this.speaker()) {
+      if (typeof m.error === "string") { this.yt.error = m.error.slice(0, 160); if (this.song === "youtube" && this.phase !== "lobby") this.toLobby(); }
+      else if (typeof m.title === "string") {
+        this.yt.title = m.title.slice(0, 80); this.yt.error = "";
+        const bpm = num(m.bpm, 60, 200), first = num(m.first, 0, 60);
+        if (this.yt.bpm === null && bpm !== null && first !== null) Object.assign(this.yt, { bpm, first });
+      } else return;
+    }
+    else if (m.t === "clock") return this.fromVideo(c, m);
     else if (m.t === "ready" && this.phase === "load" && c === this.speaker() && m.song === this.song) return this.play(Date.now() + LEAD_MS);
-    else if (this.players.length && (m.t === "song" || m.t === "level" || m.t === "dancer" || m.t === "start" || m.t === "lobby")) return this.fromBoss(m); // Bühne steht im selben Zimmer
+    else if (this.players.length && (m.t === "song" || m.t === "level" || m.t === "dancer" || m.t === "yt" || m.t === "retap" || m.t === "shift" || m.t === "start" || m.t === "lobby")) return this.fromBoss(m); // Bühne steht im selben Zimmer
     else return;
     this.sync();
   }
@@ -136,9 +153,16 @@ class Room {
     if (m.t === "lobby" && this.phase !== "lobby") this.toLobby();
     else if (m.t === "tap" && this.phase === "tap") return this.tap(num(m.at, Date.now() - 2_000, Date.now() + 250));
     else if (this.phase === "lobby" || this.phase === "result") {
-      if (m.t === "song" && typeof m.v === "string" && (SONG.has(m.v) || m.v === "extern" || (m.v === "datei" && this.file))) { this.song = m.v; if (this.phase === "result") this.toLobby(); }
+      if (m.t === "song" && typeof m.v === "string" && (SONG.has(m.v) || m.v === "extern" || (m.v === "youtube" && this.yt) || (m.v === "datei" && this.file))) { this.song = m.v; if (this.phase === "result") this.toLobby(); }
       else if (m.t === "level" && (m.v === 0 || m.v === 1 || m.v === 2)) this.level = m.v;
       else if (m.t === "dancer" && isDancer(m.v)) this.dancer = m.v;
+      else if (m.t === "yt" && isVideoId(m.v)) {
+        // Derselbe Link noch einmal: neuer Versuch, der geklopfte Takt bleibt
+        if (this.yt?.id !== m.v) this.yt = { id: m.v, title: "", bpm: null, first: 0, error: "" }; else if (this.yt.error) this.yt = { ...this.yt, title: "", error: "" };
+        this.song = "youtube"; if (this.phase === "result") this.toLobby();
+      }
+      else if (m.t === "retap" && this.yt) this.yt.bpm = null;
+      else if (m.t === "shift" && this.yt?.bpm) { const half = 30 / this.yt.bpm; this.yt.first = (this.yt.first + half) % (half * 8); }
       else if (m.t === "start") return this.start();
     }
     this.sync();
@@ -146,14 +170,19 @@ class Room {
 
   private start(): void {
     this.tidy(0);
-    this.run = null; this.taps = [];
+    this.run = null; this.taps = []; this.clock = null;
     if (this.song === "extern") this.phase = "tap";
     else if (!this.speaker() || !this.audio.has(this.speaker()!)) { this.phase = "lobby"; this.error = this.speaker() ? "Tippt einmal auf den Bildschirm, damit er Ton machen darf." : "Es fehlt ein Bildschirm, der die Musik spielt."; }
+    else if (this.song === "youtube") {
+      if (!this.yt?.title || this.yt.error) { this.phase = "lobby"; this.error = this.yt?.error || "Das Video ist noch nicht geladen. Einen Moment noch."; }
+      else { this.phase = this.yt.bpm ? "load" : "tap"; this.loadUntil = Date.now() + VIDEO_LOAD_MS; }
+    }
     else { this.phase = "load"; this.loadUntil = Date.now() + LOAD_MS; }
     this.sync();
   }
   private tap(at: number | null): void {
     if (at === null) return;
+    if (this.song === "youtube" && !this.clock) return; // Werbung läuft oder das Video steht
     const last = this.taps.at(-1);
     if (last !== undefined && at - last < 150) return;
     if (last !== undefined && at - last > 1_600) this.taps = []; // Pause: von vorn
@@ -163,14 +192,50 @@ class Room {
     this.taps = [];
     if (!beat) { this.error = "Das war zu ungleichmäßig. Noch einmal, ganz ruhig auf jeden Schlag."; return this.sync(); }
     // Der erste Tipper gilt als „Eins“, der Tanz beginnt auf einem Taktanfang
+    if (this.song === "youtube") return this.playVideo(beat.bpm, beat.first);
     const bar = 240_000 / beat.bpm;
     this.play(beat.first + Math.ceil((Date.now() + LEAD_MS - beat.first) / bar) * bar, beat.bpm);
   }
 
-  private play(startAt: number, bpm = 120): void {
+  /** Meldung der Bühne, wo das Video gerade ist. Danach richtet sich der Tanz, auch nach Werbung oder Nachladen. */
+  private fromVideo(c: Conn, m: Record<string, unknown>): void {
+    if (this.song !== "youtube" || !this.yt || c !== this.speaker() || (this.phase !== "tap" && this.phase !== "load" && this.phase !== "play")) return;
+    const now = Date.now(), run = this.run;
+    if (m.playing !== true) {
+      const had = !!this.clock;
+      this.clock = null;
+      if (this.phase === "play" && run) {
+        if (m.ended === true) this.phase = "result"; else if (run.paused) return; else run.paused = now;
+      } else if (m.ended === true) this.toLobby("Das Video ist schon zu Ende."); else if (this.phase === "tap" && had) this.taps = []; else return;
+      return this.sync();
+    }
+    const at = num(m.at, now - 3_000, now + 1_000), pos = num(m.pos, 0, 86_400), duration = num(m.duration, 0, 86_400);
+    if (at === null || pos === null || duration === null) return;
+    this.clock = { at, pos, duration, heard: now };
+    if (this.phase === "load" && this.yt.bpm) return this.playVideo(this.yt.bpm, at + (this.yt.first - pos) * 1000);
+    if (this.phase !== "play" || !run) return;
+    const startAt = at + (this.videoStart - pos) * 1000, off = Math.abs(startAt - run.startAt);
+    if (!run.paused && off < 50) return;
+    if (run.paused || off > 200) for (const p of this.players) p.gestures = [];
+    run.startAt = startAt; delete run.paused;
+    this.sync();
+  }
+  private playVideo(bpm: number, firstAt: number): void {
+    const c = this.clock, bar = 240_000 / bpm;
+    if (!c || !this.yt) return;
+    const startAt = firstAt + Math.ceil((Date.now() + LEAD_MS - firstAt) / bar) * bar;
+    this.videoStart = c.pos + (startAt - c.at) / 1000;
+    const first = c.pos + (firstAt - c.at) / 1000, len = bar / 1000;
+    Object.assign(this.yt, { bpm, first: ((first % len) + len) % len });
+    const bars = Math.min(VIDEO_BARS, Math.floor((c.duration - this.videoStart - 0.5) / len));
+    if (bars < 8) { this.toLobby(c.duration < 1 ? "Livestreams gehen leider nicht." : "Vom Video ist zu wenig übrig. Der Takt ist jetzt gemerkt, startet einfach noch einmal."); return this.sync(); }
+    this.play(startAt, bpm, bars);
+  }
+
+  private play(startAt: number, bpm = 120, videoBars?: number): void {
     const own = SONG.get(this.song), f = this.song === "datei" ? this.file : null;
-    const bars = own?.bars ?? f?.bars ?? EXTERN_BARS;
-    this.run = { song: this.song, title: own?.title ?? f?.name ?? "Eure Musik", startAt, bpm: own?.bpm ?? f?.bpm ?? bpm, bars: choreograph(f ? f.name : this.song, bars, this.level) };
+    const yt = this.song === "youtube" ? this.yt : null, bars = own?.bars ?? f?.bars ?? videoBars ?? EXTERN_BARS;
+    this.run = { song: this.song, title: own?.title ?? f?.name ?? yt?.title ?? "Eure Musik", startAt, bpm: own?.bpm ?? f?.bpm ?? bpm, bars: choreograph(f?.name ?? yt?.id ?? this.song, bars, this.level) };
     this.judged = 0;
     for (const p of this.players) Object.assign(p, { points: 0, last: null, grades: [0, 0, 0, 0], gestures: [], quality: 0 });
     this.phase = "play";
@@ -188,12 +253,15 @@ class Room {
 
   tick(): void {
     const now = Date.now();
-    if (this.phase === "load" && now > this.loadUntil) { this.toLobby("Der Bildschirm konnte die Musik nicht laden."); return this.sync(); }
+    if (this.phase === "load" && now > this.loadUntil) { this.toLobby(this.song === "youtube" ? "Das Video startet nicht. Tippt es auf dem Bildschirm einmal an." : "Der Bildschirm konnte die Musik nicht laden."); return this.sync(); }
     if (this.phase === "play" && this.run) return this.score(now, this.run);
     if (this.phase === "lobby" && this.tidy(LEAVE_MS)) this.sync();
   }
 
   private score(now: number, run: Run): void {
+    // Bühne kurz weg: lieber warten als am Video vorbeitanzen
+    if (run.song === "youtube" && !run.paused && (!this.clock || now - this.clock.heard > CLOCK_MS)) { run.paused = now; this.clock = null; this.sync(); }
+    if (run.paused) return;
     const beatMs = 60_000 / run.bpm;
     while (this.judged < run.bars.length) {
       const i = this.judged, from = run.startAt + i * 4 * beatMs;
