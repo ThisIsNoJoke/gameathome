@@ -101,6 +101,7 @@ export class Effects {
         c.setXYZ(v + 1, k.r * f, k.g * f, k.b * f);
       }
     });
+    t.m.visible = t.hist.some((h) => h.some((e) => e.a > 0));
     p.needsUpdate = c.needsUpdate = true;
   }
 

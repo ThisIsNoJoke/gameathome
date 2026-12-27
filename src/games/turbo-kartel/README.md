@@ -15,8 +15,9 @@ Strecken, Figuren, Module und Musik sind Eigenentwicklungen und entstehen im Cod
 - Bots füllen auf 6 Fahrer auf, bis zu 10 Menschen. Ihre Stärke wählt man vor dem Rennen: Kinderleicht, Sehr leicht, Leicht (Vorgabe), Mittel, Schwer, Extrem (`BOT_SKILLS` in `engine.ts`).
 - Punkte zählen über die Rennen weiter.
 
-TV-Tasten: `M` Ton, `Q` Grafikstufe, `F` Vollbild. URL: `?q=low|mid|high` legt die Grafikstufe fest,
-sonst regelt sie bei Rucklern selbst herunter. `?watch=1` erzwingt die TV-Ansicht auf kleinen Touch-Geräten.
+TV-Tasten: `M` Ton, `Q` Grafikstufe, `F` Vollbild. Es gibt vier Stufen: sparsam, niedrig, mittel, hoch (nur hier Schatten).
+Fernseher-Browser starten auf niedrig, alles andere auf mittel. Bei Rucklern (unter 45 Bildern pro Sekunde) regelt das Spiel
+im Rennen selbst herunter. URL: `?q=eco|low|mid|high` legt die Stufe fest. `?watch=1` erzwingt die TV-Ansicht auf kleinen Touch-Geräten.
 Controller am Laptop testen: `pad.html?room=ABCD`, Pfeiltasten, Leertaste (Drift), Enter (Modul).
 
 ## Aufbau
@@ -30,4 +31,6 @@ Controller am Laptop testen: `pad.html?room=ABCD`, Pfeiltasten, Leertaste (Drift
 | `public/games/turbo-kartel/pad.html` | Controller, ohne Build |
 
 Strecken: Dämmerinseln, Neonhafen, Polarlicht-Pass, Herbstwald, Glutschlucht, Perlengrund, Aschekrater.
+Tempo der Grafik: Stufen und Pixel-Obergrenze stehen in `QUALITY` (`tv.js`). `scatter` und `buildLand` zerlegen die Kulisse in
+Kacheln, damit nur Sichtbares gezeichnet wird. Fernes nutzt einfachere Formen (`lite`, `setFar`).
 Neue Strecke: Eintrag in `TRACKS` in `track.ts`, Farben in `THEMES` in `client/world.js`, Kulisse in `client/scenery.js`. Die Tests prüfen Kurvenradien, Überschneidungen und ob Bots ins Ziel kommen.

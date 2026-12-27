@@ -8,7 +8,7 @@ import { Sound } from "./audio.js";
 import { Effects } from "./fx.js";
 import { gridFor, Hud } from "./hud.js";
 import { ITEM_NAMES } from "../../../../public/games/turbo-kartel/icons.js";
-import { makeSled, makeTrap, sledKey } from "./sled.js";
+import { makeSled, makeTrap, setReflections, sledKey } from "./sled.js";
 import { pointAt, TRACKS as tracks, wrapAngle } from "../track";
 import { buildWorld } from "./world.js";
 
@@ -19,23 +19,29 @@ const DELAY = 0.075; // Interpolationspuffer in Sekunden
 const DRIFT_COLORS = ["#cfe3ff", "#5eead4", "#ffb020", "#ff4fd8"];
 
 // --- Renderer & Qualität -------------------------------------------------
+// pixels: Obergrenze der Bildpunkte, damit 4K-Fernseher nicht das Vierfache rechnen
 const QUALITY = [
-  { name: "niedrig", ratio: 0.66, post: false, shadows: false },
-  { name: "mittel", ratio: 1, post: true, shadows: false },
-  { name: "hoch", ratio: 1.5, post: true, shadows: true },
+  { name: "sparsam", pixels: 0.3e6, samples: 0, post: false, shadows: false, noise: 2, view: 0.6, reflections: false },
+  { name: "niedrig", pixels: 0.52e6, samples: 0, post: false, shadows: false, noise: 3, view: 0.75, reflections: false },
+  { name: "mittel", pixels: 1.3e6, samples: 2, post: true, shadows: false, noise: 4, view: 1, reflections: false },
+  { name: "hoch", pixels: 3.2e6, samples: 4, post: true, shadows: true, noise: 5, view: 1, reflections: true },
 ];
-const forced = ["low", "mid", "high"].indexOf(params.get("q"));
-let quality = forced >= 0 ? forced : 2;
+const forced = ["eco", "low", "mid", "high"].indexOf(params.get("q"));
+/** Fernseher-Browser haben schwache Grafikchips; die gefundene Stufe gilt, bis der Tab geschlossen wird */
+const saved = (() => { try { return QUALITY[sessionStorage.getItem("kartGrafik")] ? Number(sessionStorage.getItem("kartGrafik")) : null; } catch { return null; } })();
+const weak = /smart-?tv|smarttv|tizen|web0s|webos|hbbtv|bravia|aft[a-z]|android tv|googletv|crkey|vidaa|viera/i.test(navigator.userAgent);
+let quality = forced >= 0 ? forced : saved ?? (weak ? 1 : 2);
 let autoQuality = forced < 0;
 
 let renderer;
 try {
-  renderer = new THREE.WebGLRenderer({ canvas: el("gl"), antialias: true, powerPreference: "high-performance" });
+  renderer = new THREE.WebGLRenderer({ canvas: el("gl"), antialias: !QUALITY[quality].post, powerPreference: "high-performance" });
 } catch (e) {
   el("status").textContent = "Dieser Browser unterstützt kein WebGL 2. Bitte einen anderen Browser oder Laptop am TV nutzen.";
   throw e;
 }
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.shadowMap.enabled = true; // geschaltet wird über das Sonnenlicht
 renderer.shadowMap.type = THREE.PCFShadowMap;
 
 class ViewsPass extends Pass {
@@ -46,22 +52,31 @@ let composer = null, bloom = null;
 
 function applyQuality() {
   const q = QUALITY[quality];
-  renderer.setPixelRatio(Math.min(devicePixelRatio, q.ratio) * (q.ratio < 1 ? q.ratio : 1));
-  renderer.shadowMap.enabled = q.shadows;
   composer?.dispose();
-  composer = null;
+  bloom?.dispose();
+  composer = bloom = null;
   if (q.post) {
-    composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }));
+    composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: q.samples }));
     bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.5, 0.55, 0.92);
+    // Leuchten ist ohnehin weich: halbe Auflösung genügt
+    const size = bloom.setSize.bind(bloom);
+    bloom.setSize = (w, h) => size(Math.ceil(w / 2), Math.ceil(h / 2));
     composer.addPass(new ViewsPass());
     composer.addPass(bloom);
     composer.addPass(new OutputPass());
   }
   resize();
-  loadTrack(trackIndex);
+  if (world) applyDetail(); else loadTrack(trackIndex);
+}
+
+/** Ohne Neubau der Welt, damit das Umschalten im Rennen nicht hängt */
+function applyDetail() {
+  world.setDetail(QUALITY[quality], views.length > 2);
+  if (bloom) bloom.strength = world.theme.bloom;
 }
 
 function resize() {
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5, Math.sqrt(QUALITY[quality].pixels / (innerWidth * innerHeight))));
   renderer.setSize(innerWidth, innerHeight, false);
   composer?.setPixelRatio(renderer.getPixelRatio());
   composer?.setSize(innerWidth, innerHeight);
@@ -79,11 +94,12 @@ function loadTrack(i) {
   sleds.clear();
   traps.clear();
   world?.dispose();
-  world = buildWorld(track, { shadows: QUALITY[quality].shadows });
+  world = buildWorld(track);
   world.environment(renderer);
+  setReflections(world.envTarget.texture);
   fx = new Effects(world.scene);
   renderer.toneMappingExposure = world.theme.exposure;
-  if (bloom) bloom.strength = world.theme.bloom;
+  applyDetail();
   hud.setTrack(track);
   sound.mode = i % 3;
 }
@@ -177,7 +193,7 @@ function updateSled(k, index, count, time, dt) {
   let s = sleds.get(k.id);
   if (s && s.key !== sledKey(k)) { s.dispose(); s = null; }
   if (!s) {
-    s = makeSled(k, QUALITY[quality].shadows, world.theme.country);
+    s = makeSled(k, true, world.theme.country);
     Object.assign(s, { lean: 0, yaw: 0, pitch: 0, roll: 0, flame: 0.3, trickAt: -9, phase: Math.random() * 6 });
     world.scene.add(s.root, s.under);
     sleds.set(k.id, s);
@@ -290,6 +306,7 @@ function arrangeViews(karts) {
   if (want.length === 1) cols = rows = 1;
   views = want.map(([mode, id]) => views.find((v) => v.mode === mode && v.id === id) ?? makeView(mode, id));
   hud.layout(views, cols, rows);
+  world.setDetail(QUALITY[quality], views.length > 2);
   world.setShadows(QUALITY[quality].shadows && views.length <= 2); // je Ansicht ein eigener Schattendurchlauf
 }
 
@@ -370,6 +387,7 @@ function drawViews(target) {
     for (const [id, s] of sleds) {
       // Schlitten direkt vor der Linse ausblenden
       s.root.visible = !s.blink && (!chase || id === v.id || s.root.position.distanceTo(v.cam.position) > 5.4);
+      s.setFar(s.root.position.distanceTo(v.cam.position) > (views.length > 2 ? 28 : 45));
       s.label.visible = chase ? id !== v.id && s.k && Math.hypot(s.k.x - v.cam.position.x, s.k.z - v.cam.position.z) < 75 : state.phase === "lobby";
     }
     const focus = v.mode === "orbit" || !v.shown ? pointAt(track, 5) : v.shown;
@@ -388,11 +406,13 @@ function drawViews(target) {
 }
 
 // --- Hauptschleife ---------------------------------------------------------------------
-let last = performance.now() / 1000, slow = 0, wrong = new Map();
+let last = performance.now() / 1000, slow = 0, settle = 0, hudAt = 0, mapAt = 0, wrong = new Map();
 
 function frame() {
   requestAnimationFrame(frame);
   const now = performance.now() / 1000, raw = now - last, dt = Math.min(0.1, raw);
+  const inRace = state?.phase === "playing" || state?.phase === "countdown";
+  if (!inRace && raw < 0.03) return; // Lobby und Zieltafel: 30 Bilder pro Sekunde reichen
   last = now;
   if (!state || !buffer.length || !world) return;
 
@@ -424,6 +444,10 @@ function frame() {
   world.update(now, dt, new Set(state.taken));
   fx.update(dt, now);
 
+  // Anzeigen aus Text und Karte müssen nicht mit jedem Bild neu gezeichnet werden
+  const drawHud = now - hudAt > 0.09, drawMap = inRace && now - mapAt > 0.06;
+  if (drawHud) hudAt = now;
+  if (drawMap) mapAt = now;
   const aspect = innerWidth / cols / (innerHeight / rows), people = karts.filter((k) => !k.bot);
   views.forEach((v, i) => {
     moveCamera(v, now, dt, aspect);
@@ -432,26 +456,27 @@ function frame() {
     if (!k) return;
     const against = v.mode === "chase" && k.v > 6 && !k.spin && Math.cos(k.h - pointAt(track, k.s).h) < -0.3;
     wrong.set(v.id, against ? (wrong.get(v.id) ?? 0) + dt : 0);
-    hud.update(i, k, state, wrong.get(v.id) > 0.8);
+    if (drawHud) hud.update(i, k, state, wrong.get(v.id) > 0.8);
   });
   for (const k of people) sound.engine(k.id, Math.abs(k.v), k.boost > 0, state.phase === "playing" || state.phase === "countdown", people.length);
-  const inRace = state.phase === "playing" || state.phase === "countdown";
-  if (inRace) hud.map(karts);
+  if (drawMap) hud.map(karts);
 
   if (composer) composer.render(dt);
   else drawViews(null);
 
   // Automatisch herunterregeln, wenn der TV-Browser nicht mitkommt
-  if (autoQuality && inRace && quality > 0 && !document.hidden && raw < 1) {
-    slow = raw > 1 / 36 ? slow + raw : Math.max(0, slow - raw * 2);
-    if (slow > 3) { slow = 0; quality--; applyQuality(); }
+  if (autoQuality && inRace && quality > 0 && !document.hidden && now > settle) {
+    slow = raw > 1 / 45 ? slow + Math.min(raw, 0.5) : Math.max(0, slow - raw * 2);
+    if (slow > 2) { slow = 0; settle = now + 1.5; quality--; remember(); applyQuality(); }
   }
 }
+
+const remember = () => { try { sessionStorage.setItem("kartGrafik", String(quality)); } catch { /* egal */ } };
 
 // --- Bedienung ---------------------------------------------------------------------------
 const actions = {
   sound() { if (!sound.ctx) sound.start(); else sound.toggle(); document.querySelector('[data-act="sound"]').textContent = sound.muted ? "Ton an (M)" : "Ton aus (M)"; },
-  quality() { autoQuality = false; quality = (quality + 2) % 3; applyQuality(); el("status").textContent = `Grafik: ${QUALITY[quality].name}`; setTimeout(() => (el("status").textContent = ""), 1500); },
+  quality() { autoQuality = false; quality = (quality + QUALITY.length - 1) % QUALITY.length; remember(); applyQuality(); el("status").textContent = `Grafik: ${QUALITY[quality].name}`; setTimeout(() => (el("status").textContent = ""), 1500); },
   full() { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.(); },
 };
 for (const b of document.querySelectorAll("[data-act]")) b.onclick = () => actions[b.dataset.act]();
@@ -466,4 +491,4 @@ el("start").onclick = el("next").onclick = () => { if (!sound.ctx) actions.sound
 applyQuality();
 connect();
 frame();
-if (params.has("debug")) window.__kart = { sleds, renderer, get state() { return state; }, get views() { return views; } };
+if (params.has("debug")) window.__kart = { sleds, renderer, get scene() { return world.scene; }, get bloom() { return bloom; }, get state() { return state; }, get views() { return views; } };

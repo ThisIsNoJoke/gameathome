@@ -4,6 +4,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { pointAt } from "../track";
 
 const CELL = 5;
+const TILE = 24; // Felder je Bodenkachel
 const smooth = THREE.MathUtils.smoothstep;
 const mixv = THREE.MathUtils.lerp;
 const hills = (x, z) => Math.sin(x * 0.013 + 1.3) * Math.cos(z * 0.011) * 9 + Math.sin(x * 0.031 + z * 0.024) * 4 + Math.sin(z * 0.057 - x * 0.043) * 1.6;
@@ -39,12 +40,12 @@ export function painted(g, color, shade) {
 }
 
 /** Laubbaum: Stamm plus zerzauste Kugeln; die Farbe kommt je Instanz dazu */
-function leafTree(seed) {
+function leafTree(seed, far = false) {
   const parts = [painted(new THREE.CylinderGeometry(0.16, 0.36, 5, 6).translate(0, 2.5, 0), "#4a3728")];
   const n = 6;
   for (let i = 0; i < n; i++) {
     const a = i * 2.4 + seed, r = i ? 1.45 : 0, y = 5 + ((i * 1.7 + seed) % 3.1), size = 1.55 + ((i * 0.77 + seed) % 0.75);
-    const g = new THREE.IcosahedronGeometry(size, 1), p = g.attributes.position;
+    const g = new THREE.IcosahedronGeometry(far ? size * 1.12 : size, far ? 0 : 1), p = g.attributes.position;
     for (let k = 0; k < p.count; k++) {
       const x = p.getX(k), yy = p.getY(k), z = p.getZ(k), w = 1 + Math.sin(x * 5 + seed) * Math.cos(z * 4 + yy * 6) * 0.17;
       p.setXYZ(k, x * w, yy * w * 0.85, z * w);
@@ -127,9 +128,21 @@ export function buildLand({ scene, track, bounds, clock, shape, color, roughness
       .replace("#include <color_fragment>", `${color}
         diffuseColor.rgb = c;`);
   };
-  const land = new THREE.Mesh(g, ground);
-  land.receiveShadow = true;
-  scene.add(land);
+  // In Kacheln zerlegt (gleiche Ecken, eigene Flächenliste), damit nur der sichtbare Teil gezeichnet wird
+  for (let j0 = 0; j0 < nz; j0 += TILE) for (let i0 = 0; i0 < nx; i0 += TILE) {
+    const part = new THREE.BufferGeometry(), list = [], box = new THREE.Box3(), v = new THREE.Vector3();
+    for (const name of ["position", "normal"]) part.setAttribute(name, g.attributes[name]);
+    for (let j = j0; j < Math.min(nz, j0 + TILE); j++) for (let i = i0; i < Math.min(nx, i0 + TILE); i++) {
+      const at = (j * nx + i) * 6;
+      for (let n = at; n < at + 6; n++) { list.push(idx[n]); box.expandByPoint(v.fromArray(pos, idx[n] * 3)); }
+    }
+    part.setIndex(list);
+    part.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
+    const land = new THREE.Mesh(part, ground);
+    land.receiveShadow = true;
+    land.renderOrder = 5;
+    scene.add(land);
+  }
 
   const heightAt = (x, z) => {
     const u = (x - x0) / CELL, v = (z - z0) / CELL, i = Math.floor(u), j = Math.floor(v);
@@ -180,8 +193,8 @@ export function buildForest({ scene, track, rnd, clock, shadows, scatter, bounds
   }
   const foliage = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: true });
   scatter(scene, firTree(), foliage, firs, shadows);
-  scatter(scene, leafTree(0.4), foliage, leafA, shadows);
-  scatter(scene, leafTree(2.1), foliage, leafB, shadows);
+  scatter(scene, leafTree(0.4), foliage, leafA, shadows, Infinity, leafTree(0.4, true));
+  scatter(scene, leafTree(2.1), foliage, leafB, shadows, Infinity, leafTree(2.1, true));
 
   for (let s = 0; s < track.length; s += 0.55) {
     const side = rnd() < 0.5 ? -1 : 1, p = pointAt(track, s, side * (track.edge + 1 + rnd() * rnd() * 13)), h = heightAt(p.x, p.z);
@@ -189,8 +202,8 @@ export function buildForest({ scene, track, rnd, clock, shadows, scatter, bounds
     grass.push({ x: p.x, y: h.y - 0.05, z: p.z, r: rnd() * 6, s: 0.8 + rnd() * 1.1, c: pick(["#7d8a34", "#a89a3f", "#5f7a35", "#b9873a"]) });
     if (rnd() < 0.035 && h.dist > track.edge + 2.5) rocks.push({ x: p.x, y: h.y, z: p.z, r: rnd() * 6, s: 0.5 + rnd() * 1.2 });
   }
-  scatter(scene, grassTuft(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }), grass, false);
-  scatter(scene, new THREE.DodecahedronGeometry(1, 0).scale(1, 0.65, 0.8), new THREE.MeshStandardMaterial({ color: "#7d7f78", roughness: 0.95, flatShading: true }), rocks, shadows);
+  scatter(scene, grassTuft(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }), grass, false, 140);
+  scatter(scene, new THREE.DodecahedronGeometry(1, 0).scale(1, 0.65, 0.8), new THREE.MeshStandardMaterial({ color: "#7d7f78", roughness: 0.95, flatShading: true }), rocks, shadows, 260);
 
   sunRays({ scene, track, rnd, clock, theme });
 }
