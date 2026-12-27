@@ -4,7 +4,7 @@ import { Kistenkracher, TICK_RATE } from "./engine";
 
 export default arcade({
   id: "kistenkracher", title: "Kistenkracher", tagline: "Bomben legen im Labyrinth, Kisten schieben, als Letzter stehen",
-  tickRate: TICK_RATE, maxSeats: 8, teams: false, fill: 4,
+  tickRate: TICK_RATE, maxSeats: 8, teams: false, fill: 6,
   botNames: ["Lunte", "Schwefel", "Rußnase", "Zunder", "Knirsch", "Pulver", "Docht", "Funzel"],
   options: [
     { key: "map", label: "Spielfeld", standard: "labyrinth", values: [{ v: "labyrinth", label: "Labyrinth" }, { v: "gitter", label: "Gitter" }, { v: "hallen", label: "Lagerhallen" }] },

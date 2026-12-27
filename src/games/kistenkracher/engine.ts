@@ -7,6 +7,8 @@ export const TICK_RATE = 30;
 const DT = 1 / TICK_RATE;
 export const FLAME = 0.45;
 export const ROUND_SECONDS = 110;
+/** So lange dauert es höchstens, bis die Mauern ganz zusammengerückt sind, egal wie groß das Feld ist */
+const CLOSE_SECONDS = 36;
 const PUSH_SECONDS = 0.14;
 
 /** Bomben: 0 ist die normale, der Rest kommt aus Kisten und reicht für drei Würfe */
@@ -279,7 +281,7 @@ export class Kistenkracher implements Match {
   }
 
   private close(): void {
-    const n = Math.min(this.spiral.length, Math.floor((this.time - ROUND_SECONDS) / 0.22));
+    const n = Math.min(this.spiral.length, Math.floor((this.time - ROUND_SECONDS) / Math.min(0.22, CLOSE_SECONDS / this.spiral.length)));
     for (; this.closing < n; this.closing++) {
       const c = this.spiral[this.closing];
       this.arena.grid[c] = "#"; this.changed = true; this.items.delete(c);
