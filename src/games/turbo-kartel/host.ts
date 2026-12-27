@@ -148,6 +148,8 @@ export class KartGame {
       sparks: k.sparks,
       item: k.item,
       lvl: driftLevel(k),
+      v: Math.round(Math.abs(k.v)),
+      boost: k.boost > 0,
       fin: k.finishTick !== null,
       points: k.points,
       events: mine,

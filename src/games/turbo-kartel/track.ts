@@ -12,7 +12,7 @@ export type TrackPad = { kind: "boost" | "jump"; s: number; d: number; w: number
 export type Track = {
   id: string;
   name: string;
-  theme: "daemmerung" | "neon" | "polar" | "wald" | "schlucht" | "riff" | "krater";
+  theme: "daemmerung" | "neon" | "polar" | "wald" | "schlucht" | "riff" | "krater" | "hof";
   length: number;
   step: number; // tatsächlicher Abstand der Samples
   halfWidth: number; // Fahrbahn
@@ -323,6 +323,26 @@ export const TRACKS: Track[] = (
         { at: 0.03, d: 5, n: 5 }, { at: 0.12, d: -4, n: 5, dd: 2 }, { at: 0.29, d: 4, n: 5 },
         { at: 0.36, d: -5, n: 5 }, { at: 0.44, d: 4, n: 5, dd: -2 }, { at: 0.54, d: -4, n: 5 },
         { at: 0.67, d: 4, n: 5 }, { at: 0.84, d: 0, n: 5 }, { at: 0.9, d: -5, n: 5 },
+      ],
+    },
+    {
+      id: "muhwiesen",
+      name: "Muhwiesen",
+      theme: "hof",
+      halfWidth: 8.5,
+      points: [
+        [0, 0, 0], [0, 1, 90], [30, 3, 165], [100, 6, 190], [165, 9, 150], [232, 12, 132], [296, 12, 172],
+        [370, 9, 184], [424, 6, 126], [404, 4, 48], [338, 3, 8], [306, 3, -62], [336, 4, -136],
+        [300, 4, -206], [220, 2, -222], [150, 1, -184], [80, 0, -206], [14, 0, -170], [0, 0, -90],
+      ],
+      // Sprung über eine Hügelkuppe
+      jumps: [{ at: 0.27, gap: 0 }],
+      open: [],
+      boosts: [{ at: 0.05, d: 3 }, { at: 0.19, d: -3 }, { at: 0.46, d: 3 }, { at: 0.66, d: -3 }, { at: 0.93, d: 0 }],
+      sparks: [
+        { at: 0.03, d: -4, n: 5 }, { at: 0.1, d: 4, n: 5, dd: -2 }, { at: 0.23, d: 0, n: 5 },
+        { at: 0.35, d: 4, n: 5 }, { at: 0.42, d: -4, n: 5, dd: 2 }, { at: 0.54, d: 4, n: 5 },
+        { at: 0.62, d: 0, n: 5 }, { at: 0.76, d: -4, n: 5, dd: 2 }, { at: 0.87, d: 4, n: 5 },
       ],
     },
   ] satisfies TrackDef[]
