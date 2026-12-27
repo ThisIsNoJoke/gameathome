@@ -23,6 +23,7 @@
     #steer::before { content: "◀   LENKEN   ▶"; position: absolute; inset: auto 0 14px; text-align: center; font-weight: 700; font-size: 13px; color: #9d94cf; white-space: pre; }
     #fill { position: absolute; top: 0; bottom: 0; left: 50%; width: 50%; background: var(--me); opacity: .28; transform-origin: left; transform: scaleX(0); }
     #knob { position: absolute; left: 50%; top: 50%; width: 84px; height: 84px; margin: -42px; border-radius: 50%; background: var(--me); border: 5px solid #ffffffcc; pointer-events: none; }
+    #toast { position: absolute; inset: 14px 8px auto; text-align: center; font-weight: 900; font-style: italic; font-size: 22px; color: var(--sun); pointer-events: none; }
     #buttons { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1.35fr; gap: 12px; min-height: 0; }
     #buttons button { border-radius: 22px; border: 2px solid #ffffff33; font-weight: 900; font-style: italic; font-size: clamp(15px, 4.4vmin, 26px); background: #1a1633; min-width: 0; min-height: 0; }
     #buttons button.down { transform: scale(.96); filter: brightness(1.35); }
@@ -61,12 +62,14 @@
       <label>Pilot</label><div class="row" id="pilots" style="margin-bottom:14px"></div>
       <div id="trackBox"><label>Strecke</label><div class="row" id="tracks" style="grid-auto-flow:row;grid-template-columns:repeat(auto-fit,minmax(130px,1fr))"></div></div>
       <div id="botBox" style="margin-top:14px"><label>Stärke der Bots</label><div class="row" id="bots" style="grid-auto-flow:row;grid-template-columns:repeat(3,1fr)"></div></div>
+      <div style="margin-top:14px"><label>Lenkung</label><div class="row" id="feel"></div></div>
+      <div style="margin-top:14px"><label>Ton am Handy</label><div class="row" id="volume"></div></div>
     </div>
     <button id="go" type="button" hidden>START</button>
   </main>
 
   <main id="race" hidden>
-    <div id="steer"><div id="fill"></div><div id="knob"></div></div>
+    <div id="steer"><div id="fill"></div><div id="knob"></div><div id="toast"></div></div>
     <div id="buttons">
       <button id="brake" type="button">BREMSE</button>
       <button id="item" type="button" aria-label="Modul einsetzen"></button>
@@ -76,6 +79,7 @@
 
   <script type="module">
     import { ITEM_ICONS, PILOT_NAMES } from "./icons.js";
+    import { PadSound } from "./pad-sound.js";
     const el = (id) => document.getElementById(id);
     const store = { get: (k) => { try { return sessionStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { sessionStorage.setItem(k, v); } catch {} } };
     const params = new URLSearchParams(location.search);
@@ -88,6 +92,14 @@
     const send = (m) => { if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m)); };
     const buzz = (p) => navigator.vibrate?.(p);
 
+    // Lenkung: Weg des Daumens bis zum vollen Einschlag und Kennlinie (höher = feiner um die Mitte)
+    const FEELS = [["Ruhig", 150, 1.9], ["Normal", 120, 1.6], ["Direkt", 90, 1.25]];
+    let feel = Number(store.get("kartLenkung") ?? 1);
+    if (!FEELS[feel]) feel = 1;
+    const sound = new PadSound(Math.min(2, Number(store.get("kartTon") ?? 1)) || 0);
+    // Töne erlaubt der Browser erst nach einer Berührung
+    for (const t of ["pointerup", "touchend", "keydown"]) addEventListener(t, () => sound.unlock(), { capture: true, passive: true });
+
     const choice = (box, labels, onPick) => box.replaceChildren(...labels.map((l, i) => {
       const b = document.createElement("button");
       b.type = "button"; b.textContent = l; b.onclick = () => onPick(i);
@@ -95,6 +107,11 @@
     }));
     choice(el("pilots"), PILOT_NAMES, (i) => { store.set("kartPilot", i); send({ type: "pilot", pilot: i }); });
     el("nick").value = name;
+    const mark = (box, on) => [...box.children].forEach((b, i) => b.classList.toggle("on", i === on));
+    choice(el("feel"), FEELS.map((f) => f[0]), (i) => { feel = i; store.set("kartLenkung", i); mark(el("feel"), i); });
+    choice(el("volume"), ["Aus", "Effekte", "Mit Motor"], (i) => { sound.level = i; store.set("kartTon", i); mark(el("volume"), i); if (i) { sound.unlock(); sound.play("strike"); } });
+    mark(el("feel"), feel);
+    mark(el("volume"), sound.level);
 
     /** Ohne QR-Code geöffnet: laufende Bildschirme im WLAN anbieten */
     async function listRooms() {
@@ -118,7 +135,7 @@
       sock.onopen = () => navigator.wakeLock?.request("screen").catch(() => {});
       sock.onclose = () => {
         if (ws !== sock || full) return;
-        state = null; show();
+        state = null; show(); sound.motor(null);
         el("head").textContent = "Verbindung weg, verbinde neu…";
         retry = setTimeout(connect, 1200);
       };
@@ -149,6 +166,7 @@
       const before = state;
       state = m;
       const racing = show();
+      sound.motor(racing ? m.v : null, m.boost);
       if (before && !el("race").hidden !== !!(before.phase === "playing" || before.phase === "countdown")) release();
       document.body.style.setProperty("--me", m.color);
       el("name").textContent = m.name;
@@ -173,13 +191,25 @@
         [...el("bots").children].forEach((b, i) => b.classList.toggle("on", i === m.bots));
       }
       for (const e of m.events) {
+        // Ein Haken auf mich kommt mit fremder Kennung an
+        const t = e.t === "hook" && e.v === pid ? "hooked" : e.t;
+        sound.play(t, e.v);
+        if (e.t === "strike") toast(`${e.v} erwischt!`);
         if (e.t === "hit") buzz([90, 40, 90]);
+        else if (e.t === "strike") buzz([25, 30, 25, 30, 60]);
         else if (e.t === "boost") buzz(45);
         else if (e.t === "spark") buzz(12);
         else if (e.t === "bump" || e.t === "land") buzz(30);
         else if (e.t === "fall" || e.t === "hook") buzz(140);
         else if (e.t === "finish") buzz([60, 60, 60, 60, 200]);
       }
+    }
+
+    let toastEnd = 0;
+    function toast(text) {
+      el("toast").textContent = text;
+      clearTimeout(toastEnd);
+      toastEnd = setTimeout(() => (el("toast").textContent = ""), 1400);
     }
 
     setInterval(() => {
@@ -198,11 +228,11 @@
     pad.addEventListener("pointerdown", (e) => { finger = e.pointerId; origin = e.clientX; pad.setPointerCapture(finger); });
     pad.addEventListener("pointermove", (e) => {
       if (e.pointerId !== finger) return;
-      const range = Math.min(90, pad.clientWidth * 0.32);
+      const [, reach, curve] = FEELS[feel], range = Math.min(reach, pad.clientWidth * 0.42);
       let off = e.clientX - origin;
       if (Math.abs(off) > range) { origin += off - Math.sign(off) * range; off = Math.sign(off) * range; }
       const v = off / range;
-      steer = Math.abs(v) < 0.07 ? 0 : Math.sign(v) * Math.abs(v) ** 1.25;
+      steer = Math.sign(v) * (Math.max(0, Math.abs(v) - 0.06) / 0.94) ** curve; // ohne Sprung am Rand der Ruhezone
       paint(off);
     });
     const endSteer = (e) => { if (e.pointerId === finger) { finger = null; steer = 0; paint(); } };

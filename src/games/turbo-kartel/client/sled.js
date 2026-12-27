@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { addRoadster } from "./roadster.js";
+import { addTractor } from "./tractor.js";
 import { glow as makeGlow } from "./world.js";
 
 // Materialien teilen, damit gleiche Teile zu einem Zeichenaufruf verschmelzen
@@ -234,7 +235,9 @@ function buildSled(body, paint, lit) {
   bake(body);
 }
 
-export function makeSled(k, shadows, car = false) {
+/** kind: "sled", "car" oder "tractor" */
+export function makeSled(k, shadows, kind = "sled") {
+  const car = kind !== "sled", tractor = kind === "tractor";
   const root = new THREE.Group(); // Position + Fahrtrichtung + Fahrbahnneigung
   root.rotation.order = "YXZ";
   const body = new THREE.Group(); // Lehnen, Driften, Schleudern
@@ -244,18 +247,18 @@ export function makeSled(k, shadows, car = false) {
   const lit = glow(k.color, 1.7);
 
   let wheels = [];
-  if (car) wheels = addRoadster(body, { paint, DARK, CHROME, lit, std, glow, mesh, bake });
+  if (car) wheels = (tractor ? addTractor : addRoadster)(body, { paint, DARK, CHROME, lit, std, glow, mesh, bake });
   else buildSled(body, paint, lit);
   const flames = [];
   const flameMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(k.color).lerp(new THREE.Color("#fff"), 0.25).multiplyScalar(1.7), transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
   for (const s of [-1, 1]) {
-    const f = car ? mesh(FLAME, flameMat, s * 0.3, 0.4, -2.28) : mesh(FLAME, flameMat, s * 0.46, 0.5, -2.06);
+    const f = car ? mesh(FLAME, flameMat, s * 0.3, tractor ? 0.7 : 0.4, tractor ? -1.95 : -2.28) : mesh(FLAME, flameMat, s * 0.46, 0.5, -2.06);
     flames.push(f);
     body.add(f);
   }
   const pilot = PILOTS[k.pilot](k.color);
   bake(pilot);
-  pilot.position.set(0, car ? 0.72 : 0.86, car ? -0.36 : -0.35);
+  pilot.position.set(0, tractor ? 1.08 : car ? 0.72 : 0.86, tractor ? -0.55 : car ? -0.36 : -0.35);
   pilot.scale.setScalar(car ? 0.8 : 1.05);
   body.add(pilot);
   const near = body.children.filter((o) => !flames.includes(o)), far = farCopy(body);

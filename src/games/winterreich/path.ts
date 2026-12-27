@@ -1,4 +1,6 @@
 // src/games/winterreich/path.ts — A* auf dem Kachelraster mit wiederverwendeten Puffern
+// Werte im Raster: 0 frei, 1 fest, GATE + Team = Tor (nur dieses Team kommt durch), WALL + Team = Mauer
+export const GATE = 2, WALL = 10;
 export type Rect = { x0: number; y0: number; x1: number; y1: number };
 
 export class PathFinder {
@@ -7,6 +9,12 @@ export class PathFinder {
   private closed: Uint32Array;
   private from: Int32Array;
   private run = 0;
+  /** Hat die letzte Suche das Ziel nicht erreicht? */
+  failed = false;
+  /** Besuchte Felder seit dem letzten Zurücksetzen, als Maß für die Rechenzeit */
+  work = 0;
+  private pass = 0;
+  private force = false;
   private heap: number[] = [];
   private cost: number[] = [];
 
@@ -51,12 +59,27 @@ export class PathFinder {
     return top;
   }
 
+  private solid(q: number): boolean {
+    const v = this.block[q];
+    return v !== 0 && v !== this.pass && !(this.force && v >= GATE && v !== this.pass + WALL - GATE);
+  }
+
+  /** Erste fremde Mauer auf dem kürzesten Weg, als Kachelnummer. -1, wenn auch ein Durchbruch nicht hilft */
+  breach(sx: number, sy: number, goal: Rect, pass: number): number {
+    this.force = true;
+    const way = this.find(sx, sy, goal, pass, true);
+    this.force = false;
+    if (this.failed) return -1;
+    for (const p of way) { const q = Math.floor(p.y) * this.size + Math.floor(p.x), v = this.block[q]; if (v >= GATE && v !== pass) return q; }
+    return -1;
+  }
+
   /** Ist die Zielzone ringsum zugestellt? Spart auf großen Karten die Suche über das ganze Land. */
   private enclosed(sx: number, sy: number, goal: Rect): boolean {
-    const { size, block, stamp } = this, run = ++this.run, todo: number[] = [];
+    const { size, stamp } = this, run = ++this.run, todo: number[] = [];
     const visit = (x: number, y: number) => {
       const q = y * size + x;
-      if (x < 0 || y < 0 || x >= size || y >= size || block[q] || stamp[q] === run) return;
+      if (x < 0 || y < 0 || x >= size || y >= size || this.solid(q) || stamp[q] === run) return;
       stamp[q] = run; todo.push(q);
     };
     for (let y = goal.y0; y <= goal.y1; y++) for (let x = goal.x0; x <= goal.x1; x++) visit(x, y);
@@ -72,8 +95,9 @@ export class PathFinder {
   }
 
   /** Weg in die Zielzone (inklusive Kacheln). Ist sie unerreichbar, geht es so nah wie möglich heran. */
-  find(sx: number, sy: number, goal: Rect): { x: number; y: number }[] {
+  find(sx: number, sy: number, goal: Rect, pass = 0, raw = false): { x: number; y: number }[] {
     const { size, block, g, stamp, closed, from } = this;
+    this.pass = pass;
     let patience = this.enclosed(sx, sy, goal) ? 1200 : Infinity;
     const run = ++this.run;
     this.heap.length = 0; this.cost.length = 0;
@@ -90,40 +114,45 @@ export class PathFinder {
       const p = this.pop();
       if (closed[p] === run) continue;
       closed[p] = run;
+      this.work++;
       const px = p % size, py = (p / size) | 0;
       const hp = h(px, py);
       if (hp < bestH) { bestH = hp; best = p; } else if (--patience < 0) break;
-      if (hp === 0 && !block[p]) { end = p; break; }
+      if (hp === 0 && !this.solid(p)) { end = p; break; }
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
         if (!dx && !dy) continue;
         const nx = px + dx, ny = py + dy;
         if (nx < 0 || ny < 0 || nx >= size || ny >= size) continue;
         const q = ny * size + nx;
-        if (block[q] || closed[q] === run) continue;
-        if (dx && dy && (block[py * size + nx] || block[ny * size + px])) continue;
-        const ng = g[p] + (dx && dy ? 1.414 : 1);
+        if (closed[q] === run || this.solid(q)) continue;
+        if (dx && dy && (this.solid(py * size + nx) || this.solid(ny * size + px))) continue;
+        // Durchbruch kostet Zeit: lieber ein Stück außen herum
+        const ng = g[p] + (dx && dy ? 1.414 : 1) + (this.force && block[q] >= GATE && block[q] !== pass ? 14 : 0);
         if (stamp[q] === run && g[q] <= ng) continue;
         g[q] = ng; stamp[q] = run; from[q] = p;
         this.push(q, ng + h(nx, ny));
       }
     }
+    this.failed = end < 0;
     if (end < 0) end = best;
     const pts: { x: number; y: number }[] = [];
     for (let p = end; p !== -1 && p !== s; p = from[p]) pts.push({ x: (p % size) + 0.5, y: ((p / size) | 0) + 0.5 });
     pts.reverse();
+    if (raw) return pts;
     return this.smooth(sx + 0.5, sy + 0.5, pts);
   }
 
   /** Freie Sichtlinie mit etwas Körperbreite */
-  clear(x0: number, y0: number, x1: number, y1: number): boolean {
+  clear(x0: number, y0: number, x1: number, y1: number, pass = this.pass): boolean {
+    this.pass = pass;
     const dx = x1 - x0, dy = y1 - y0, d = Math.hypot(dx, dy);
     if (d < 0.01) return true;
     const steps = Math.ceil(d / 0.3);
     const ox = (-dy / d) * 0.28, oy = (dx / d) * 0.28;
     for (let i = 0; i <= steps; i++) {
       const x = x0 + (dx * i) / steps, y = y0 + (dy * i) / steps;
-      if (this.block[((y + oy) | 0) * this.size + ((x + ox) | 0)]) return false;
-      if (this.block[((y - oy) | 0) * this.size + ((x - ox) | 0)]) return false;
+      if (this.solid(((y + oy) | 0) * this.size + ((x + ox) | 0))) return false;
+      if (this.solid(((y - oy) | 0) * this.size + ((x - ox) | 0))) return false;
     }
     return true;
   }

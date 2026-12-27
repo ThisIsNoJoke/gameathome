@@ -1,13 +1,14 @@
 // src/games/winterreich/sim.ts — komplette Spiellogik. Läuft auf dem Server (Mehrspieler) und im Browser (Solo).
 import {
+  buildCost, classMod, modsOf, trainsOf, unitAge, unitCost, type Mods, buyGold, sellGold, techCost, pathsFor, wallLine, wallRing, FORT_HP, TECH_KEYS, TOWER_ATK, TRADE_LOT, WALL_CAP,
   AGE_BONUS, AGE_NAMES, BUILDINGS, DEFAULT_LAND, DEFAULT_PACE, PACES, CARRY, DT, GATHER_RATE, GIFT_EVERY, GIFT_FIRST, GIFT_LIFE, NODES, POP_CAP,
   TECHS, TICK_RATE, UNITS, WONDER_SECONDS,
-  type BotLevel, type BuildingType, type Cost, type NodeType, type ResKind, type TechType, type UnitType,
+  type BotLevel, type BuildingType, type Cost, type NodeType, type PathId, type ResKind, type TechType, type UnitType,
 } from "./defs";
 import { generateMap, rng, type GameMap } from "./map";
-import { PathFinder, type Rect } from "./path";
+import { GATE, PathFinder, WALL, type Rect } from "./path";
 
-export type Order = "idle" | "move" | "amove" | "attack" | "gather" | "build" | "shelter";
+export type Order = "idle" | "move" | "amove" | "attack" | "gather" | "build" | "shelter" | "trade";
 export const enum Anim { Idle, Walk, Chop, Pick, Mine, Build, Attack }
 
 export type Unit = {
@@ -16,8 +17,12 @@ export type Unit = {
   px: number; py: number; cd: number; dir: number; anim: Anim;
   carry: number; ck: ResKind; job: ResKind | null; back: boolean; inside: number;
   hx: number; hy: number; lx: number; ly: number; stuck: number; tries: number; saved: number; savedJob: ResKind | null;
+  /** Fremde Mauer, die gerade im Weg steht */ breach: number;
+  /** Stellung halten */ hold: boolean;
+  /** Heimatmarkt eines Händlers */ home: number;
+  /** Bauzustand der Karte, für den der Weg berechnet wurde */ seen: number;
 };
-export type QueueItem = { u?: UnitType; tech?: TechType; left: number; total: number };
+export type QueueItem = { u?: UnitType; tech?: TechType; path?: PathId; left: number; total: number };
 export type Building = {
   k: 1; id: number; t: BuildingType; o: number; x: number; y: number; tx: number; ty: number; size: number;
   hp: number; mhp: number; prog: number; queue: QueueItem[]; rally: { x: number; y: number; n: number } | null;
@@ -29,11 +34,11 @@ export type Ent = Unit | Building | Node | Gift;
 
 export type Player = {
   i: number; name: string; team: number; color: number; bot: BotLevel | 0;
-  food: number; wood: number; gold: number; age: number; tools: number; weapons: number; armor: number;
+  food: number; wood: number; gold: number; age: number; path: PathId[]; faction: number; /** Fraktion und Wege zusammengerechnet */ mod: Mods;
   pop: number; cap: number; alive: boolean; bell: boolean; hurtAt: number;
   stats: { gathered: number; kills: number; lost: number; gifts: number };
-};
-export type PlayerSetup = { name: string; team: number; color: number; bot: BotLevel | 0 };
+} & Record<(typeof TECH_KEYS)[number], number>;
+export type PlayerSetup = { name: string; team: number; color: number; bot: BotLevel | 0; faction?: number };
 
 /** to: Spielerindex oder -1 (alle); x/y gesetzt = nur wer die Stelle sieht */
 export type GameEvent = { to: number; see?: boolean; d: (string | number)[] };
@@ -44,7 +49,12 @@ export type Command =
   | { c: "retreat"; ids: number[] }
   | { c: "place"; ids: number[]; b: BuildingType; x: number; y: number }
   | { c: "train"; id: number; u: UnitType }
-  | { c: "tech"; id: number; k: TechType }
+  | { c: "tech"; id: number; k: TechType; path?: PathId }
+  | { c: "wall"; ids: number[]; x0: number; y0: number; x1: number; y1: number }
+  | { c: "ring"; ids: number[] }
+  | { c: "eject"; id: number }
+  | { c: "hold"; ids: number[]; on: boolean }
+  | { c: "trade"; r: "food" | "wood"; buy: boolean }
   | { c: "cancel"; id: number; i: number }
   | { c: "rally"; id: number; x: number; y: number; n: number }
   | { c: "rallyRes"; id: number; r: ResKind | null }
@@ -82,8 +92,12 @@ export class Game {
   private cells: Unit[][];
   private cw: number;
   private pathBudget = 0;
+  /** Zählt hoch, wenn etwas den Weg versperrt */
+  private built = 0;
   private shots: { at: number; from: number; o: number; ut: UnitType | "building"; target: number; x: number; y: number; dmg: number; splash: number }[] = [];
   private nextGift = GIFT_FIRST;
+  /** Marktpreise, gelten für alle */
+  rates = { food: 100, wood: 100 };
 
   readonly eco: number;
   readonly mv: number;
@@ -116,7 +130,8 @@ export class Game {
       this.block[m.y * s + m.x] = 1;
     }
     this.players = setups.map((p, i) => ({
-      ...p, i, food: 200, wood: 200, gold: 100, age: 1, tools: 0, weapons: 0, armor: 0, pop: 0, cap: 0,
+      ...p, i, food: 200, wood: 200, gold: 100, age: 1, path: [], faction: p.faction ?? 0, mod: modsOf(p.faction ?? 0, []), pop: 0, cap: 0,
+      ...(Object.fromEntries(TECH_KEYS.map((k) => [k, 0])) as Record<(typeof TECH_KEYS)[number], number>),
       alive: true, bell: false, hurtAt: -999, stats: { gathered: 0, kills: 0, lost: 0, gifts: 0 },
     }));
     this.players.forEach((_, i) => {
@@ -146,13 +161,35 @@ export class Game {
   canPay(p: Player, c: Cost): boolean { return p.food >= (c.food ?? 0) && p.wood >= (c.wood ?? 0) && p.gold >= (c.gold ?? 0); }
   private pay(p: Player, c: Cost, f = 1): void { p.food -= (c.food ?? 0) * f; p.wood -= (c.wood ?? 0) * f; p.gold -= (c.gold ?? 0) * f; }
   private say(to: number, ...d: (string | number)[]): void { this.events.push({ to, d }); }
-  private free(x: number, y: number): boolean {
+  private free(x: number, y: number, pass = 0): boolean {
     const s = this.map.size;
-    return x >= 0 && y >= 0 && x < s && y < s && !this.block[y * s + x];
+    if (x < 0 || y < 0 || x >= s || y >= s) return false;
+    const v = this.block[y * s + x];
+    return v === 0 || v === pass;
   }
+  /** Rasterwert der Tore, durch die dieser Spieler gehen darf */
+  private pass(o: number): number { return GATE + this.players[o].team; }
 
   /** Stärke durch das Zeitalter */
   might(o: number): number { return 1 + AGE_BONUS * (this.players[o].age - 1); }
+
+  private unitHp(t: UnitType, o: number): number {
+    const p = this.players[o], d = UNITS[t];
+    return d.hp * this.might(o) * classMod(p.mod, "hp", t) * (d.mounted && t !== "scout" ? 1 + 0.12 * p.horses : 1);
+  }
+  private buildingHp(t: BuildingType, o: number): number {
+    const p = this.players[o];
+    return BUILDINGS[t].hp * this.might(o) * p.mod.buildHp * (t === "wall" || t === "gate" ? FORT_HP.wall[p.walls] * p.mod.fortHp : t === "tower" ? FORT_HP.tower[p.towers] * p.mod.fortHp : t === "castle" ? p.mod.fortHp : 1);
+  }
+  /** Nach Forschung und Aufstieg: Höchstwerte neu berechnen, der Zustand in Prozent bleibt */
+  private refit(o: number): void {
+    for (const e of [...this.units, ...this.buildings]) if (e.o === o) {
+      const m = e.k === 0 ? this.unitHp(e.t, o) : this.buildingHp(e.t, o);
+      e.hp *= m / e.mhp; e.mhp = m;
+    }
+  }
+  reach(t: UnitType, o: number): number { return UNITS[t].range + (UNITS[t].projectile === "arrow" ? 0.5 * this.players[o].arrows : 0); }
+  carryCap(o: number): number { return CARRY + 4 * this.players[o].cart; }
 
   /** Abstand zum Rand eines Ziels */
   private gap(u: { x: number; y: number }, e: Ent): number {
@@ -165,13 +202,13 @@ export class Game {
     return Math.max(0, Math.hypot(e.x - u.x, e.y - u.y) - 0.35);
   }
 
-  nearestFree(x: number, y: number): { x: number; y: number } {
+  nearestFree(x: number, y: number, pass = 0): { x: number; y: number } {
     const cx = Math.floor(x), cy = Math.floor(y);
-    if (this.free(cx, cy)) return { x, y };
+    if (this.free(cx, cy, pass)) return { x, y };
     for (let r = 1; r < 14; r++) {
       let best: { x: number; y: number } | null = null, bd = 1e9;
       for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
-        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r || !this.free(cx + dx, cy + dy)) continue;
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r || !this.free(cx + dx, cy + dy, pass)) continue;
         const d = Math.hypot(cx + dx + 0.5 - x, cy + dy + 0.5 - y);
         if (d < bd) { bd = d; best = { x: cx + dx + 0.5, y: cy + dy + 0.5 }; }
       }
@@ -181,12 +218,11 @@ export class Game {
   }
 
   addUnit(t: UnitType, o: number, x: number, y: number): Unit {
-    const p = this.nearestFree(x, y);
-    const d = UNITS[t];
+    const p = this.nearestFree(x, y, this.pass(o)), hp = this.unitHp(t, o);
     const u: Unit = {
-      k: 0, id: this.nextId++, t, o, x: p.x, y: p.y, hp: d.hp * this.might(o), mhp: d.hp * this.might(o), order: "idle", target: 0, gx: p.x, gy: p.y,
+      k: 0, id: this.nextId++, t, o, x: p.x, y: p.y, hp, mhp: hp, order: "idle", target: 0, gx: p.x, gy: p.y,
       path: null, px: -1, py: -1, cd: 0, dir: this.rand() * 6.28, anim: Anim.Idle, carry: 0, ck: "food", job: null, back: false,
-      inside: 0, hx: p.x, hy: p.y, lx: p.x, ly: p.y, stuck: 0, tries: 0, saved: 0, savedJob: null,
+      inside: 0, hx: p.x, hy: p.y, lx: p.x, ly: p.y, stuck: 0, tries: 0, saved: 0, savedJob: null, breach: 0, hold: false, home: 0, seen: 0,
     };
     this.ents.set(u.id, u);
     this.units.push(u);
@@ -194,25 +230,30 @@ export class Game {
   }
 
   addBuilding(t: BuildingType, o: number, tx: number, ty: number, prog: number): Building {
-    const d = BUILDINGS[t];
+    const d = BUILDINGS[t], hp = this.buildingHp(t, o);
     const b: Building = {
-      k: 1, id: this.nextId++, t, o, tx, ty, size: d.size, x: tx + d.size / 2, y: ty + d.size / 2, hp: d.hp * this.might(o) * (prog >= 1 ? 1 : 0.1), mhp: d.hp * this.might(o), prog,
+      k: 1, id: this.nextId++, t, o, tx, ty, size: d.size, x: tx + d.size / 2, y: ty + d.size / 2, hp: hp * (prog >= 1 ? 1 : 0.1), mhp: hp, prog,
       queue: [], rally: null, rallyRes: null, auto: null, cd: 0, builders: 0, workers: 0, since: this.time, held: 0,
     };
     this.ents.set(b.id, b);
     this.buildings.push(b);
     const s = this.map.size;
-    for (let y = ty; y < ty + d.size; y++) for (let x = tx; x < tx + d.size; x++) {
-      this.occ[y * s + x] = b.id;
-      if (!d.walkable) this.block[y * s + x] = 1;
-    }
-    if (!d.walkable) for (const u of this.units) {
-      if (!u.inside && !this.free(Math.floor(u.x), Math.floor(u.y))) {
-        const p = this.nearestFree(u.x, u.y);
-        u.x = p.x; u.y = p.y; u.path = null; u.px = -1;
-      }
-    }
+    for (let y = ty; y < ty + d.size; y++) for (let x = tx; x < tx + d.size; x++) this.occ[y * s + x] = b.id;
+    // Mauern und Tore versperren den Weg erst, wenn sie stehen
+    if (!d.walkable && (prog >= 1 || (t !== "wall" && t !== "gate"))) this.shut(b);
     return b;
+  }
+
+  /** Macht die Grundfläche unpassierbar und schiebt alle heraus, die dort stehen */
+  private shut(b: Building, solid = false): void {
+    const s = this.map.size, team = this.players[b.o].team, v = solid ? 1 : b.t === "wall" ? WALL + team : b.t === "gate" ? GATE + team : 1;
+    this.built++;
+    for (let y = b.ty; y < b.ty + b.size; y++) for (let x = b.tx; x < b.tx + b.size; x++) this.block[y * s + x] = v;
+    for (const u of this.units) {
+      if (u.inside || u.x < b.tx || u.y < b.ty || u.x >= b.tx + b.size || u.y >= b.ty + b.size || this.free(Math.floor(u.x), Math.floor(u.y), this.pass(u.o))) continue;
+      const p = this.nearestFree(u.x, u.y, this.pass(u.o));
+      u.x = p.x; u.y = p.y; u.path = null; u.px = -1;
+    }
   }
 
   canPlace(i: number, t: BuildingType, tx: number, ty: number): boolean {
@@ -220,7 +261,10 @@ export class Game {
     for (let y = ty; y < ty + n; y++) for (let x = tx; x < tx + n; x++) {
       if (x < 1 || y < 1 || x >= s - 1 || y >= s - 1) return false;
       const k = y * s + x;
-      if (this.occ[k] || this.map.terrain[k] || !this.explored[i][k]) return false;
+      const on = this.occ[k];
+      if (this.map.terrain[k] || !this.explored[i][k]) return false;
+      // Ein Tor darf eigene Mauern ersetzen
+      if (on) { const w = t === "gate" ? this.building(on) : undefined; if (!w || w.t !== "wall" || w.o !== i) return false; }
     }
     return true;
   }
@@ -263,28 +307,66 @@ export class Game {
         const tx = Math.floor(Number(cmd.x)), ty = Math.floor(Number(cmd.y));
         if (!d || !vs.length || p.age < d.age || !Number.isFinite(tx + ty)) break;
         if (!this.canPlace(i, cmd.b, tx, ty)) { this.say(i, "warn", "Hier ist kein Platz"); break; }
-        if (!this.canPay(p, d.cost)) { this.say(i, "warn", "Nicht genug Rohstoffe"); break; }
-        this.pay(p, d.cost);
-        const b = this.addBuilding(cmd.b, i, tx, ty, 0);
+        if (d.size === 1 && cmd.b === "wall") { this.layWall(i, vs, [[tx, ty]]); break; }
+        const cost = buildCost(cmd.b, p.mod, p.walls);
+        if (!this.canPay(p, cost)) { this.say(i, "warn", "Nicht genug Rohstoffe"); break; }
+        this.pay(p, cost);
+        const b = this.putUp(cmd.b, i, tx, ty);
         for (const u of vs) this.startBuild(u, b);
+        break;
+      }
+      case "wall": {
+        const vs = mine(cmd.ids).filter((u) => u.t === "villager"), q = [cmd.x0, cmd.y0, cmd.x1, cmd.y1].map((v) => Math.floor(num(v)));
+        this.layWall(i, vs, wallLine(q[0], q[1], q[2], q[3]));
+        break;
+      }
+      case "ring": {
+        const vs = mine(cmd.ids).filter((u) => u.t === "villager");
+        const tc = vs.length ? this.nearestOwn(i, vs[0].x, vs[0].y, (b) => b.t === "tc" && b.prog >= 1) : null;
+        if (!tc) break;
+        const { gates, walls } = wallRing(tc.x, tc.y);
+        this.layWall(i, vs, walls, gates);
+        break;
+      }
+      case "eject": {
+        const b = own(cmd.id);
+        if (b) for (const u of this.units) if (u.inside === b.id) this.release(u);
+        break;
+      }
+      case "hold": for (const u of mine(cmd.ids)) { u.hold = !!cmd.on; if (u.hold && u.order === "idle") { u.hx = u.x; u.hy = u.y; } } break;
+      case "trade": {
+        if ((cmd.r !== "food" && cmd.r !== "wood") || !this.buildings.some((b) => b.o === i && b.t === "market" && b.prog >= 1)) break;
+        const rate = this.rates[cmd.r];
+        if (cmd.buy) {
+          const g = buyGold(rate, p.mod);
+          if (p.gold < g) { this.say(i, "warn", "Nicht genug Gold"); break; }
+          p.gold -= g; p[cmd.r] += TRADE_LOT;
+        } else {
+          if (p[cmd.r] < TRADE_LOT) { this.say(i, "warn", "Nicht genug Rohstoffe"); break; }
+          p[cmd.r] -= TRADE_LOT; p.gold += sellGold(rate, p.mod);
+        }
+        this.rates[cmd.r] = Math.max(25, Math.min(400, rate * (cmd.buy ? 1.05 : 0.95)));
         break;
       }
       case "train": {
         const b = own(cmd.id), d = Object.hasOwn(UNITS, cmd.u) ? UNITS[cmd.u] : null;
-        if (!b || !d || b.prog < 1 || !BUILDINGS[b.t].trains?.includes(cmd.u) || p.age < d.age || b.queue.length >= 10) break;
-        if (!this.canPay(p, d.cost)) { this.say(i, "warn", "Nicht genug Rohstoffe"); break; }
-        this.pay(p, d.cost);
+        if (!b || !d || b.prog < 1 || !trainsOf(b.t, p.faction).includes(cmd.u) || p.age < unitAge(cmd.u, p.faction) || b.queue.length >= 10) break;
+        const cost = unitCost(cmd.u, p.mod);
+        if (!this.canPay(p, cost)) { this.say(i, "warn", "Nicht genug Rohstoffe"); break; }
+        this.pay(p, cost);
         b.queue.push({ u: cmd.u, left: d.time, total: d.time });
         break;
       }
       case "tech": {
         const b = own(cmd.id), t = Object.hasOwn(TECHS, cmd.k) ? TECHS[cmd.k] : null;
-        if (!b || !t || b.prog < 1 || t.at !== b.t) break;
+        if (!b || !t || b.prog < 1 || !t.at.includes(b.t)) break;
         const lvl = t.levels[this.techLevel(p, cmd.k)];
         if (!lvl || p.age < lvl.age || this.researching(i, cmd.k)) break;
-        if (!this.canPay(p, lvl.cost)) { this.say(i, "warn", "Nicht genug Rohstoffe"); break; }
-        this.pay(p, lvl.cost);
-        b.queue.push({ tech: cmd.k, left: lvl.time, total: lvl.time });
+        const cost = techCost(cmd.k, this.techLevel(p, cmd.k), p.mod);
+        if (!this.canPay(p, cost)) { this.say(i, "warn", "Nicht genug Rohstoffe"); break; }
+        this.pay(p, cost);
+        const ways = cmd.k === "age" ? pathsFor(p.age + 1, p.faction) : [];
+        b.queue.push({ tech: cmd.k, left: lvl.time, total: lvl.time, path: ways.includes(cmd.path as PathId) ? cmd.path : ways[0] });
         break;
       }
       case "cancel": {
@@ -292,7 +374,7 @@ export class Game {
         const q = b?.queue[Number(cmd.i)];
         if (!b || !q) break;
         b.queue.splice(Number(cmd.i), 1);
-        this.pay(p, q.u ? UNITS[q.u].cost : TECHS[q.tech!].levels[this.techLevel(p, q.tech!)].cost, -1);
+        this.pay(p, q.u ? unitCost(q.u, p.mod) : techCost(q.tech!, this.techLevel(p, q.tech!), p.mod), -1);
         break;
       }
       case "rally": {
@@ -309,14 +391,14 @@ export class Game {
       }
       case "auto": {
         const b = own(cmd.id);
-        if (b) b.auto = cmd.u && BUILDINGS[b.t].trains?.includes(cmd.u) ? cmd.u : null;
+        if (b) b.auto = cmd.u && trainsOf(b.t, p.faction).includes(cmd.u) ? cmd.u : null;
         break;
       }
       case "bell": this.ringBell(p); break;
       case "del": {
         const b = own(cmd.id);
         if (!b) break;
-        if (b.prog < 1) this.pay(p, BUILDINGS[b.t].cost, -1);
+        if (b.prog < 1) this.pay(p, buildCost(b.t, p.mod, p.walls), -1);
         else if (b.t === "tc" && this.buildings.filter((q) => q.o === i && q.t === "tc").length < 2) break;
         this.kill(b, -1);
         break;
@@ -325,22 +407,71 @@ export class Game {
     }
   }
 
+  /** Baustelle anlegen. Ein Tor in der eigenen Mauer ersetzt die Stücke darunter, die Lücke bleibt so lange zu */
+  private putUp(t: BuildingType, i: number, tx: number, ty: number): Building {
+    const n = BUILDINGS[t].size, s = this.map.size;
+    let closed = false;
+    if (t === "gate") for (let y = ty; y < ty + n; y++) for (let x = tx; x < tx + n; x++) {
+      const w = this.building(this.occ[y * s + x]);
+      if (w) { closed ||= w.prog >= 1; this.kill(w, -1, true); }
+    }
+    const b = this.addBuilding(t, i, tx, ty, 0);
+    if (closed) this.shut(b, true);
+    return b;
+  }
+
+  private layWall(i: number, vs: Unit[], tiles: [number, number][], gates: [number, number][] = []): void {
+    const p = this.players[i], made: Building[] = [];
+    if (!vs.length) return;
+    let count = this.buildings.filter((b) => b.o === i && b.t === "wall").length, poor = false, full = false;
+    const put = (t: "wall" | "gate", x: number, y: number) => {
+      if (!this.canPlace(i, t, x, y) || (t === "gate" && this.building(this.occ[y * this.map.size + x])?.t === "gate")) return;
+      const cost = buildCost(t, p.mod, p.walls);
+      if (t === "wall" && count >= WALL_CAP) { full = true; return; }
+      if (!this.canPay(p, cost)) { poor = true; return; }
+      this.pay(p, cost);
+      if (t === "wall") count++;
+      made.push(this.putUp(t, i, x, y));
+    };
+    for (const [x, y] of gates) if (!poor) put("gate", x, y);
+    for (const [x, y] of tiles) if (!poor && !full) put("wall", x, y);
+    if (full) this.say(i, "warn", "Mehr Mauern gehen nicht");
+    else if (poor) this.say(i, "warn", made.length ? `Rohstoffe reichen nur für ${made.length} Teile` : "Nicht genug Rohstoffe");
+    else if (!made.length) this.say(i, "warn", "Hier fehlt nichts mehr");
+    for (const u of vs) {
+      const b = this.nextSite(u, made);
+      if (b) this.startBuild(u, b);
+    }
+  }
+
+  /** Nächste Baustelle, an der noch niemand arbeitet; sonst die nächste überhaupt */
+  private nextSite(u: Unit, from: Building[]): Building | null {
+    const taken = new Set(this.units.filter((v) => v !== u && v.o === u.o && v.order === "build").map((v) => v.target));
+    let best: Building | null = null, bs = 1e9;
+    for (const b of from) {
+      const d = Math.hypot(b.x - u.x, b.y - u.y) + (taken.has(b.id) ? 40 : 0);
+      if (d < bs) { bs = d; best = b; }
+    }
+    return best;
+  }
+
   techLevel(p: Player, k: TechType): number { return k === "age" ? p.age - 1 : p[k]; }
   researching(i: number, k: TechType): boolean { return this.buildings.some((b) => b.o === i && b.queue.some((q) => q.tech === k)); }
 
   private setOrder(u: Unit, order: Order, target = 0): void {
-    u.order = order; u.target = target; u.path = null; u.px = -1; u.stuck = 0; u.tries = 0; u.back = false;
+    u.order = order; u.target = target; u.path = null; u.px = -1; u.stuck = 0; u.tries = 0; u.back = false; u.breach = 0;
     if (order !== "gather") u.job = null;
   }
 
   private groupMove(us: Unit[], x: number, y: number, attack: boolean): void {
     const spots: { x: number; y: number }[] = [];
-    const base = this.nearestFree(x, y);
+    const pass = this.pass(us[0]?.o ?? 0), base = this.nearestFree(x, y, pass);
     const wide = us.some((u) => u.t !== "villager") ? 0.86 : 0.62;
     for (let k = 0; spots.length < us.length && k < us.length * 6 + 6; k++) {
       const r = Math.sqrt(k) * wide, a = k * 2.39996;
       const sx = base.x + Math.cos(a) * r, sy = base.y + Math.sin(a) * r;
-      if (this.free(Math.floor(sx), Math.floor(sy))) spots.push({ x: sx, y: sy });
+      // Nicht hinter eine Mauer stellen
+      if (this.free(Math.floor(sx), Math.floor(sy), pass) && this.finder.clear(base.x, base.y, sx, sy, pass)) spots.push({ x: sx, y: sy });
     }
     // Nahkämpfer stehen vorn: der Gruppe am nächsten am Ziel zuerst
     us.sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y));
@@ -374,9 +505,12 @@ export class Game {
       for (const u of us) this.setOrder(u, "attack", id);
       return;
     }
+    if (e.k === 1 && this.ally(i, e.o) && (e.t === "market" || e.t === "tc") && e.prog >= 1) for (const u of us) if (u.t === "trader") this.startTrade(u, e);
     if (e.k === 1 && e.o === i) {
-      const rest: Unit[] = [];
+      const rest: Unit[] = [], room = e.prog >= 1 && !!BUILDINGS[e.t].hold;
       for (const u of us) {
+        if (u.t === "trader" && u.order === "trade") continue;
+        if (room && u.t !== "villager" && this.fits(u)) { this.setOrder(u, "shelter", e.id); u.saved = 0; u.savedJob = null; continue; }
         if (u.t !== "villager") { rest.push(u); continue; }
         if (e.prog < 1 || e.hp < e.mhp) this.startBuild(u, e);
         else if (e.t === "farm") { this.setOrder(u, "gather", e.workers ? (this.findFarm(u)?.id ?? e.id) : e.id); u.job = "food"; e.workers++; }
@@ -386,7 +520,35 @@ export class Game {
       if (rest.length) this.groupMove(rest, e.x, e.y, true);
       return;
     }
-    this.groupMove(us, e.x, e.y, true);
+    this.groupMove(us.filter((u) => u.order !== "trade"), e.x, e.y, true);
+  }
+
+  /** Belagerungsgeräte, Elefanten und Karren passen in keinen Turm */
+  private fits(u: Unit): boolean { return !UNITS[u.t].siege && u.t !== "elephant" && u.t !== "trader"; }
+
+  /** Händler pendeln zwischen ihrem Markt und dem Ziel, ohne Angabe zum weitesten eigenen oder verbündeten Markt oder Rathaus */
+  private startTrade(u: Unit, to?: Building): void {
+    const ports = this.buildings.filter((b) => b.prog >= 1 && (b.t === "market" || b.t === "tc") && this.ally(u.o, b.o));
+    let home = this.building(u.home);
+    if (!home || home.prog < 1) home = this.nearestOwn(u.o, u.x, u.y, (b) => b.t === "market" && b.prog >= 1) ?? undefined;
+    if (to && to === home) return;
+    if (!to && home) { const h = home; to = ports.filter((b) => b !== h).sort((a, b) => Math.hypot(b.x - h.x, b.y - h.y) - Math.hypot(a.x - h.x, a.y - h.y))[0]; }
+    this.setOrder(u, home && to ? "trade" : "idle", to?.id ?? 0);
+    u.home = home?.id ?? 0; u.carry = 0; u.hx = u.x; u.hy = u.y;
+  }
+
+  private stepTrade(u: Unit): void {
+    const to = this.building(u.target), home = this.building(u.home);
+    if (!to || !home) { this.startTrade(u); return; }
+    const goal = u.back ? home : to;
+    if (!this.arrive(u, goal)) return;
+    u.path = null; u.px = -1;
+    if (!u.back) { u.back = true; u.carry = CARRY; u.ck = "gold"; return; }
+    const d = Math.hypot(to.x - home.x, to.y - home.y);
+    const gold = d * (0.5 + d / 80) * 1.3 * this.eco * this.players[u.o].mod.trade, p = this.players[u.o];
+    p.gold += gold; p.stats.gathered += gold;
+    u.back = false; u.carry = 0;
+    this.say(u.o, "earn", Math.round(gold), home.x, home.y);
   }
 
   private startBuild(u: Unit, b: Building): void {
@@ -404,17 +566,16 @@ export class Game {
         if (tc) { const { saved, savedJob } = u; this.setOrder(u, "shelter", tc.id); u.saved = saved; u.savedJob = savedJob; }
       }
     } else {
-      for (const u of this.units) if (u.o === p.i && (u.inside || u.order === "shelter")) this.release(u);
+      for (const u of this.units) if (u.o === p.i && u.t === "villager" && (u.inside || u.order === "shelter")) this.release(u);
     }
     this.say(p.i, "bell", p.bell ? 1 : 0);
   }
 
   private release(u: Unit): void {
-    const b = this.building(u.inside);
     if (u.inside) {
+      // Wieder heraus, wo man hineinging: so landet niemand vor der eigenen Mauer
       u.inside = 0;
-      const a = this.rand() * 6.28;
-      const q = this.nearestFree((b?.x ?? u.x) + Math.cos(a) * 2.8, (b?.y ?? u.y) + Math.sin(a) * 2.8);
+      const a = this.rand() * 6.28, q = this.nearestFree(u.x + Math.cos(a) * 0.3, u.y + Math.sin(a) * 0.3, this.pass(u.o));
       u.x = q.x; u.y = q.y;
     }
     const saved = u.saved, job = u.savedJob;
@@ -509,20 +670,22 @@ export class Game {
 
   private acquire(u: Unit, r: number): Ent | null {
     let best: Ent | null = null, bs = 1e9;
-    const siege = u.t === "catapult";
+    const siege = !!UNITS[u.t].siege, ram = u.t === "ram";
     const vis = this.vis[u.o], s = this.map.size;
     this.near(u.x, u.y, r, (e) => {
-      if (!this.enemy(u.o, e.o) || e.hp <= 0) return;
+      if (ram || !this.enemy(u.o, e.o) || e.hp <= 0) return;
       const d = Math.hypot(e.x - u.x, e.y - u.y);
       if (d > r || !vis[(e.y | 0) * s + (e.x | 0)]) return;
       const sc = d + (UNITS[e.t].military ? 0 : 1.5) + (siege ? 5 : 0) - (UNITS[u.t].bonus[e.t] ?? 1) * 0.6;
       if (sc < bs) { bs = sc; best = e; }
     });
     for (const b of this.buildings) {
-      if (!this.enemy(u.o, b.o)) continue;
+      const wall = b.t === "wall" || b.t === "gate";
+      // Mauern greift von selbst nur Belagerungsgerät an. Alle anderen schlagen sie ein, wenn sie im Weg stehen
+      if (!this.enemy(u.o, b.o) || (wall && !siege)) continue;
       const d = this.gap(u, b);
       if (d > r) continue;
-      const sc = d + (siege ? 0 : 7) + (b.t === "farm" ? 5 : b.t === "tower" || b.t === "tc" || b.t === "wonder" ? -1 : 0);
+      const sc = d + (siege ? 0 : 7) + (wall ? 6 : b.t === "farm" ? 5 : b.t === "castle" || b.t === "tower" || b.t === "tc" || b.t === "wonder" ? -1 : 0);
       if (sc < bs) { bs = sc; best = b; }
     }
     return best;
@@ -533,13 +696,19 @@ export class Game {
   private walk(u: Unit, goal: Rect, gx: number, gy: number, exact: boolean): boolean {
     u.anim = Anim.Walk;
     if (!u.path || Math.abs(u.px - gx) > 0.9 || Math.abs(u.py - gy) > 0.9) {
-      if (this.pathBudget <= 0) { if (!u.path) return false; }
+      if (this.pathBudget <= 0 || this.finder.work > 9000) { if (!u.path) return false; }
       else {
         this.pathBudget--;
-        u.px = gx; u.py = gy;
-        if (exact && this.finder.clear(u.x, u.y, gx, gy)) u.path = [{ x: gx, y: gy }];
+        u.px = gx; u.py = gy; u.seen = this.built;
+        const pass = this.pass(u.o);
+        if (exact && this.finder.clear(u.x, u.y, gx, gy, pass)) u.path = [{ x: gx, y: gy }];
         else {
-          u.path = this.finder.find(Math.floor(u.x), Math.floor(u.y), goal);
+          u.path = this.finder.find(Math.floor(u.x), Math.floor(u.y), goal, pass);
+          // Kein Weg? Dann steht vielleicht eine fremde Mauer dazwischen
+          if (this.finder.failed && UNITS[u.t].military && u.t !== "scout" && (u.order === "amove" || u.order === "attack") && this.time >= this.peace) {
+            const q = this.finder.breach(Math.floor(u.x), Math.floor(u.y), goal, pass), w = q >= 0 ? this.building(this.occ[q]) : undefined;
+            if (w && this.enemy(u.o, w.o)) { u.breach = w.id; u.path = null; return false; }
+          }
           if (exact && u.path.length) {
             const l = u.path[u.path.length - 1];
             if (Math.floor(l.x) === Math.floor(gx) && Math.floor(l.y) === Math.floor(gy)) { l.x = gx; l.y = gy; }
@@ -548,12 +717,16 @@ export class Game {
       }
     }
     if (!u.path) return false;
-    let step = UNITS[u.t].speed * this.mv * DT * (u.t === "villager" ? 1 + this.players[u.o].tools * 0.06 : 1);
+    const own = this.players[u.o], pass = this.pass(u.o), stood = this.free(Math.floor(u.x), Math.floor(u.y), pass);
+    let step = UNITS[u.t].speed * this.mv * DT * (u.t === "villager" ? 1 + own.tools * 0.04 + own.cart * 0.06 : UNITS[u.t].mounted ? 1 + own.horses * 0.06 : 1) * (UNITS[u.t].military ? own.mod.march : 1);
     while (step > 0 && u.path.length) {
       const w = u.path[0], dx = w.x - u.x, dy = w.y - u.y, d = Math.hypot(dx, dy);
       if (d > 0.02) u.dir = Math.atan2(dy, dx);
-      if (d <= step) { u.x = w.x; u.y = w.y; step -= d; u.path.shift(); }
-      else { u.x += (dx / d) * step; u.y += (dy / d) * step; step = 0; }
+      const f = d <= step ? 1 : step / d, nx = u.x + dx * f, ny = u.y + dy * f;
+      // Inzwischen zugebaut: neuen Weg suchen
+      if (stood && u.seen !== this.built && !this.free(Math.floor(nx), Math.floor(ny), pass)) { u.path = null; return false; }
+      u.x = nx; u.y = ny;
+      if (f === 1) { step -= d; u.path.shift(); } else step = 0;
     }
     // Festgefahren?
     if (++u.stuck >= 12) {
@@ -576,11 +749,16 @@ export class Game {
     return this.walk(u, { x0: tx, y0: ty, x1: tx, y1: ty }, e.x, e.y, true);
   }
 
+  /** Hingehen und melden, ob man herankommt. Wer auf einer Nachbarkachel steht und nicht näher kann, ist auch da */
+  private arrive(u: Unit, e: Ent): boolean {
+    return this.gap(u, e) <= REACH || (this.walkTo(u, e) && this.gap(u, e) <= 1.45);
+  }
+
   private separate(): void {
     for (const u of this.units) {
       if (u.inside || (u.anim !== Anim.Walk && u.anim !== Anim.Idle && u.t === "villager")) continue;
       let px = 0, py = 0;
-      const r = u.t === "catapult" ? 0.95 : u.t === "knight" || u.t === "scout" ? 0.8 : u.t === "villager" ? 0.58 : 0.82;
+      const r = UNITS[u.t].siege || u.t === "elephant" || u.t === "trader" ? 0.98 : UNITS[u.t].mounted ? 0.8 : u.t === "villager" ? 0.58 : 0.82;
       this.near(u.x, u.y, 1, (o) => {
         if (o === u || (u.order === "gather" && o.order === "gather")) return;
         let dx = u.x - o.x, dy = u.y - o.y, d = Math.hypot(dx, dy);
@@ -592,7 +770,9 @@ export class Game {
       if (!px && !py) continue;
       const l = Math.hypot(px, py), m = Math.min(l, 0.16) / l;
       const nx = u.x + px * m, ny = u.y + py * m;
-      if (this.free(Math.floor(nx), Math.floor(ny))) { u.x = nx; u.y = ny; }
+      const pass = this.pass(u.o), ax = Math.floor(u.x), ay = Math.floor(u.y), bx = Math.floor(nx), by = Math.floor(ny);
+      // Auch nicht schräg zwischen zwei Mauerstücken hindurch
+      if (this.free(bx, by, pass) && (ax === bx || ay === by || (this.free(ax, by, pass) && this.free(bx, ay, pass)))) { u.x = nx; u.y = ny; }
     }
   }
 
@@ -609,7 +789,12 @@ export class Game {
   private strike(ut: UnitType | "building", o: number, atk: number, e: Ent): number {
     const p = this.players[o];
     let d = atk;
-    if (ut !== "building") d *= this.might(o) * (1 + 0.14 * p.weapons) * (e.k === 1 ? UNITS[ut].bonus.building ?? 1 : e.k === 0 ? UNITS[ut].bonus[e.t] ?? 1 : 1);
+    if (ut !== "building") {
+      const ud = UNITS[ut];
+      d *= this.might(o) * (1 + 0.14 * p.weapons) * (ud.projectile === "arrow" ? 1 + 0.08 * p.arrows : 1) * (ud.siege ? 1 + 0.3 * p.siege : 1);
+      d *= classMod(p.mod, "dmg", ut);
+      d *= e.k === 1 ? ud.bonus.building ?? 1 : e.k === 0 ? ud.bonus[e.t] ?? (ut === "ram" ? 0.2 : 1) : 1;
+    }
     if (e.k === 0) {
       const def = UNITS[e.t];
       d -= ut === "building" || UNITS[ut].projectile === "arrow" ? def.pierce : def.armor;
@@ -628,7 +813,7 @@ export class Game {
   private fight(u: Unit, e: Ent): void {
     const d = UNITS[u.t];
     const g = this.gap(u, e);
-    const reach = d.projectile ? d.range : 0.85 + d.range;
+    const reach = d.projectile ? this.reach(u.t, u.o) : 0.85 + d.range;
     if (g <= reach) {
       u.path = null; u.px = -1;
       u.dir = Math.atan2(e.y - u.y, e.x - u.x);
@@ -636,15 +821,19 @@ export class Game {
       if (u.cd <= 0) {
         u.cd = d.cd;
         if (d.projectile) this.shoot(u.t, u, e, d.atk, d.splash ?? 0, d.projectile === "boulder" ? 1 : 0);
-        else this.hurt(e, this.strike(u.t, u.o, d.atk, e), u.o);
+        else {
+          if (d.splash && e.k === 0) this.near(e.x, e.y, d.splash, (v) => { if (v !== e && v.hp > 0 && this.enemy(u.o, v.o) && Math.hypot(v.x - e.x, v.y - e.y) <= d.splash!) this.hurt(v, this.strike(u.t, u.o, d.atk * 0.5, v), u.o); });
+          this.hurt(e, this.strike(u.t, u.o, d.atk, e), u.o);
+        }
       }
     } else if (this.walkTo(u, e) && this.gap(u, e) > reach + 0.6) {
       // Unerreichbar: Ziel aufgeben
+      if (u.breach === e.id) { u.breach = 0; return; }
       if (u.order === "attack") { this.setOrder(u, "idle"); u.hx = u.x; u.hy = u.y; } else u.target = 0;
     }
   }
 
-  private kill(e: Unit | Building, by: number): void {
+  private kill(e: Unit | Building, by: number, quiet = false): void {
     if (!this.ents.has(e.id)) return;
     e.hp = 0;
     this.ents.delete(e.id);
@@ -660,9 +849,9 @@ export class Game {
     for (let y = e.ty; y < e.ty + e.size; y++) for (let x = e.tx; x < e.tx + e.size; x++) {
       if (this.occ[y * s + x] === e.id) { this.occ[y * s + x] = 0; this.block[y * s + x] = 0; }
     }
-    for (const q of e.queue) this.pay(p, q.u ? UNITS[q.u].cost : TECHS[q.tech!].levels[this.techLevel(p, q.tech!)].cost, -1);
-    for (const u of this.units) if (u.inside === e.id) { u.x = e.x; u.y = e.y; this.release(u); }
-    this.events.push({ to: -1, see: true, d: ["fall", e.t, e.x, e.y, e.size] });
+    for (const q of e.queue) this.pay(p, q.u ? unitCost(q.u, p.mod) : techCost(q.tech!, this.techLevel(p, q.tech!), p.mod), -1);
+    for (const u of this.units) if (u.inside === e.id) this.release(u);
+    if (!quiet) this.events.push({ to: -1, see: true, d: ["fall", e.t, e.x, e.y, e.size] });
     if (e.t === "wonder" && e.prog >= 1) this.say(-1, "news", `Der Weihnachtsbaum von ${p.name} ist gefallen!`);
     if (e.t === "tc" && p.alive && !this.buildings.some((b) => b.o === e.o && b.t === "tc" && b.prog >= 1)) this.defeat(p, by);
   }
@@ -686,9 +875,20 @@ export class Game {
   // ---------- Pro Takt ----------
   private stepUnit(u: Unit): void {
     if (u.cd > 0) u.cd -= DT * this.mv;
-    if (u.inside) return;
+    if (u.inside) { if (u.hp < u.mhp) u.hp = Math.min(u.mhp, u.hp + u.mhp * 0.015 * DT); return; }
     const d = UNITS[u.t];
     u.anim = Anim.Idle;
+    if (u.breach) {
+      const w = this.building(u.breach);
+      if (!w || !this.enemy(u.o, w.o) || (u.order !== "amove" && u.order !== "attack")) { u.breach = 0; u.path = null; u.px = -1; }
+      else {
+        // Wer beim Durchbrechen angegriffen wird, wehrt sich erst
+        if (u.order === "amove" && (this.tick + u.id) % 4 === 0) { const f = this.acquire(u, d.projectile ? this.reach(u.t, u.o) : 2.2); u.target = f?.k === 0 ? f.id : 0; }
+        const f = u.order === "amove" && u.target ? this.unit(u.target) : undefined;
+        this.fight(u, f && this.gap(u, f) <= (d.projectile ? this.reach(u.t, u.o) : 0.85 + d.range) ? f : w);
+        return;
+      }
+    }
     switch (u.order) {
       case "move":
         if (this.walk(u, this.spot(u), u.gx, u.gy, true)) { this.setOrder(u, "idle"); u.hx = u.x; u.hy = u.y; }
@@ -708,24 +908,50 @@ export class Game {
         break;
       }
       case "idle": {
+        if (u.t === "healer") { this.stepHeal(u); break; }
         if (!d.military || u.t === "scout") break;
         if ((this.tick + u.id) % 5 === 0) u.target = this.acquire(u, d.sight - 1)?.id ?? 0;
         const e = u.target ? this.ents.get(u.target) : undefined;
         const away = Math.hypot(u.x - u.hx, u.y - u.hy);
+        if (e && u.hold && this.gap(u, e) > (d.projectile ? this.reach(u.t, u.o) : 0.85 + d.range)) { u.target = 0; break; }
         if (e && away < 11) this.fight(u, e);
         else if (away > 1.6) { const { hx, hy } = u; this.setOrder(u, away > 6 ? "move" : "amove"); u.gx = hx; u.gy = hy; }
         break;
       }
       case "gather": this.stepGather(u); break;
       case "build": this.stepBuild(u); break;
+      case "trade": this.stepTrade(u); break;
       case "shelter": {
         const b = this.building(u.target);
         if (!b) { this.release(u); break; }
-        if (this.gap(u, b) < REACH) { if (b.held < 20) { b.held++; u.inside = b.id; } }
-        else this.walkTo(u, b);
+        if (this.arrive(u, b)) { if (b.held < (BUILDINGS[b.t].hold ?? 0)) { b.held++; u.inside = b.id; u.path = null; } else if (u.t !== "villager") { this.say(u.o, "warn", "Hier ist kein Platz mehr"); this.release(u); } }
         break;
       }
     }
+  }
+
+  private stepHeal(u: Unit): void {
+    if (!u.target || (this.tick + u.id) % 6 === 0) {
+      let best = 0, bs = 1e9;
+      this.near(u.x, u.y, 9, (v) => {
+        if (v === u || !this.ally(u.o, v.o) || v.hp >= v.mhp * 0.97 || UNITS[v.t].siege) return;
+        const d = Math.hypot(v.x - u.x, v.y - u.y), sc = d + (v.hp / v.mhp) * 6 + (UNITS[v.t].military ? 0 : 4);
+        if (d < 9 && sc < bs) { bs = sc; best = v.id; }
+      });
+      u.target = best;
+    }
+    const e = u.target ? this.unit(u.target) : undefined, away = Math.hypot(u.x - u.hx, u.y - u.hy);
+    if (!e || e.inside || e.hp >= e.mhp || away > 12) {
+      u.target = 0;
+      if (away > 1.6) { const { hx, hy } = u; this.setOrder(u, "move"); u.gx = hx; u.gy = hy; }
+      return;
+    }
+    if (this.gap(u, e) > UNITS.healer.range) { this.walkTo(u, e); return; }
+    u.path = null; u.px = -1; u.anim = Anim.Attack; u.dir = Math.atan2(e.y - u.y, e.x - u.x);
+    if (u.cd > 0) return;
+    u.cd = UNITS.healer.cd;
+    e.hp = Math.min(e.mhp, e.hp + UNITS.healer.atk * this.might(u.o) * (1 + this.players[u.o].medicine) * this.players[u.o].mod.heal);
+    this.events.push({ to: -1, see: true, d: ["heal", 0, e.x, e.y] });
   }
 
   private spot(u: Unit): Rect {
@@ -738,10 +964,10 @@ export class Game {
     if (u.back) {
       const b = this.nearestOwn(u.o, u.x, u.y, (q) => !!BUILDINGS[q.t].drop && q.prog >= 1);
       if (!b) { this.setOrder(u, "idle"); return; }
-      if (this.gap(u, b) <= REACH) {
+      if (this.arrive(u, b)) {
         p[u.ck] += u.carry; p.stats.gathered += u.carry;
         u.carry = 0; u.back = false; u.path = null; u.px = -1;
-      } else { this.walkTo(u, b); return; }
+      } else return;
     }
     let e = this.ents.get(u.target);
     const bad = !e || (e.k === 1 && (e.t !== "farm" || e.o !== u.o)) || e.k === 0 || e.k === 3
@@ -760,20 +986,20 @@ export class Game {
     const kind: ResKind = t.k === 2 ? NODES[t.t].kind : "food";
     const g = t.k === 1 ? Math.max(Math.abs(u.x - t.x), Math.abs(u.y - t.y)) - 0.9 : this.gap(u, t) - REACH;
     if (g > 0) {
-      if (this.walkTo(u, t) && this.gap(u, t) > 1.1) { u.target = 0; }
-      return;
+      if (!this.walkTo(u, t)) return;
+      if (t.k === 1 || this.gap(u, t) > 1.45) { if (this.gap(u, t) > 1.1) u.target = 0; return; }
     }
     u.path = null; u.px = -1;
     if (u.ck !== kind) { u.ck = kind; u.carry = 0; }
     u.dir = t.k === 1 ? u.dir + 0.012 : Math.atan2(t.y - u.y, t.x - u.x);
     u.anim = t.k === 1 || t.t === "bush" ? Anim.Pick : t.t === "tree" ? Anim.Chop : Anim.Mine;
-    const rate = (t.k === 1 ? GATHER_RATE.farm : GATHER_RATE[kind]) * (1 + 0.15 * p.tools) * this.eco * DT;
+    const rate = (t.k === 1 ? GATHER_RATE.farm : GATHER_RATE[kind]) * (1 + 0.15 * p.tools) * (t.k === 1 ? (1 + 0.2 * p.plough) * p.mod.farm : p.mod[kind]) * this.eco * DT;
     u.carry += rate;
     if (t.k === 2) {
       t.amt -= rate;
       if (t.amt <= 0) this.removeNode(t);
     }
-    if (u.carry >= CARRY) { u.carry = CARRY; u.back = true; }
+    if (u.carry >= this.carryCap(u.o)) { u.carry = this.carryCap(u.o); u.back = true; }
   }
 
   private removeNode(n: Node): void {
@@ -788,14 +1014,14 @@ export class Game {
     const b = this.building(u.target);
     if (!b || (b.prog >= 1 && b.hp >= b.mhp)) { this.afterBuild(u, b); return; }
     if (this.gap(u, b) > REACH) {
-      if (this.walkTo(u, b) && this.gap(u, b) > 1.1) this.afterBuild(u, undefined);
-      return;
+      if (!this.walkTo(u, b)) return;
+      if (this.gap(u, b) > 1.45) { this.afterBuild(u, undefined); return; }
     }
     u.path = null; u.px = -1;
     u.dir = Math.atan2(b.y - u.y, b.x - u.x);
     u.anim = Anim.Build;
     b.builders++;
-    const f = (b.builders === 1 ? 1 : 0.6) * this.eco * DT / BUILDINGS[b.t].time;
+    const f = (b.builders === 1 ? 1 : 0.6) * this.players[b.o].mod.build * this.eco * DT / BUILDINGS[b.t].time;
     if (b.prog < 1) {
       b.prog += f;
       b.hp = Math.min(b.mhp, b.hp + b.mhp * 0.9 * f);
@@ -805,7 +1031,8 @@ export class Game {
 
   private complete(b: Building): void {
     b.prog = 1; b.since = this.time;
-    this.say(b.o, "built", b.t, b.x, b.y);
+    if (b.t === "wall" || b.t === "gate") this.shut(b);
+    if (b.t !== "wall") this.say(b.o, "built", b.t, b.x, b.y);
     if (b.t === "wonder") this.say(-1, "wonder", b.o, b.x, b.y);
   }
 
@@ -815,7 +1042,7 @@ export class Game {
     this.setOrder(u, "idle");
     u.hx = u.x; u.hy = u.y; u.saved = 0; u.savedJob = null;
     if (b?.t === "farm" && b.workers === 0) { b.workers++; u.order = "gather"; u.target = b.id; u.job = "food"; return; }
-    const next = this.nearestOwn(u.o, x, y, (q) => q.prog < 1 && Math.hypot(q.x - x, q.y - y) < 12);
+    const next = this.nextSite(u, this.buildings.filter((q) => q.o === u.o && q.prog < 1 && Math.hypot(q.x - x, q.y - y) < (q.t === "wall" || q.t === "gate" ? 34 : 12)));
     if (next) { u.order = "build"; u.target = next.id; u.saved = saved; u.savedJob = savedJob; return; }
     if (b && (b.t === "depot" || b.t === "tc")) {
       let best: Node | null = null, bd = 8;
@@ -835,7 +1062,8 @@ export class Game {
     if (d.atk && d.range) {
       b.cd -= DT;
       if (b.cd <= 0) {
-        let best: Unit | null = null, bd = d.range + b.size / 2;
+        const wide = d.range + p.arrows * 0.5 + (b.t === "tower" ? p.towers * 0.6 : 0);
+        let best: Unit | null = null, bd = wide + b.size / 2;
         this.near(b.x, b.y, bd, (u) => {
           if (!this.enemy(b.o, u.o)) return;
           const q = Math.hypot(u.x - b.x, u.y - b.y);
@@ -843,31 +1071,41 @@ export class Game {
         });
         if (best) {
           b.cd = 1.7;
-          const n = 1 + Math.min(6, Math.floor(b.held / 2));
-          for (let k = 0; k < n; k++) this.shoot("building", { id: b.id, x: b.x, y: b.y, o: b.o }, best, d.atk + p.age, 0, 0);
+          const n = 1 + (b.t === "tower" ? b.held : b.t === "castle" ? 2 + Math.floor(b.held / 2) : Math.min(6, Math.floor(b.held / 2)));
+          const atk = d.atk + p.age + p.arrows * 1.5 + (b.t === "tower" ? TOWER_ATK[p.towers] : 0);
+          for (let k = 0; k < n; k++) this.shoot("building", { id: b.id, x: b.x, y: b.y, o: b.o }, best, atk, 0, 0);
         } else b.cd = 0.3;
       }
     }
-    if (!b.queue.length && b.auto && this.canPay(p, UNITS[b.auto].cost) && p.age >= UNITS[b.auto].age && p.pop < p.cap) {
+    if (!b.queue.length && b.auto && this.canPay(p, unitCost(b.auto, p.mod)) && p.age >= unitAge(b.auto, p.faction) && p.pop < p.cap) {
       const ud = UNITS[b.auto];
-      this.pay(p, ud.cost);
+      this.pay(p, unitCost(b.auto, p.mod));
       b.queue.push({ u: b.auto, left: ud.time, total: ud.time });
+    }
+    // Ohne Dorfbewohner und ohne Nahrung ginge es nie weiter: das Rathaus stellt dann jemanden
+    if (b.t === "tc" && this.tick % 200 === 0 && p.food < UNITS.villager.cost.food! && !b.queue.length && !this.units.some((u) => u.o === b.o && u.t === "villager")) {
+      this.spawn(b, "villager");
+      this.say(b.o, "news", "Ein Flüchtling schließt sich deinem Dorf an");
     }
     const q = b.queue[0];
     if (!q) return;
-    if (q.left > 0) q.left -= DT * this.eco;
+    if (q.left > 0) q.left -= DT * this.eco * (q.u && UNITS[q.u].military ? p.mod.train : 1);
     if (q.left > 0) return;
     if (q.u) {
       if (p.pop + UNITS[q.u].pop > p.cap) { if (this.tick % 100 === 0) this.say(b.o, "warn", p.cap >= POP_CAP ? "Höchstgrenze erreicht" : "Kein Platz mehr: Baue Häuser!"); return; }
       this.spawn(b, q.u);
     } else if (q.tech) {
       if (q.tech === "age") {
-        const was = this.might(b.o);
         p.age++;
-        const f = this.might(b.o) / was;
-        for (const e of [...this.units, ...this.buildings]) if (e.o === b.o) { e.hp *= f; e.mhp *= f; }
+        if (q.path) { p.path.push(q.path); p.mod = modsOf(p.faction, p.path); this.say(b.o, "path", q.path); }
+        this.refit(b.o);
         this.say(-1, "age", b.o, p.age, `${p.name} erreicht die ${AGE_NAMES[p.age]}`);
-      } else { p[q.tech]++; this.say(b.o, "tech", `${TECHS[q.tech].name} verbessert`); }
+      } else {
+        p[q.tech]++;
+        this.refit(b.o);
+        const nm = TECHS[q.tech].names?.[p[q.tech] - 1];
+        this.say(b.o, "tech", nm ? `Fertig: ${nm}` : `${TECHS[q.tech].name} verbessert`, q.tech);
+      }
     }
     b.queue.shift();
   }
@@ -877,6 +1115,7 @@ export class Game {
     const a = Math.atan2(ty - b.y, tx - b.x);
     const u = this.addUnit(t, b.o, b.x + Math.cos(a) * (b.size * 0.72 + 0.4), b.y + Math.sin(a) * (b.size * 0.72 + 0.4));
     this.players[b.o].pop += UNITS[t].pop;
+    if (t === "trader") { u.home = b.id; this.startTrade(u); return; }
     if (t === "villager" && b.rallyRes) { this.assignJob(u, b.rallyRes); return; }
     if (b.rally) {
       const e = b.rally.n ? this.ents.get(b.rally.n) : undefined;
@@ -955,12 +1194,15 @@ export class Game {
 
   step(): void {
     this.tick++;
-    this.pathBudget = 30;
+    // Höchstens so viele Wege und besuchte Felder je Takt, der Rest kommt im nächsten dran
+    this.pathBudget = 30; this.finder.work = 0;
     if (this.winner >= 0) return;
     if (this.peace && this.tick === this.peace * TICK_RATE) this.say(-1, "peace");
     this.countWorkers();
     this.rebucket();
-    for (const u of [...this.units]) if (u.hp > 0) this.stepUnit(u);
+    // Reihum anfangen, damit bei knapper Rechenzeit nicht immer dieselben warten
+    const all = [...this.units], from = (this.tick * 7) % (all.length || 1);
+    for (let k = 0; k < all.length; k++) { const u = all[(k + from) % all.length]; if (u.hp > 0) this.stepUnit(u); }
     this.separate();
     for (const b of [...this.buildings]) if (b.hp > 0) this.stepBuilding(b);
 
@@ -990,6 +1232,7 @@ export class Game {
     for (const b of this.buildings) if (b.t === "wonder" && b.prog >= 1 && now - b.since >= WONDER_SECONDS) {
       this.win(this.players[b.o].team, `${this.players[b.o].name} hat den Weihnachtsbaum verteidigt`);
     }
+    if (this.tick % 50 === 0) for (const k of ["food", "wood"] as const) this.rates[k] += (100 - this.rates[k]) * 0.012;
     this.countPop();
     if (this.tick % 3 === 0) this.vision();
   }

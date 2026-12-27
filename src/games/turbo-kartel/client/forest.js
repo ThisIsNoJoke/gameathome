@@ -2,6 +2,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { pointAt } from "../track";
+import { GRAIN, grain } from "./lite.js";
 
 const CELL = 5;
 const TILE = 24; // Felder je Bodenkachel
@@ -40,7 +41,7 @@ export function painted(g, color, shade) {
 }
 
 /** Laubbaum: Stamm plus zerzauste Kugeln; die Farbe kommt je Instanz dazu */
-function leafTree(seed, far = false) {
+export function leafTree(seed, far = false) {
   const parts = [painted(new THREE.CylinderGeometry(0.16, 0.36, 5, 6).translate(0, 2.5, 0), "#4a3728")];
   const n = 6;
   for (let i = 0; i < n; i++) {
@@ -72,7 +73,7 @@ function firTree() {
   return g;
 }
 
-function grassTuft() {
+export function grassTuft() {
   const pos = [], c = [];
   for (let i = 0; i < 6; i++) {
     const a = i * 1.05, r = 0.22, x = Math.sin(a * 3) * r, z = Math.cos(a * 2) * r, dx = Math.cos(a) * 0.07, dz = Math.sin(a) * 0.07, h = 0.55 + (i % 3) * 0.2;
@@ -118,13 +119,19 @@ export function buildLand({ scene, track, bounds, clock, shape, color, roughness
   g.computeVertexNormals();
   const ground = new THREE.MeshStandardMaterial({ color: "#ffffff", roughness });
   ground.onBeforeCompile = (sh) => {
-    sh.uniforms.time = clock;
+    Object.assign(sh.uniforms, { grain, time: clock });
     sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vW, vUp;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvW = position; vUp = normal;");
     sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>
       varying vec3 vW, vUp; uniform float time;
       float h2(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+      #ifdef LITE
+      ${GRAIN}
+      float n2(vec2 p){ return grainAt(p).r; }
+      float f2(vec2 p){ return grainAt(p).b; }
+      #else
       float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(h2(i), h2(i+vec2(1,0)), f.x), mix(h2(i+vec2(0,1)), h2(i+vec2(1,1)), f.x), f.y); }
-      float f2(vec2 p){ return n2(p) * .5 + n2(p * 2.1 + 7.) * .3 + n2(p * 4.7 + 3.) * .2; }`)
+      float f2(vec2 p){ return n2(p) * .5 + n2(p * 2.1 + 7.) * .3 + n2(p * 4.7 + 3.) * .2; }
+      #endif`)
       .replace("#include <color_fragment>", `${color}
         diffuseColor.rgb = c;`);
   };

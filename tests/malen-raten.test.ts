@@ -134,7 +134,7 @@ test("Weggehen: Maler wird übersprungen, Rückkehrer behält Punkte, Nachzügle
   wait(7.4);
   expect(b.state()).toMatchObject({ phase: "ready", drawer: 1 });
   room.leave(b.c);
-  wait(11);
+  wait(4);
   expect(a.state()).toMatchObject({ phase: "ready", drawer: 3 }); // cleo fehlt auch, dora ist dran
   const again = phone("bert");
   expect(again.state().players[1]).toMatchObject({ on: true, score });

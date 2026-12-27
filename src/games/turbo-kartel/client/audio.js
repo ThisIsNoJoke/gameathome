@@ -1,6 +1,14 @@
 // Alle Klänge werden live synthetisiert (keine Audiodateien, läuft offline)
 const SCALES = [[0, 3, 5, 7, 10], [0, 2, 3, 7, 8], [0, 2, 4, 7, 9]];
 const ROOTS = [[45, 41, 48, 43], [40, 43, 38, 36], [43, 47, 40, 45]];
+/** Grundton im Stand, Anstieg bis Höchsttempo, Klangfarbe, Tuckern (0 bis 1), Helligkeit */
+const MOTORS = {
+  sled: { base: 62, step: 70, wave: "triangle", knock: 0.12, tone: 420 },
+  car: { base: 52, step: 88, wave: "sawtooth", knock: 0.3, tone: 330 },
+  tractor: { base: 40, step: 42, wave: "sawtooth", knock: 0.75, tone: 300 },
+};
+/** Funken: warme Töne einer Fünftonleiter, einer je gesammeltem Funken */
+const SPARK = [262, 294, 330, 392, 440];
 const hz = (n) => 440 * 2 ** ((n - 69) / 12);
 
 export class Sound {
@@ -57,9 +65,35 @@ export class Sound {
     s.start(at, Math.random() * 0.5, len + 0.02);
   }
 
+  /** Muhen: Sägezahn durch zwei Formanten, Tonhöhe steigt und fällt */
+  moo(vol = 0.5) {
+    const c = this.ctx, t = c.currentTime, len = 1.1 + Math.random() * 0.7, f0 = 95 + Math.random() * 45;
+    const o = c.createOscillator(), g = c.createGain();
+    o.type = "sawtooth";
+    o.frequency.setValueAtTime(f0 * 0.85, t);
+    o.frequency.linearRampToValueAtTime(f0 * 1.2, t + len * 0.35);
+    o.frequency.linearRampToValueAtTime(f0 * 0.8, t + len);
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.linearRampToValueAtTime(vol, t + 0.2);
+    g.gain.setValueAtTime(vol, t + len * 0.6);
+    g.gain.linearRampToValueAtTime(0.001, t + len);
+    for (const [from, to, q] of [[260, 620, 4], [700, 1050, 7]]) {
+      const f = c.createBiquadFilter();
+      f.type = "bandpass";
+      f.Q.value = q;
+      f.frequency.setValueAtTime(from, t);
+      f.frequency.linearRampToValueAtTime(to, t + len * 0.5);
+      o.connect(f).connect(g);
+    }
+    g.connect(this.master);
+    o.start(t);
+    o.stop(t + len + 0.02);
+  }
+
   sequence() {
     const c = this.ctx;
     if (c.state !== "running") { this.nextAt = c.currentTime + 0.1; return; }
+    if (this.farm && !this.muted && c.currentTime > (this.mooAt ??= c.currentTime + 2)) { this.moo(0.35 + Math.random() * 0.3); this.mooAt = c.currentTime + 4 + Math.random() * 8; }
     const len = 60 / (this.intense ? 138 : 104) / 4;
     while (this.nextAt < c.currentTime + 0.2) {
       const i = this.step++, at = this.nextAt, bar = Math.floor(i / 16), out = this.music;
@@ -74,29 +108,47 @@ export class Sound {
     }
   }
 
-  engine(id, speed, boost, active, count) {
-    if (!this.ctx) return;
+  get running() { return this.ctx?.state === "running"; }
+
+  /** Dezenter Motor je Mensch: tiefer Grundton, dazu Fahrtwind; Traktoren tuckern. Etwa zehnmal pro Sekunde aufrufen. */
+  engine(id, speed, { boost, air, kind, active, count }) {
+    if (!this.running) return;
+    const c = this.ctx, { base, step, wave, knock, tone } = MOTORS[kind];
     let e = this.engines.get(id);
+    if (e && e.kind !== kind) { this.stopEngine(id); e = null; }
     if (!e) {
       if (!active) return;
-      const o = this.ctx.createOscillator(), o2 = this.ctx.createOscillator(), f = this.ctx.createBiquadFilter(), g = this.ctx.createGain();
-      o.type = "sawtooth"; o2.type = "triangle"; f.type = "lowpass"; g.gain.value = 0;
-      o.connect(f); o2.connect(f); f.connect(g).connect(this.master);
-      o.start(); o2.start();
-      e = { o, o2, f, g };
+      const main = c.createOscillator(), sub = c.createOscillator(), beat = c.createOscillator(), depth = c.createGain();
+      const f = c.createBiquadFilter(), pulse = c.createGain(), g = c.createGain(), wind = c.createBufferSource(), wf = c.createBiquadFilter(), wg = c.createGain();
+      main.type = wave; sub.type = "sine"; beat.type = "sine"; f.type = "lowpass"; f.Q.value = 1.2;
+      depth.gain.value = knock; pulse.gain.value = 1 - knock * 0.5; g.gain.value = 0; wg.gain.value = 0;
+      main.detune.value = (this.engines.size % 5) * 14; // mehrere Fahrer klingen leicht verschieden
+      main.connect(f); sub.connect(f); f.connect(pulse).connect(g).connect(this.master);
+      beat.connect(depth).connect(pulse.gain);
+      wind.buffer = this.noise; wind.loop = true; wf.type = "bandpass"; wf.Q.value = 0.6;
+      wind.connect(wf).connect(wg).connect(this.master);
+      const all = [main, sub, beat, wind];
+      for (const n of all) n.start();
+      e = { kind, all, main, sub, beat, f, g, wf, wg };
       this.engines.set(id, e);
     }
-    const t = this.ctx.currentTime, p = 58 + speed * 3.1 + (boost ? 45 : 0);
-    e.o.frequency.setTargetAtTime(p, t, 0.08);
-    e.o2.frequency.setTargetAtTime(p * 1.505, t, 0.08);
-    e.f.frequency.setTargetAtTime(280 + speed * 22 + (boost ? 900 : 0), t, 0.1);
-    e.g.gain.setTargetAtTime(active ? 0.07 / Math.sqrt(count) : 0, t, 0.1);
+    const t = c.currentTime, load = Math.min(1.4, speed / 38), share = 1 / Math.sqrt(count);
+    const p = base + load * step + (boost ? step * 0.3 : 0) + (air ? step * 0.25 : 0); // in der Luft dreht er hoch
+    e.main.frequency.setTargetAtTime(p, t, 0.12);
+    e.sub.frequency.setTargetAtTime(p / 2, t, 0.12);
+    e.beat.frequency.setTargetAtTime(p / 6, t, 0.12);
+    e.f.frequency.setTargetAtTime(tone * (0.6 + load) + (boost ? 350 : 0), t, 0.12);
+    e.g.gain.setTargetAtTime(active ? (0.06 + load * 0.03) * share : 0, t, 0.15);
+    e.wf.frequency.setTargetAtTime(250 + load * 500, t, 0.2);
+    e.wg.gain.setTargetAtTime(active ? load * load * (boost ? 0.06 : 0.025) * share : 0, t, 0.2);
   }
 
   stopEngine(id) {
     const e = this.engines.get(id);
     if (!e) return;
-    e.o.stop(); e.o2.stop(); e.g.disconnect();
+    for (const n of e.all) n.stop();
+    e.g.disconnect();
+    e.wg.disconnect();
     this.engines.delete(id);
   }
 
@@ -104,7 +156,7 @@ export class Sound {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
     switch (e.t) {
-      case "spark": this.tone(700 + e.v * 130, 1100 + e.v * 160, 0.1, "triangle", 0.22); break;
+      case "spark": { const f = SPARK[e.v - 1] ?? 440; this.tone(f, f, 0.22, "sine", 0.24); this.tone(f * 1.5, f * 1.5, 0.12, "sine", 0.07); break; }
       case "boost": this.hiss(900, 0.7, 0.35); this.tone(180, 720, 0.45, "sawtooth", 0.12); break;
       case "item": [0, 4, 9].forEach((n, i) => this.tone(hz(72 + n), hz(74 + n), 0.12, "square", 0.1, t + i * 0.05)); break;
       case "hit": this.hiss(400, 0.5, 0.6); this.tone(500, 60, 0.6, "square", 0.18); break;

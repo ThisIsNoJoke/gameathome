@@ -2,7 +2,7 @@
 // Liegt nur auf dem Server: Der Browser darf diese Datei nicht importieren, sonst kann jeder nachsehen.
 import type { Cat } from "./shared";
 
-const list = (s: string) => s.split(",").map((w) => w.trim()).filter(Boolean);
+const list = (s: string) => s.split(",").map((w) => w.trim().replace(/\s+/g, " ")).filter(Boolean);
 
 export const WORDS: Record<Cat, { easy: string[]; hard: string[] }> = {
   // Tiere

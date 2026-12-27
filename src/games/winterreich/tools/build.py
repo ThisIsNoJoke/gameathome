@@ -123,6 +123,48 @@ static("a1_tc",[(CE+"homestead.xml",E)],0,fit=4.4,skip=low); static("a1_house",[
 for a,L in(("a2",dict(tc=AT+"civil_centre",house=HE+"house",house2=SP+"house",depot=HE+"storehouse",barracks=AT+"barracks",range=HE+"range",smithy=HE+"blacksmith")),("a3",dict(tc=RO+"civic_centre",house=RO+"house",depot=RO+"storehouse",barracks=RO+"barracks",range=RO+"range",stable=RO+"stable",smithy=RO+"blacksmith"))):
     for k,act in L.items(): static(a+"_"+k,[(act+".xml",E)],0,fit=dict(tc=4.5,house=2.15,house2=2.15,depot=2.3,barracks=3.35,range=3.35,stable=3.3,workshop=3.4,smithy=2.35)[k],skip=low)
 static("a2_tower",[(HE+"scout_tower.xml",E)],.17,skip=low); static("a3_tower",[(RO+"scout_tower.xml",E)],.17,skip=low)
+# ---------- Befestigungen, Handel, Glaube und neue Einheiten ----------
+def lane(name,act,width,height,depth,anim=None,sk=low,only=None):
+    """Mauerstück oder Tor: Länge, Höhe über dem Boden und Tiefe getrennt festlegen, damit die Teile aneinanderpassen"""
+    t=resolve(act)
+    if anim: t["clips"]={"x":(anim,)}
+    convert._pc.clear(); o=Out(); add_tree(o,t,lambda c,f:np.eye(4),layers,None,sk); A,_=bake(o,[("x",1)],FLIP); B=np.concatenate(o.B)[:,0]; P=np.concatenate(o.P)
+    M=A[0][B]; X=np.einsum('vij,vj->vi',M[:,:,:3],P)+M[:,:,3]; g=X[:,1]>.05; lo,hi=X[g].min(0),X[g].max(0)
+    static(name,[(t,E)],(width/(hi[0]-lo[0]),height/hi[1],depth/(hi[2]-lo[2])),skip=sk)
+PA="props/special/palisade_rocks_"; IB=S+"iberians/"
+lane("w1_wall",PA+"short.xml",1.08,1.2,.42); lane("w1_post",PA+"tower.xml",.8,1.55,.8); 
+for st in("closed","open"): lane("w1_gate"+("_open" if st=="open" else ""),PA+"gate.xml",2.3,1.75,.55,f"mechanical/palisade_rocks_gate_{st}.dae")
+lane("w2_wall",RO+"wall_short.xml",1.06,1.65,.62); lane("w2_post",RO+"wall_tower.xml",.98,2.45,.98)
+for st in("closed","open"): lane("w2_gate"+("_open" if st=="open" else ""),RO+"wall_gate.xml",2.9,2.15,.8,f"mechanical/rome_wall_gate_{st}.dae")
+lane("w3_wall",IB+"wall_short.xml",1.06,1.95,.72); lane("w3_post",IB+"wall_tower.xml",1.2,2.75,1.2)
+for st in("closed","open"): lane("w3_gate"+("_open" if st=="open" else ""),IB+"wall_gate.xml",3.0,2.75,.95,f"mechanical/iber_wall_gate_{st}.dae")
+lane("t2_tower",RO+"wall_tower.xml",1.45,4.1,1.45); lane("t3_tower",IB+"wall_tower.xml",1.75,4.6,1.75)
+lane("castle",S+"iberians/fortress.xml",4.4,3.1,4.55)
+lane("a2_market",HE+"market.xml",3.3,1.15,3.0); static("a3_market",[(RO+"market.xml",E)],0,fit=3.4,skip=low); static("market",[(S+"gauls/market.xml",E)],0,fit=3.2,skip=low)
+static("a3_temple",[(RO+"temple_vesta.xml",E)],0,fit=3.1,skip=low); static("temple",[(S+"britons/temple.xml",E)],0,fit=3.3,skip=low)
+JAV=dict(idle=I+"javelinist/idle_ready.dae",walk=I+"javelinist/run_ready.dae",attack=I+"javelinist/attack_ranged.dae")
+for nm,act,c in(("skirm2","units/athenians/infantry_javelinist_a.xml",JAV),("skirm3","units/romans/infantry_javelinist_b.xml",JAV),("skirm","units/gauls/infantry_javelinist_a.xml",JAV)):
+    t=T(act); human(t,c); unit(nm,t,CS,HM*.93)
+t=T("units/gauls/infantry_spearman_e.xml"); strip(t,"weapon_R","shield"); prop(t,"weapon_L","props/units/weapons/gastraphetes.xml"); human(t,dict(idle=I+"gastraphetes/idle_relax_01.dae",walk=I+"gastraphetes/jog.dae",attack=I+"gastraphetes/attack_ranged.dae")); unit("crossbow",t,CS,HM*.95)
+t=T("units/romans/healer.xml"); human(t,dict(idle=B+"citizen/idle_relax_h_m.dae",walk=B+"citizen/walk_relax_h_m.dae",attack=B+"citizen/healing_m.dae")); unit("healer",t,CS,HM*.98)
+t=T("units/persians/cavalry_archer_b_m.xml"); t["clips"]=dict(idle=(Q+"horse_idle_01.dae",),walk=(Q+"horse_gallop.dae",),attack=(Q+"horse_idle_02.dae",))
+for n in walk(t):
+    if n["mesh"] and "skeletal/new" in n["mesh"]: n["clips"]={k:(v,) for k,v in dict(idle=R+"archer/idle_relax.dae",walk=R+"archer/gallop_ready.dae",attack=R+"archer/attack_ranged_hip.dae").items()}
+for a,p in t["props"]:
+    if a!="rider" and p["mesh"] and load(MES+p["mesh"]).find_mesh()[0].inst[0][0]=="instance_controller": p["clips"]=t["clips"]
+unit("horsearcher",t,CS,.27)
+t=T("units/carthaginians/elephantry_c_m.xml"); EL=Q+"elephant_african_forest_"; t["clips"]=dict(idle=(EL+"idle_01.dae",),walk=(EL+"walk.dae",),attack=(EL+"attack_melee_01.dae",)); D=B+"rider/elephantry/driver/"
+for n in walk(t):
+    if n["mesh"] and "skeletal/new" in n["mesh"]: n["clips"]={k:(v,) for k,v in dict(idle=D+"idle_ready.dae",walk=D+"walk_relax.dae",attack=D+"attack_melee_shield_01.dae").items()}
+unit("elephant",t,CS,.3)
+t=T("units/romans/siege_ram.xml"); t["clips"]={k:(f"mechanical/rome_ram_{v}.dae",) for k,v in dict(idle="idle",walk="move",attack="attack").items()}; unit("ram",t,[("idle",2),("walk",14),("attack",20)],.21)
+t=T("units/romans/trader.xml"); t["clips"]={k:(f"mechanical/trader_cart_{v}.dae",) for k,v in dict(idle="idle",walk="move").items()}
+for n in walk(t):
+    if n["mesh"] and "skeletal/new" in n["mesh"]: n["clips"]=dict(idle=(B+"citizen/idle_relax_m_a.dae",),walk=(B+"citizen/walk_relax_m.dae",))
+    elif n["mesh"] and ("horse" in n["mesh"]) and load(MES+n["mesh"]).find_mesh()[0].inst[0][0]=="instance_controller": n["clips"]=dict(idle=(Q+"horse_idle_01.dae",),walk=(Q+"horse_walk.dae",))
+unit("trader",t,[("idle",14),("walk",14)],.25)
+for nm,act,sz in(("sword2","units/athenians/infantry_swordsman_c.xml",.95),("sword3","units/romans/infantry_swordsman_c.xml",.95)):
+    t=T(act); human(t,SWORD); unit(nm,t,CS,HM*sz)
 # ---------- Natur ----------
 static("tree0",[("flora/trees/snow_pine2.xml",E)],.155); static("tree1",[("flora/trees/pine_w.xml",E)],.145)
 ft=resolve("flora/trees/fir_tree_winter.xml"); static("tree2",[(ft,E)],.18)

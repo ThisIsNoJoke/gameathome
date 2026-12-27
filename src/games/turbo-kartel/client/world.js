@@ -2,7 +2,9 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { inRange, pointAt } from "../track";
+import { buildFarm } from "./farm.js";
 import { buildForest, driftingFlakes } from "./forest.js";
+import { freeMaterial, GRAIN, grain, useLite } from "./lite.js";
 import { buildCanyon, buildCrater, buildReef } from "./scenery.js";
 
 /** Horizontaler Abstand und Höhe des nächsten Streckenpunkts */
@@ -26,10 +28,16 @@ function seeded(seed) {
 
 const NOISE = /* glsl */ `
   float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+  #ifdef LITE
+  ${GRAIN}
+  float noise(vec2 p){ return grainAt(p).r; }
+  float fbm(vec2 p){ return grainAt(p).g; }
+  #else
   float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
     return mix(mix(hash(i), hash(i+vec2(1,0)), f.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y); }
   uniform int octaves; // weniger Stufen = schneller; was fehlt, ersetzt der Mittelwert
   float fbm(vec2 p){ float a = .5, s = 0.; for(int i=0;i<5;i++){ if (i >= octaves) break; s += a*noise(p); p = p*2.03 + 17.; a *= .5; } return s + a - .03125; }
+  #endif
 `;
 
 export const THEMES = {
@@ -71,6 +79,15 @@ export const THEMES = {
     road: "#54474a", roadAlt: "#5a4c4d", neonL: "#f3e6cf", neonR: "#f3e6cf", rail: "#a87b5e", slab: "#7b4630",
     bloom: 0.22, exposure: 0.92,
   },
+  // tractor: alle fahren Traktor; fence: Holzzaun statt Leitplanke
+  hof: {
+    country: true, tractor: true, fence: true, dust: ["#8a6a2c", "#6f4a24"],
+    top: "#3f8fd6", mid: "#9fd0ea", low: "#e9f3e2", fog: "#cfe3d8", fogDensity: 0.0031,
+    sun: [-0.5, 0.55, 0.6], sunColor: "#fff0c8", sunPower: 3.7, ambient: ["#cfe6fa", "#6f7a35", 1.45],
+    stars: 0, aurora: 0, clouds: 0.95, sea: null, seaA: "#000", seaB: "#000",
+    road: "#4a4a4a", roadAlt: "#505050", neonL: "#f1ede0", neonR: "#f1ede0", rail: "#a87f52", slab: "#6b4d30",
+    bloom: 0.2, exposure: 0.95,
+  },
   riff: {
     top: "#8fe8ee", mid: "#1f8fae", low: "#0a4a6e", fog: "#0e5c7c", fogDensity: 0.0062,
     sun: [0.25, 0.9, 0.35], sunColor: "#d9fff2", sunPower: 1.9, ambient: ["#7fd6e6", "#1d5a63", 1.25],
@@ -95,7 +112,7 @@ function makeSky(th) {
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
     uniforms: {
-      octaves, time: { value: 0 }, top: { value: col(th.top) }, mid: { value: col(th.mid) }, low: { value: col(th.low) },
+      octaves, grain, time: { value: 0 }, top: { value: col(th.top) }, mid: { value: col(th.mid) }, low: { value: col(th.low) },
       sun: { value: new THREE.Vector3(...th.sun).normalize() }, sunColor: { value: col(th.sunColor) },
       stars: { value: th.stars }, aurora: { value: th.aurora }, clouds: { value: th.clouds },
     },
@@ -132,7 +149,7 @@ function makeSea(th, cx, cz) {
   const mat = new THREE.ShaderMaterial({
     fog: false,
     uniforms: {
-      octaves, time: { value: 0 }, a: { value: col(th.seaA) }, b: { value: col(th.seaB) }, fogC: { value: col(th.fog) },
+      octaves, grain, time: { value: 0 }, a: { value: col(th.seaA) }, b: { value: col(th.seaB) }, fogC: { value: col(th.fog) },
       dens: { value: th.fogDensity }, sun: { value: new THREE.Vector3(...th.sun).normalize() }, sunColor: { value: col(th.sunColor) },
     },
     vertexShader: `varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
@@ -204,7 +221,7 @@ function roadMaterial(th, t, clock, country) {
   const mat = new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.55, metalness: 0.25 });
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, {
-      octaves, time: clock, cA: { value: col(th.road) }, cB: { value: col(th.roadAlt) },
+      octaves, grain, time: clock, cA: { value: col(th.road) }, cB: { value: col(th.roadAlt) },
       nL: { value: col(th.neonL) }, nR: { value: col(th.neonR) }, hw: { value: t.halfWidth }, edge: { value: t.edge },
     });
     sh.vertexShader = sh.vertexShader
@@ -389,7 +406,7 @@ function bannerTexture(text, a, b) {
 function towerMaterial(clock) {
   const m = new THREE.MeshStandardMaterial({ color: "#12132a", roughness: 0.35, metalness: 0.6 });
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.time = clock;
+    Object.assign(sh.uniforms, { octaves, grain, time: clock });
     sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vP; varying vec3 vN; varying float vSeed;")
       .replace("#include <begin_vertex>", `#include <begin_vertex>
         vec4 wp = instanceMatrix * vec4(position, 1.); vP = wp.xyz; vN = normal; vSeed = instanceMatrix[3].x * .37 + instanceMatrix[3].z;`);
@@ -452,7 +469,14 @@ export function buildWorld(track) {
   slab.castShadow = shadows;
   scene.add(slab);
 
-  if (country) { // Leitplanken aus Blech
+  if (th.fence) { // zwei Holzlatten je Seite
+    const wood = new THREE.MeshStandardMaterial({ color: th.rail, roughness: 0.9, side: THREE.DoubleSide });
+    for (const side of [-1, 1]) for (const y of [0.42, 0.88]) {
+      const d = side * (E + 0.05), rail = new THREE.Mesh(ribbon(track, [[d, y], [d, y + 0.24]], { skip: noRail }), wood);
+      rail.castShadow = shadows;
+      scene.add(rail);
+    }
+  } else if (country) { // Leitplanken aus Blech
     const steel = new THREE.MeshStandardMaterial({ color: th.rail, metalness: 0.75, roughness: 0.42, side: THREE.DoubleSide });
     for (const side of [-1, 1]) {
       const o = side * (E + 0.15), i = side * (E + 0.02);
@@ -471,7 +495,7 @@ export function buildWorld(track) {
     const p = pointAt(track, s, side * (E + 0.15));
     posts.push({ x: p.x, y: p.y + 0.6, z: p.z, r: p.h });
   }
-  scatter(scene, country ? new THREE.BoxGeometry(0.16, 1.1, 0.16).translate(0, -0.2, 0) : new THREE.BoxGeometry(0.35, 1.5, 0.6), new THREE.MeshStandardMaterial({ color: th.slab, metalness: 0.7, roughness: 0.3 }), posts, shadows);
+  scatter(scene, country ? new THREE.BoxGeometry(0.16, 1.1, 0.16).translate(0, -0.2, 0) : new THREE.BoxGeometry(0.35, 1.5, 0.6), new THREE.MeshStandardMaterial({ color: th.slab, metalness: th.fence ? 0 : 0.7, roughness: th.fence ? 0.9 : 0.3 }), posts, shadows);
 
   // Boost-/Sprungfelder
   for (const pad of track.pads) {
@@ -523,6 +547,9 @@ export function buildWorld(track) {
   } else if (track.theme === "krater") {
     flakes = driftingFlakes(clock, { count: 420, colors: ["#ff9a3c", "#ff5a1c", "#ffd27a"], size: 0.1, fall: -1.5, sway: 1.4 });
     buildCrater(kit);
+  } else if (track.theme === "hof") {
+    flakes = driftingFlakes(clock, { count: 140, colors: ["#fffbe8", "#f3e2a0"], size: 0.09, fall: 0.25, sway: 2.2 });
+    buildFarm(kit);
   } else if (track.theme === "wald") {
     flakes = driftingFlakes(clock, { count: 260, colors: ["#d9541e", "#e8a02a", "#c23b1c", "#b98a2e"], size: 0.26, fall: 1.3, sway: 1.6 });
     buildForest(kit);
@@ -620,6 +647,8 @@ export function buildWorld(track) {
   scene.add(sparks);
   const o = new THREE.Object3D();
   const chunks = scene.children.filter((m) => m.userData.far);
+  // Unbewegtes nicht in jedem Bild neu berechnen
+  for (const m of scene.children) if (m.userData.far || (m.isMesh && m !== sky && !m.userData.moves && !m.isInstancedMesh)) { m.updateMatrix(); m.matrixAutoUpdate = false; }
   let reach = 1000, near = 120;
 
   return {
@@ -631,13 +660,15 @@ export function buildWorld(track) {
     setPointScale(v) { if (flakes) flakes.material.uniforms.scale.value = v; },
     setShadows(on) { sun.castShadow = on; },
     /** Feinheit der Muster, Sichtweite (1 = bis der Nebel alles schluckt) und Spiegelungen */
-    setDetail({ noise, view, reflections }, split) {
+    setDetail({ noise, view, reflections, lite }, split) {
       octaves.value = noise;
       reach = (2.1 / th.fogDensity) * view * (split ? 0.7 : 1);
-      near = split ? 70 : 120;
+      near = split || lite ? 70 : 120;
       scene.environment = reflections ? this.envTarget.texture : null;
       ambient.intensity = power * (reflections ? 1 : 1.3);
     },
+    /** Einfache Materialien für schwache Grafikchips; nur beim Wechsel der Stufe aufrufen */
+    setLite(on) { useLite(scene, on); },
     followCamera(p) {
       sky.position.copy(p);
       for (const m of chunks) {
@@ -680,7 +711,7 @@ export function buildWorld(track) {
         m.geometry?.dispose();
         m.userData.full?.dispose();
         m.userData.lite?.dispose();
-        for (const x of [m.material].flat()) { x?.map?.dispose(); x?.dispose(); }
+        for (const x of [m.material].flat()) if (x) freeMaterial(x);
         if (m.isInstancedMesh || m.isLight) m.dispose?.();
       });
     },

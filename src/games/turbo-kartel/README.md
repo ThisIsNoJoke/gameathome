@@ -16,8 +16,16 @@ Strecken, Figuren, Module und Musik sind Eigenentwicklungen und entstehen im Cod
 - Punkte zählen über die Rennen weiter.
 
 TV-Tasten: `M` Ton, `Q` Grafikstufe, `F` Vollbild. Es gibt vier Stufen: sparsam, niedrig, mittel, hoch (nur hier Schatten).
-Fernseher-Browser starten auf niedrig, alles andere auf mittel. Bei Rucklern (unter 45 Bildern pro Sekunde) regelt das Spiel
-im Rennen selbst herunter. URL: `?q=eco|low|mid|high` legt die Stufe fest. `?watch=1` erzwingt die TV-Ansicht auf kleinen Touch-Geräten.
+Fernseher-Browser (Tizen, webOS, Android TV …) starten auf niedrig, alles andere auf mittel. Die beiden unteren Stufen nutzen
+einen eigenen Weg (`client/lite.js`): einfache Beleuchtung, Muster aus einer Textur, dafür 720p statt 540p.
+Unter 45 Bildern pro Sekunde zeichnet das Spiel weniger Bildpunkte und wird später wieder schärfer. Das geht ohne Aussetzer,
+weil die Bildfläche gleich groß bleibt (`applyShare` in `tv.js`). Bremst der Prozessor, gelten für dieses Rennen ruhige 30 Bilder.
+`preload` lädt vor dem Start alles auf den Grafikchip, damit im Rennen nichts nachgeladen wird.
+Der Grafik-Knopf zeigt Stufe, Auflösung, Bilder pro Sekunde und die Rechenzeit des Skripts (nach dem Rennen ablesen).
+Hohe Skriptzeit (über 15 ms) heißt: Prozessor zu langsam. Niedrige Skriptzeit bei wenig Bildern: Grafikchip zu langsam.
+URL: `?q=eco|low|mid|high` legt die Stufe fest. `?watch=1` erzwingt die TV-Ansicht auf kleinen Touch-Geräten.
+Am Handy lassen sich Lenkung (Ruhig, Normal, Direkt) und Ton (Aus, Effekte, Mit Motor) einstellen. Das Handy spielt nur, was einen selbst betrifft:
+Treffer kassiert, Gegner erwischt, Haken im Anflug, Schild, Funken, Schub.
 Controller am Laptop testen: `pad.html?room=ABCD`, Pfeiltasten, Leertaste (Drift), Enter (Modul).
 
 ## Aufbau
@@ -27,10 +35,10 @@ Controller am Laptop testen: `pad.html?room=ABCD`, Pfeiltasten, Leertaste (Drift
 | `track.ts` | Strecken und ihre Mathematik, von Server und TV gemeinsam genutzt |
 | `engine.ts` | Rennlogik und Bots, ohne Netzwerk (30 Ticks/s) |
 | `host.ts` | Räume, Wiederverbinden, Nachrichten |
-| `client/tv.js` | Netzwerk, Kameras, Splitscreen; dazu `world`, `forest` und `scenery` (Kulissen), `sled` und `roadster` (Fahrzeuge), `fx`, `hud`, `audio` |
-| `public/games/turbo-kartel/pad.html` | Controller, ohne Build |
+| `client/tv.js` | Netzwerk, Kameras, Splitscreen; dazu `world`, `forest` und `scenery` (Kulissen), `sled` und `roadster` (Fahrzeuge), `fx`, `hud`, `audio`, `lite` (Rendering für Fernseher) |
+| `public/games/turbo-kartel/pad.html` | Controller, ohne Build; Klänge in `pad-sound.js` |
 
-Strecken: Dämmerinseln, Neonhafen, Polarlicht-Pass, Herbstwald, Glutschlucht, Perlengrund, Aschekrater.
+Strecken: Dämmerinseln, Neonhafen, Polarlicht-Pass, Herbstwald, Glutschlucht, Perlengrund, Aschekrater, Muhwiesen (alle fahren Traktor, Kulisse in `client/farm.js`, Fahrzeug in `client/tractor.js`).
 Tempo der Grafik: Stufen und Pixel-Obergrenze stehen in `QUALITY` (`tv.js`). `scatter` und `buildLand` zerlegen die Kulisse in
 Kacheln, damit nur Sichtbares gezeichnet wird. Fernes nutzt einfachere Formen (`lite`, `setFar`).
 Neue Strecke: Eintrag in `TRACKS` in `track.ts`, Farben in `THEMES` in `client/world.js`, Kulisse in `client/scenery.js`. Die Tests prüfen Kurvenradien, Überschneidungen und ob Bots ins Ziel kommen.

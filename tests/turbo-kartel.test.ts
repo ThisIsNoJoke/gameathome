@@ -191,3 +191,42 @@ test("Stärke der Bots lässt sich nur zwischen den Rennen und nur gültig wähl
   selectBotLevel(s, 5);
   expect(s.botLevel).toBe(0);
 });
+
+test("Lenkung: Zucken am Daumen kommt gedämpft an, voller Einschlag bleibt möglich", () => {
+  const s = race(0);
+  while (s.phase === "countdown") stepKartEngine(s);
+  const me = s.karts.get("p1")!;
+  const steer = (v: number, ticks: number) => {
+    for (let i = 0; i < ticks; i++) {
+      setInput(s, "p1", { steer: v, drift: false, brake: false, item: false });
+      stepKartEngine(s);
+    }
+  };
+  let most = 0;
+  for (let i = 0; i < 30; i++) {
+    steer(i % 2 ? 0.6 : -0.6, 1);
+    most = Math.max(most, Math.abs(me.wheel));
+  }
+  expect(most).toBeLessThan(0.3);
+  steer(1, 12);
+  expect(me.wheel).toBeGreaterThan(0.95);
+  steer(0, 9);
+  expect(Math.abs(me.wheel)).toBeLessThan(0.05);
+});
+
+test("Wer trifft, erfährt wen; eigene Fallen zählen nicht", () => {
+  const s = race(0);
+  while (s.phase === "countdown") stepKartEngine(s);
+  const me = s.karts.get("p1")!;
+  const bot = [...s.karts.values()].find((k) => k.bot)!;
+  const lay = (owner: string, on: typeof me) => {
+    for (const k of s.karts.values()) k.safe = 9;
+    on.safe = on.shield = 0;
+    s.traps = [{ id: 99, owner, x: on.x, y: on.y, z: on.z, armed: 0 }];
+    stepKartEngine(s);
+    return s.events.filter((e) => e.t === "strike");
+  };
+  expect(lay("p1", bot)).toEqual([{ t: "strike", id: "p1", v: bot.name }]);
+  expect(lay("p1", me)).toEqual([]);
+  expect(me.spin).toBeGreaterThan(0);
+});

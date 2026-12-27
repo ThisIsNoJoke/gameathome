@@ -167,7 +167,7 @@ function show(was: StateMsg | null): void {
   veil.hidden = l.phase === "draw";
   veil.className = l.phase;
   if (l.phase === "ready") veil.innerHTML = `<p>${draws ? "Du bist dran!" : `${esc(artist)} ist dran`}</p><div class="count" aria-hidden="true"></div>`;
-  if (l.phase === "show") veil.innerHTML = draws ? `<p>${CATS[l.cat as Cat]}</p><h2 class="term">${esc(l.word)}</h2><div class="fuse"><i style="animation-duration:${l.left}ms"></i></div>${l.swap ? `<button data-swap>Anderer Begriff</button>` : ""}` : `<p>${esc(artist)} malt gleich etwas aus</p><h2>${CATS[l.cat as Cat]}</h2>`;
+  if (l.phase === "show") veil.innerHTML = draws ? `<p>${CATS[l.cat as Cat]}</p><h2 class="term">${esc(l.word)}</h2><div class="fuse"><i style="animation-duration:${l.left}ms"></i></div>${l.swap ? `<button data-swap>Anderer Begriff</button>` : ""}` : `<p>${esc(artist)} malt gleich, Kategorie</p><h2 class="term">${CATS[l.cat as Cat]}</h2>`;
   count();
   if (l.phase === "reveal") {
     const got = l.players.filter((p) => p.gain).sort((a, b) => b.gain - a.gain);
