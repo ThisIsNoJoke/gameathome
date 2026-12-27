@@ -1,5 +1,6 @@
 # gameathome
 
+**Präsentation (GitHub Pages):** https://ThisIsNoJoke.github.io/gameathome/ (leitet auf die Offline-Folien unter `slides/` weiter; direkt: https://ThisIsNoJoke.github.io/gameathome/slides/)
 
 +-----------------------------------+
 |      Host-Smartphone (Android)    |
@@ -31,11 +32,19 @@ gameathome/
 │   │   └── rooms.ts         # Lobby, Reconnect-Grace, Host-Bindung
 │   └── protocol/
 │       └── messages.ts      # Shared Types / Parsing / Encoding
-└── public/
-    ├── tv/                  # Browser-Bildschirm (Canvas, Raumcode, QR, Scoreboard)
-    └── pad/                 # Smartphone-Controller (Joystick, ACTION, Haptik, Ping)
+├── public/
+│   ├── tv/                  # Browser-Bildschirm (Canvas, Raumcode, QR, Scoreboard)
+│   └── pad/                 # Smartphone-Controller (Joystick, ACTION, Haptik, Ping)
+├── slides/                  # Reveal.js-Präsentation für Nicht-Techniker:innen (offline)
+├── index.html               # GitHub-Pages-Einstieg -> slides/
+└── .nojekyll                # Verhindert Jekyll-Filterung der Slides-Assets
 
-    
+## GitHub Pages
+
+Die Folien werden direkt aus `main` (Wurzelverzeichnis) veröffentlicht:
+https://ThisIsNoJoke.github.io/gameathome/slides/
+
+Lokal offline ansehen: `cd slides && ./serve.sh` → http://localhost:8081 (siehe `slides/README.md`).
 
 Features
 Kern-Features (MVP)
