@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { inRange, pointAt } from "../track";
 import { buildForest, driftingFlakes } from "./forest.js";
+import { buildCanyon, buildCrater, buildReef } from "./scenery.js";
 
 /** Horizontaler Abstand und Höhe des nächsten Streckenpunkts */
 function nearest(t, x, z) {
@@ -49,13 +50,36 @@ export const THEMES = {
     road: "#33506b", roadAlt: "#3d5e7c", neonL: "#5eead4", neonR: "#a78bfa", rail: "#5eead4", slab: "#25394f",
     bloom: 0.42, exposure: 1.0,
   },
+  // country: Landstraße mit Leitplanken statt Leuchtpiste; dust: was die Räder aufwirbeln
   wald: {
-    vehicle: "roadster",
+    country: true, leaves: true, dust: ["#a8400f", "#a86a10"],
     top: "#4f86bd", mid: "#b9cdc9", low: "#ffdf9e", fog: "#dcc592", fogDensity: 0.0042,
     sun: [-0.6, 0.34, 0.62], sunColor: "#ffdca0", sunPower: 4, ambient: ["#cfdcf0", "#6b5a30", 1.35],
     stars: 0, aurora: 0, clouds: 0.8, sea: null, seaA: "#000", seaB: "#000",
     road: "#45474a", roadAlt: "#4b4c4e", neonL: "#e9e6da", neonR: "#e9e6da", rail: "#b9bfc4", slab: "#5b5348",
     bloom: 0.26, exposure: 0.95,
+  },
+  schlucht: {
+    country: true, dust: ["#c98a55", "#a5623a"],
+    top: "#2f7fb8", mid: "#8fc3cf", low: "#ffd9a8", fog: "#e8b98c", fogDensity: 0.0029,
+    sun: [0.62, 0.42, 0.5], sunColor: "#ffe0b0", sunPower: 4.4, ambient: ["#bcd9f0", "#9a5230", 1.35],
+    stars: 0, aurora: 0, clouds: 0.35, sea: null, seaA: "#000", seaB: "#000",
+    road: "#54474a", roadAlt: "#5a4c4d", neonL: "#f3e6cf", neonR: "#f3e6cf", rail: "#a87b5e", slab: "#7b4630",
+    bloom: 0.22, exposure: 0.92,
+  },
+  riff: {
+    top: "#8fe8ee", mid: "#1f8fae", low: "#0a4a6e", fog: "#0e5c7c", fogDensity: 0.0062,
+    sun: [0.25, 0.9, 0.35], sunColor: "#d9fff2", sunPower: 1.9, ambient: ["#7fd6e6", "#1d5a63", 1.25],
+    stars: 0, aurora: 0, clouds: 0, sea: null, seaA: "#000", seaB: "#000",
+    road: "#1d4a5c", roadAlt: "#245a6b", neonL: "#6ff7dc", neonR: "#ff9ec7", rail: "#6ff7dc", slab: "#173a49",
+    bloom: 0.5, exposure: 1.0,
+  },
+  krater: {
+    top: "#0c0709", mid: "#2f1216", low: "#a5330f", fog: "#4a1a14", fogDensity: 0.0032,
+    sun: [0.6, 0.45, -0.6], sunColor: "#ffb27a", sunPower: 2.4, ambient: ["#8a5a5e", "#c2410c", 1.5],
+    stars: 0.25, aurora: 0, clouds: 0.7, sea: 3, seaY: -11, seaA: "#1a0b09", seaB: "#ff5a12",
+    road: "#2b2629", roadAlt: "#343034", neonL: "#ffb020", neonR: "#ff4a1c", rail: "#ff7a1c", slab: "#1d191b",
+    bloom: 0.55, exposure: 1.05,
   },
 };
 
@@ -124,6 +148,10 @@ function makeSea(th, cx, cz) {
           c = a + b * f * .5; float streak = pow(noise(vec2(r.x * 14., r.z * 3.)), 5.);
           c += mix(vec3(.05, .8, 1.), vec3(1., .15, .7), noise(p * .012)) * streak * f * 1.6;
           c += sunColor * pow(max(dot(r, sun), 0.), 90.) * .8;
+        #elif MODE == 3
+          vec2 q = p * .03 + vec2(time * .012, time * .02); float w = fbm(q + fbm(q * 1.5 - time * .015));
+          float vein = 1. - smoothstep(.0, .09, abs(w - .47)); float pool = smoothstep(.56, .72, w);
+          c = a * (.6 + fbm(p * .3)) + b * .10; c += b * (vein * 2.6 + pool * 2.) * (.8 + .2 * sin(time + p.x * .05)); c += vec3(1., .75, .25) * pow(vein, 5.) * .9;
         #else
           vec2 q = p * .035; float w = fbm(q * .8 + time * .008); float crack = abs(fbm(q * 1.9) - .5);
           float ice = smoothstep(.44, .5, w);
@@ -131,12 +159,12 @@ function makeSea(th, cx, cz) {
           c = mix(c, a * 1.7, ice * (1. - smoothstep(.0, .018, crack)) * .7);
         #endif
         float dist = length(cameraPosition - vW); float fg = 1. - exp(-dens * dens * dist * dist * .8);
-        gl_FragColor = vec4(mix(c, fogC, clamp(fg, 0., 1.)), 1.);
+        gl_FragColor = vec4(mix(c, fogC, clamp(fg, 0., 1.) * ${th.sea === 3 ? "0.7" : "1."}), 1.);
       }`,
   });
   const mesh = new THREE.Mesh(new THREE.CircleGeometry(1500, 48), mat);
   mesh.rotation.x = -Math.PI / 2;
-  mesh.position.set(cx, -36, cz);
+  mesh.position.set(cx, th.seaY ?? -36, cz);
   return mesh;
 }
 
@@ -180,6 +208,7 @@ function roadMaterial(th, t, clock, country) {
     sh.fragmentShader = sh.fragmentShader
       .replace("#include <common>", `#include <common>
         #define COUNTRY ${country}
+        #define LEAVES ${th.leaves ? "1." : "0."}
         varying vec2 vT; uniform float time, hw, edge; uniform vec3 cA, cB, nL, nR; vec3 roadGlow; float wear; ${NOISE}
         float band(float x, float c, float w){ float f = fwidth(x) + .001; return smoothstep(w + f, w - f, abs(x - c)); }`)
       .replace("#include <color_fragment>", `
@@ -202,7 +231,7 @@ function roadMaterial(th, t, clock, country) {
           float worn = .55 + .45 * smoothstep(.3, .55, fbm(vT * 1.6));
           c = mix(c, vec3(.82, .80, .74), (band(ad, hw - .35, .1) + step(fract(s / 9.), .5) * band(d, 0., .09)) * worn);
           vec3 gravel = mix(vec3(.24, .19, .12), vec3(.46, .38, .26), noise(vT * 7.)); float lf = hash(floor(vT * 2.6));
-          gravel = mix(gravel, mix(vec3(.62, .2, .04), vec3(.75, .48, .1), fract(lf * 91.)), step(.72, lf));
+          gravel = mix(gravel, mix(vec3(.62, .2, .04), vec3(.75, .48, .1), fract(lf * 91.)), step(.72, lf) * LEAVES);
           c = mix(c, gravel, smoothstep(hw - .1, hw + .35, ad + (noise(vT * 1.7) - .5) * .5));
           roadGlow = vec3(0.);
           if (s < 3.2) { vec2 q = floor(vec2(d, s) / 1.05); c = mix(vec3(.05), vec3(.9), mod(q.x + q.y, 2.)); }
@@ -372,8 +401,8 @@ export function buildWorld(track, { shadows }) {
 
   const sky = makeSky(th), sea = makeSea(th, cx, cz);
   scene.add(sky);
-  const country = track.theme === "wald"; // Landstraße statt Leuchtpiste
-  if (country) { sea.geometry.dispose(); sea.material.dispose(); } else scene.add(sea);
+  const country = Boolean(th.country);
+  if (th.sea === null) { sea.geometry.dispose(); sea.material.dispose(); } else scene.add(sea);
 
   // Licht
   const [skyC, groundC, power] = th.ambient;
@@ -465,9 +494,19 @@ export function buildWorld(track, { shadows }) {
   const spot = (margin) => ({ x: minX - margin + rnd() * (maxX - minX + margin * 2), z: minZ - margin + rnd() * (maxZ - minZ + margin * 2) });
   let flakes = null;
   if (track.theme === "polar") flakes = driftingFlakes(clock, { count: 900, colors: ["#ffffff"], size: 0.1, fall: 2.2, sway: 1.2 });
-  if (country) {
+  const kit = { scene, track, rnd, clock, shadows, scatter, nearest, bounds: [minX, maxX, minZ, maxZ], updates, theme: th };
+  if (track.theme === "schlucht") {
+    flakes = driftingFlakes(clock, { count: 160, colors: ["#e0a878", "#c98a5a"], size: 0.09, fall: 0.3, sway: 3 });
+    buildCanyon(kit);
+  } else if (track.theme === "riff") {
+    flakes = driftingFlakes(clock, { count: 420, colors: ["#d8fff8", "#a8f0ff"], size: 0.2, fall: -1.7, sway: 0.5, round: true });
+    buildReef(kit);
+  } else if (track.theme === "krater") {
+    flakes = driftingFlakes(clock, { count: 420, colors: ["#ff9a3c", "#ff5a1c", "#ffd27a"], size: 0.1, fall: -1.5, sway: 1.4 });
+    buildCrater(kit);
+  } else if (track.theme === "wald") {
     flakes = driftingFlakes(clock, { count: 260, colors: ["#d9541e", "#e8a02a", "#c23b1c", "#b98a2e"], size: 0.26, fall: 1.3, sway: 1.6 });
-    buildForest({ scene, track, rnd, clock, shadows, scatter, bounds: [minX, maxX, minZ, maxZ], updates, theme: th });
+    buildForest(kit);
   } else if (track.theme === "neon") {
     const towers = [], roofs = [];
     for (let i = 0; i < 900 && towers.length < 230; i++) {

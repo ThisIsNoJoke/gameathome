@@ -8,8 +8,10 @@ const smooth = THREE.MathUtils.smoothstep;
 const mixv = THREE.MathUtils.lerp;
 const hills = (x, z) => Math.sin(x * 0.013 + 1.3) * Math.cos(z * 0.011) * 9 + Math.sin(x * 0.031 + z * 0.024) * 4 + Math.sin(z * 0.057 - x * 0.043) * 1.6;
 
-/** Gelände schmiegt sich an die Straße und geht nach außen in Hügel über */
-export function terrainHeight(t, x, z) {
+const FOREST = { drop: 0.55, wild: (base, dist, x, z) => base + hills(x, z) * smooth(dist, 22, 90) + smooth(dist, 60, 230) * 26, blend: [6, 28] };
+
+/** Gelände schmiegt sich an die Straße und geht nach außen in freie Landschaft über */
+function terrainHeight(t, x, z, shape) {
   let best = Infinity, near = 0, sum = 0, weight = 0;
   for (let i = 0; i < t.x.length; i += 2) {
     const q = (t.x[i] - x) ** 2 + (t.z[i] - z) ** 2;
@@ -22,12 +24,12 @@ export function terrainHeight(t, x, z) {
   const dx = x - t.x[near], dz = z - t.z[near];
   const along = dx * Math.sin(h) + dz * Math.cos(h), side = -dx * Math.cos(h) + dz * Math.sin(h);
   const p = pointAt(t, near * t.step + THREE.MathUtils.clamp(along, -6, 6), THREE.MathUtils.clamp(side, -t.edge - 5, t.edge + 5));
-  const verge = p.y - 0.55 - smooth(dist, t.edge + 1, t.edge + 8) * 0.8;
-  const wild = sum / weight + hills(x, z) * smooth(dist, 22, 90) + smooth(dist, 60, 230) * 26;
-  return { y: mixv(verge, wild, smooth(dist, t.edge + 6, t.edge + 28)), dist };
+  const verge = p.y - shape.drop - smooth(dist, t.edge + 1, t.edge + 8) * 0.8;
+  const wild = shape.wild(sum / weight, dist, x, z);
+  return { y: mixv(verge, wild, smooth(dist, t.edge + shape.blend[0], t.edge + shape.blend[1])), dist };
 }
 
-function painted(g, color, shade) {
+export function painted(g, color, shade) {
   if (g.index) g = g.toNonIndexed();
   g.deleteAttribute("uv");
   const c = new THREE.Color(color), p = g.attributes.position, out = [];
@@ -97,13 +99,14 @@ function cabin() {
   return mergeGeometries(log);
 }
 
-export function buildForest({ scene, track, rnd, clock, shadows, scatter, bounds, updates, theme }) {
+/** Bodennetz mit eigener Färbung (GLSL füllt c); liefert Höhe und Abstand zur Strecke an jeder Stelle */
+export function buildLand({ scene, track, bounds, clock, shape, color, roughness = 1 }) {
   const [minX, maxX, minZ, maxZ] = bounds, M = 240;
   const x0 = minX - M, z0 = minZ - M, nx = Math.ceil((maxX - minX + 2 * M) / CELL), nz = Math.ceil((maxZ - minZ + 2 * M) / CELL);
   const height = new Float32Array((nx + 1) * (nz + 1)), away = new Float32Array(height.length);
   const pos = new Float32Array(height.length * 3), idx = [];
   for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) {
-    const k = j * (nx + 1) + i, x = x0 + i * CELL, z = z0 + j * CELL, h = terrainHeight(track, x, z);
+    const k = j * (nx + 1) + i, x = x0 + i * CELL, z = z0 + j * CELL, h = terrainHeight(track, x, z, shape);
     height[k] = h.y; away[k] = h.dist;
     pos.set([x, h.y, z], k * 3);
     if (i < nx && j < nz) idx.push(k, k + nx + 1, k + 1, k + 1, k + nx + 1, k + nx + 2);
@@ -112,21 +115,16 @@ export function buildForest({ scene, track, rnd, clock, shadows, scatter, bounds
   g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
   g.setIndex(idx);
   g.computeVertexNormals();
-  const ground = new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 1 });
+  const ground = new THREE.MeshStandardMaterial({ color: "#ffffff", roughness });
   ground.onBeforeCompile = (sh) => {
-    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vW;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvW = position;");
+    sh.uniforms.time = clock;
+    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vW, vUp;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvW = position; vUp = normal;");
     sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>
-      varying vec3 vW;
+      varying vec3 vW, vUp; uniform float time;
       float h2(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
       float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(h2(i), h2(i+vec2(1,0)), f.x), mix(h2(i+vec2(0,1)), h2(i+vec2(1,1)), f.x), f.y); }
       float f2(vec2 p){ return n2(p) * .5 + n2(p * 2.1 + 7.) * .3 + n2(p * 4.7 + 3.) * .2; }`)
-      .replace("#include <color_fragment>", `
-        vec2 q = vW.xz; float patch1 = f2(q * .06), fine = f2(q * 1.3);
-        vec3 grass = mix(vec3(.10, .15, .035), vec3(.24, .25, .06), fine);
-        vec3 litter = mix(vec3(.26, .10, .025), vec3(.50, .25, .05), f2(q * 2.3 + 5.));
-        vec3 c = mix(grass, litter, smoothstep(.42, .62, patch1 + (fine - .5) * .3));
-        vec2 cell = floor(q * 3.2); float leaf = step(.86, h2(cell)) * smoothstep(.42, .3, length(fract(q * 3.2) - .5)) * smoothstep(.5, .1, fwidth(q.x) * 3.);
-        c = mix(c, mix(vec3(.75, .22, .03), vec3(.85, .55, .08), h2(cell + 3.)), leaf * .85);
+      .replace("#include <color_fragment>", `${color}
         diffuseColor.rgb = c;`);
   };
   const land = new THREE.Mesh(g, ground);
@@ -140,6 +138,18 @@ export function buildForest({ scene, track, rnd, clock, shadows, scatter, bounds
     const y = mixv(mixv(height[k], height[k + 1], a), mixv(height[k + nx + 1], height[k + nx + 2], a), b);
     return { y, dist: away[k] };
   };
+  return heightAt;
+}
+
+export function buildForest({ scene, track, rnd, clock, shadows, scatter, bounds, updates, theme }) {
+  const [minX, maxX, minZ, maxZ] = bounds;
+  const heightAt = buildLand({ scene, track, bounds, clock, shape: FOREST, color: `
+        vec2 q = vW.xz; float patch1 = f2(q * .06), fine = f2(q * 1.3);
+        vec3 grass = mix(vec3(.10, .15, .035), vec3(.24, .25, .06), fine);
+        vec3 litter = mix(vec3(.26, .10, .025), vec3(.50, .25, .05), f2(q * 2.3 + 5.));
+        vec3 c = mix(grass, litter, smoothstep(.42, .62, patch1 + (fine - .5) * .3));
+        vec2 cell = floor(q * 3.2); float leaf = step(.86, h2(cell)) * smoothstep(.42, .3, length(fract(q * 3.2) - .5)) * smoothstep(.5, .1, fwidth(q.x) * 3.);
+        c = mix(c, mix(vec3(.75, .22, .03), vec3(.85, .55, .08), h2(cell + 3.)), leaf * .85);` });
   const spot = (margin) => [minX - margin + rnd() * (maxX - minX + margin * 2), minZ - margin + rnd() * (maxZ - minZ + margin * 2)];
 
   // Hütten zuerst, damit Bäume Abstand halten
@@ -182,7 +192,11 @@ export function buildForest({ scene, track, rnd, clock, shadows, scatter, bounds
   scatter(scene, grassTuft(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }), grass, false);
   scatter(scene, new THREE.DodecahedronGeometry(1, 0).scale(1, 0.65, 0.8), new THREE.MeshStandardMaterial({ color: "#7d7f78", roughness: 0.95, flatShading: true }), rocks, shadows);
 
-  // Sonnenstrahlen zwischen den Stämmen
+  sunRays({ scene, track, rnd, clock, theme });
+}
+
+/** Schräge Lichtbahnen neben der Strecke */
+export function sunRays({ scene, track, rnd, clock, theme }) {
   const rays = [], sun = new THREE.Vector3(...theme.sun).normalize();
   for (let s = 20; s < track.length; s += 34) {
     const side = rnd() < 0.5 ? -1 : 1, p = pointAt(track, s + rnd() * 20, side * (track.edge + 3 + rnd() * 9));
@@ -200,8 +214,8 @@ export function buildForest({ scene, track, rnd, clock, shadows, scatter, bounds
   scene.add(shaft);
 }
 
-/** Fallendes Laub bzw. Schnee; folgt jeder Kamera, ohne Rechenarbeit im Skript */
-export function driftingFlakes(clock, { count, colors, size, fall, sway }) {
+/** Fallendes Laub, Schnee, Blasen oder Glut (fall < 0 steigt auf); folgt jeder Kamera, ohne Rechenarbeit im Skript */
+export function driftingFlakes(clock, { count, colors, size, fall, sway, round = false }) {
   const seed = new Float32Array(count * 3), c = new Float32Array(count * 3), k = new THREE.Color();
   for (let i = 0; i < count; i++) {
     seed.set([Math.random() * 70, Math.random() * 30, Math.random() * 70], i * 3);
@@ -218,7 +232,8 @@ export function driftingFlakes(clock, { count, colors, size, fall, sway }) {
       void main(){ vec3 b = vec3(70., 30., 70.), q = position; float k = position.x * 7. + position.z; q.y -= time * fall * (.7 + .3 * sin(k)); q.xz += sway * vec2(sin(time * .9 + k), cos(time * .7 + k * 1.3));
         q = mod(q - cameraPosition + b * .5, b) - b * .5 + cameraPosition; vec4 m = viewMatrix * vec4(q, 1.); vC = aColor; vR = time * 2.5 + k; vA = smoothstep(35., 22., -m.z) * smoothstep(1.5, 4., -m.z);
         gl_Position = projectionMatrix * m; gl_PointSize = size * scale / max(-m.z, 1.); }`,
-    fragmentShader: `varying vec3 vC; varying float vA, vR; void main(){ vec2 p = gl_PointCoord - .5; p = mat2(cos(vR), -sin(vR), sin(vR), cos(vR)) * p; p.y *= 1.4 + sin(vR * 1.3) * .7; if (length(p) > .42) discard; gl_FragColor = vec4(vC, vA); }`,
+    fragmentShader: round ? `varying vec3 vC; varying float vA; void main(){ float r = length(gl_PointCoord - .5) * 2.; if (r > 1.) discard; gl_FragColor = vec4(vC, vA * (.25 + .75 * smoothstep(.55, .95, r) + smoothstep(.3, .0, length(gl_PointCoord - vec2(.35)))));  }`
+      : `varying vec3 vC; varying float vA, vR; void main(){ vec2 p = gl_PointCoord - .5; p = mat2(cos(vR), -sin(vR), sin(vR), cos(vR)) * p; p.y *= 1.4 + sin(vR * 1.3) * .7; if (length(p) > .42) discard; gl_FragColor = vec4(vC, vA); }`,
   }));
   p.frustumCulled = false;
   return p;

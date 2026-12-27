@@ -177,7 +177,7 @@ function updateSled(k, index, count, time, dt) {
   let s = sleds.get(k.id);
   if (s && s.key !== sledKey(k)) { s.dispose(); s = null; }
   if (!s) {
-    s = makeSled(k, QUALITY[quality].shadows, world.theme.vehicle);
+    s = makeSled(k, QUALITY[quality].shadows, world.theme.country);
     Object.assign(s, { lean: 0, yaw: 0, pitch: 0, roll: 0, flame: 0.3, trickAt: -9, phase: Math.random() * 6 });
     world.scene.add(s.root, s.under);
     sleds.set(k.id, s);
@@ -237,9 +237,9 @@ function updateSled(k, index, count, time, dt) {
       const p = at(1.2, k.drift * 1.2, 0.3), c = DRIFT_COLORS[k.lvl];
       for (let n = 0; n < 1 + k.lvl; n++) fx.emit(p.x, p.y, p.z, fwd[0] * back * 0.6 - side[0] * k.drift * 5 + r() * 5, 2 + Math.random() * 4.5, fwd[1] * back * 0.6 - side[1] * k.drift * 5 + r() * 5, c, 0.4, 0.3 + k.lvl * 0.1, 14);
     }
-    if (s.car && !k.air && k.v > 12 && Math.random() < (Math.abs(k.d ?? 0) > track.halfWidth ? 0.9 : 0.12)) { // aufgewirbeltes Laub
+    if (s.car && !k.air && k.v > 12 && Math.random() < (Math.abs(k.d ?? 0) > track.halfWidth ? 0.9 : 0.12)) { // aufgewirbeltes Laub bzw. Sand
       const p = at(1.6, r() * 1.8, 0.2);
-      fx.emit(p.x, p.y, p.z, fwd[0] * back * 0.7 + r() * 5, 2 + Math.random() * 3, fwd[1] * back * 0.7 + r() * 5, Math.random() < 0.5 ? "#a8400f" : "#a86a10", 0.8, 0.22, 6);
+      fx.emit(p.x, p.y, p.z, fwd[0] * back * 0.7 + r() * 5, 2 + Math.random() * 3, fwd[1] * back * 0.7 + r() * 5, world.theme.dust[Math.random() < 0.5 ? 0 : 1], 0.8, 0.22, 6);
     }
     if (k.spin > 0 && Math.random() < 0.5) { const p = at(0, r() * 2, 1.8); fx.emit(p.x, p.y, p.z, r() * 4, 3, r() * 4, "#ffd166", 0.5, 0.4); }
   }

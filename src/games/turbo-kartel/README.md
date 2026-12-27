@@ -1,6 +1,6 @@
 # Turbo Kartel
 
-3D-Rennen mit Schwebeschlitten, im Herbstwald mit offenen Roadstern auf der Landstraße: Der Fernseher zeigt den Splitscreen, die Handys sind die Controller.
+3D-Rennen mit Schwebeschlitten, in Herbstwald und Glutschlucht mit offenen Roadstern auf der Landstraße: Der Fernseher zeigt den Splitscreen, die Handys sind die Controller.
 Strecken, Figuren, Module und Musik sind Eigenentwicklungen und entstehen im Code (keine Bild- oder Tondateien).
 
 ## Spielen
@@ -25,7 +25,8 @@ Controller am Laptop testen: `pad.html?room=ABCD`, Pfeiltasten, Leertaste (Drift
 | `track.ts` | Strecken und ihre Mathematik, von Server und TV gemeinsam genutzt |
 | `engine.ts` | Rennlogik und Bots, ohne Netzwerk (30 Ticks/s) |
 | `host.ts` | Räume, Wiederverbinden, Nachrichten |
-| `client/tv.js` | Netzwerk, Kameras, Splitscreen; dazu `world` und `forest` (Kulisse), `sled` und `roadster` (Fahrzeuge), `fx`, `hud`, `audio` |
+| `client/tv.js` | Netzwerk, Kameras, Splitscreen; dazu `world`, `forest` und `scenery` (Kulissen), `sled` und `roadster` (Fahrzeuge), `fx`, `hud`, `audio` |
 | `public/games/turbo-kartel/pad.html` | Controller, ohne Build |
 
-Neue Strecke: Eintrag in `TRACKS` in `track.ts`. Die Tests prüfen Kurvenradien, Überschneidungen und ob Bots ins Ziel kommen.
+Strecken: Dämmerinseln, Neonhafen, Polarlicht-Pass, Herbstwald, Glutschlucht, Perlengrund, Aschekrater.
+Neue Strecke: Eintrag in `TRACKS` in `track.ts`, Farben in `THEMES` in `client/world.js`, Kulisse in `client/scenery.js`. Die Tests prüfen Kurvenradien, Überschneidungen und ob Bots ins Ziel kommen.

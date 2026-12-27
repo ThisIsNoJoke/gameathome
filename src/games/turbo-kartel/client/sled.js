@@ -207,8 +207,7 @@ function buildSled(body, paint, lit) {
   bake(body);
 }
 
-export function makeSled(k, shadows, vehicle = "sled") {
-  const car = vehicle === "roadster";
+export function makeSled(k, shadows, car = false) {
   const root = new THREE.Group(); // Position + Fahrtrichtung + Fahrbahnneigung
   root.rotation.order = "YXZ";
   const body = new THREE.Group(); // Lehnen, Driften, Schleudern
