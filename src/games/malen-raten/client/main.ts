@@ -3,7 +3,7 @@ import { buzz, esc } from "../../../kit/client";
 import { H, OPTIONS, W, type Ink, type OptionKey, type StateMsg } from "../room";
 import { INKS, Paper, SIZES } from "./paper";
 
-const WHO = ["#e8323c", "#2348d8", "#1f9d4d", "#d9650a", "#8b3fd6", "#0b8a94", "#c2247f", "#8a5430", "#4a5bd0", "#5c7a10", "#a3324b", "#4b5563"];
+const WHO = ["#ff6b5a", "#5fb4ff", "#ffd24a", "#c79bff", "#ff9d45", "#58e0d2", "#ff8fc7", "#b6e05a", "#8f9dff", "#e8c39a", "#ff5c93", "#d5dde0"];
 const ICON = {
   fill: `<svg viewBox="0 0 24 24"><path d="M5 12 12 5l7 7-7 7zM12 5 9 2M5 12h14"/><path d="M21 16c1 2 1 4-.5 4s-1.500-2 .5-4z" fill="currentColor"/></svg>`,
   undo: `<svg viewBox="0 0 24 24"><path d="M9 5 4 10l5 5M4 10h10a5 5 0 0 1 0 10h-3"/></svg>`,
@@ -100,13 +100,13 @@ function door(): void {
 const readName = () => { name = ($<HTMLInputElement>("#name")?.value ?? name).trim().slice(0, 14); };
 
 function lobby(): void {
-  const l = s!, enough = l.players.filter((p) => p.on).length >= 2, boss = l.players.find((p) => p.on);
+  const l = s!, enough = l.players.filter((p) => p.on).length >= 2, boss = l.players.find((p) => p.on), code = qr ? `<div class="qr">${qr}<p>Scannen zum Mitspielen</p></div>` : "";
   page.innerHTML = `<section class="card lobby"><header><h1>Malen und Raten</h1><span>Raum <b>${l.code}</b></span></header>
     <div class="cols"><div><h2>Mit dabei</h2><ul class="crowd">${l.players.map((p, i) => `<li class="${i === l.you ? "me" : ""} ${p.on ? "" : "off"}">${dot(p.color)}${esc(p.name)}</li>`).join("") || "<li>Noch niemand</li>"}</ul>
       ${l.you < 0 && !watch ? "<p>Alle Plätze sind belegt. Du schaust zu.</p>" : ""}</div>
     <div class="opts">${(Object.keys(OPTIONS) as OptionKey[]).map((k) => `<fieldset ${l.boss ? "" : "disabled"}><legend>${OPTIONS[k].label}</legend>${OPTIONS[k].values.map(([v, t]) => `<button data-set="${k}" data-v="${v}" aria-pressed="${l.settings[k] === v}">${t}</button>`).join("")}</fieldset>`).join("")}</div>
-    ${qr && (watch || l.boss) ? `<div class="qr">${qr}<p>Scannen zum Mitspielen</p></div>` : ""}</div>
-    <footer>${l.boss && enough ? `<button class="go" data-do="start">Los geht's</button>` : `<p>${enough ? `${esc(boss?.name ?? "")} startet das Spiel.` : "Es braucht mindestens zwei, ab drei macht es richtig Spaß."}</p>`}</footer>
+    ${watch ? code : ""}</div>
+    <footer>${l.boss && enough ? `<button class="go" data-do="start">Los geht's</button>` : `<p>${enough ? `${esc(boss?.name ?? "")} startet das Spiel.` : "Es braucht mindestens zwei, ab drei macht es richtig Spaß."}</p>`}</footer>${watch || !l.boss ? "" : code}
     <details ${watch ? "hidden" : ""}><summary>So wird gespielt</summary><p>Reihum malt jeder einen Begriff. Alle anderen tippen, was es ist. Wer schnell richtig liegt, bekommt mehr Punkte, und auch der Maler verdient mit, je besser geraten wird. Buchstaben und Zahlen zu malen ist geschummelt.</p></details></section>`;
 }
 

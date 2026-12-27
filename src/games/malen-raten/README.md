@@ -18,4 +18,4 @@
 | `client/main.ts` | Oberfläche |
 
 Das Wort schickt der Server nur an Geräte, die es kennen dürfen. Darum nutzt das Spiel nicht die Räume aus `src/kit/`.
-Schrift: Londrina Solid (OFL 1.1).
+Aussehen: Grün der Startseite, Glasflächen, Systemschrift.
