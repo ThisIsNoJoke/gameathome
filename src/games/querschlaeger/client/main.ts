@@ -7,13 +7,15 @@ type Snap = { g?: string; tm: number; sc: number[]; over: boolean; win: number; 
 type Intro = { w: number; h: number; g: string; tint: string; name: string; goal: number; mode: string };
 type G = CanvasRenderingContext2D;
 const FONT = '"Saira Stencil One", system-ui, sans-serif';
-const PICK = ["", "Flummi", "Fächer", "Brocken", "Schild", "Turbo", "Repariert"];
-const PICK_COLOR = ["", "#6df07a", "#ffd02e", "#ff6a4a", "#7cc4ff", "#ff9df0", "#ffffff"];
+const PICK = ["", "Flummi", "Fächer", "Brocken", "Rakete", "Lenkrakete", "Mine", "Schild", "Turbo", "Repariert"];
+const PICK_COLOR = ["", "#6df07a", "#ffd02e", "#ff6a4a", "#ff9a3c", "#c9a2ff", "#ff5470", "#7cc4ff", "#ff9df0", "#ffffff"];
 /** Boden, Bodenmuster, Wand oben, Wandseite */
 const TINT: Record<string, string[]> = {
   werk: ["#6c7378", "#626a6f", "#c9c4b6", "#837d70"], gras: ["#6f9457", "#668b4f", "#d9cfb4", "#8c8064"], nacht: ["#4a5378", "#434c70", "#aab6e0", "#5a6592"],
   sand: ["#d3b27a", "#caa86e", "#9b5f43", "#6b3d2b"], neon: ["#2c3040", "#282c3a", "#5de0c8", "#23806f"],
 };
+/** Abpraller in der Zielhilfe je Geschoss; -1 = keine */
+const GUIDE = [2, 2, 1, 1, 0, 0, -1];
 const disc = (g: G, x: number, y: number, r: number, c: string) => { g.fillStyle = c; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
 const box = (g: G, x: number, y: number, w: number, h: number, r: number, c: string) => { g.fillStyle = c; g.beginPath(); g.roundRect(x, y, w, h, r); g.fill(); };
 const hash = (x: number, y: number) => { const r = Math.sin(x * 127.1 + y * 311.7) * 43758.5; return r - Math.floor(r); };
@@ -65,7 +67,13 @@ class PanzerView implements View<Snap> {
     for (const e of s.ev) {
       const [k, n, m] = e as [string, number, number], p = s.p[n];
       if (k === "shot") { this.kick[n] = 1; const x = p[0] + Math.cos(p[3]) * 0.75, y = p[1] + Math.sin(p[3]) * 0.75; this.bits.burst(x, y, 6, 4, ["#fff2b0", "#ffb52e"], 0.14, 0.2); this.smoke.burst(x, y, 3, 1, ["rgba(230,230,225,.7)"], 0.3, 0.5); sound("noise", m === 3 ? 900 : 1600, 120, m === 3 ? 0.3 : 0.16, 0.22); sound("triangle", m === 1 ? 420 : 200, 60, 0.12, 0.25); }
-      else if (k === "wall") { this.bits.burst(n, m, 5, 5, ["#fff", "#ffe28a"], 0.1, 0.25); sound("sine", 900 + Math.random() * 500, 1500, 0.06, 0.05); }
+      else if (k === "mine") sound("square", 160, 90, 0.12, 0.12);
+      else if (k === "boom") {
+        const r = Number(e[3]);
+        this.shake = Math.min(1, this.shake + 0.45); this.rings.push({ x: n, y: m, left: 0.35, r });
+        this.bits.burst(n, m, 24, 7, ["#fff2b0", "#ffb52e", "#ff6a2e"], 0.24, 0.5); this.smoke.burst(n, m, 9, 1.8, ["rgba(60,58,56,.7)", "rgba(120,116,110,.55)"], 0.6, 1.1);
+        sound("noise", 1000, 60, 0.5, 0.4); sound("triangle", 140, 35, 0.35, 0.3);
+      } else if (k === "wall") { this.bits.burst(n, m, 5, 5, ["#fff", "#ffe28a"], 0.1, 0.25); sound("sine", 900 + Math.random() * 500, 1500, 0.06, 0.05); }
       else if (k === "clash") { this.bits.burst(n, m, 10, 6, ["#fff", "#ffd76a"], 0.13, 0.3); sound("square", 1200, 300, 0.1, 0.08); }
       else if (k === "wood") { this.bits.burst((n % this.m.w) + 0.5, Math.floor(n / this.m.w) + 0.5, 14, 5, ["#c08a4c", "#7b4e27", "#e0b070"], 0.22, 0.6); sound("noise", 1400, 200, 0.25, 0.3); }
       else if (k === "hit") { this.bits.burst(p[0], p[1], 10, 5, ["#ffb52e", "#fff", "#555"], 0.15, 0.4); sound("square", 220, 90, 0.14, 0.18); if (n === l.you) { buzz(50); this.shake = Math.max(this.shake, 0.5); } }
@@ -81,6 +89,7 @@ class PanzerView implements View<Snap> {
       else if (k === "spawn") this.last[n] = [];
       else if (k === "win") [392, 523, 659, 784].forEach((f, i) => sound("square", f, f, 0.2, 0.08, i * 0.12));
     }
+    for (const q of s.b) if (q[3] === 4 || q[3] === 5) this.smoke.burst(q[1] - Math.cos(q[5]) * 0.3, q[2] - Math.sin(q[5]) * 0.3, 1, 0.3, ["rgba(225,222,215,.55)"], 0.26, 0.6);
     // Kettenspuren
     s.p.forEach((p, i) => {
       const o = this.last[i];
@@ -108,19 +117,31 @@ class PanzerView implements View<Snap> {
     g.restore();
     const back = (this.kick[i] ?? 0) * 0.13;
     g.rotate(aim);
-    const fat = p[9] === 3 ? 0.13 : 0.085;
+    const fat = p[9] >= 3 && p[9] < 6 ? 0.13 : 0.085;
     box(g, 0.05 - back, -fat, 0.62, fat * 2, 0.03, "#2c3036"); box(g, 0.05 - back, -fat, 0.6, fat * 1.1, 0.03, "#6b727a"); box(g, 0.58 - back, -fat - 0.03, 0.12, fat * 2 + 0.06, 0.03, p[9] ? PICK_COLOR[p[9]] : "#2c3036");
     disc(g, -0.02, 0.02, 0.255, shade(c, -0.4)); disc(g, -0.02, 0, 0.24, shade(c, 0.12)); disc(g, -0.04, 0, 0.13, "#22262b"); disc(g, -0.04, 0, 0.1, own);
     g.restore();
     if (p[6]) { g.strokeStyle = "#9fdcff"; g.lineWidth = 0.06; g.globalAlpha = 0.65 + 0.25 * Math.sin(this.clock * 6); g.beginPath(); g.arc(x, y, 0.66, 0, 7); g.stroke(); g.globalAlpha = 1; }
   }
 
+  private rocket(g: G, c: string, z: number): void {
+    g.save(); g.scale(z, z);
+    g.fillStyle = "#191b1e"; g.beginPath(); g.moveTo(-0.24, -0.17); g.lineTo(-0.06, -0.07); g.lineTo(-0.06, 0.07); g.lineTo(-0.24, 0.17); g.fill();
+    box(g, -0.22, -0.085, 0.34, 0.17, 0.03, "#eef0ea"); g.fillStyle = c; g.fillRect(-0.12, -0.085, 0.09, 0.17);
+    g.beginPath(); g.moveTo(0.11, -0.085); g.lineTo(0.27, 0); g.lineTo(0.11, 0.085); g.fill();
+    g.restore();
+  }
+  private mine(g: G, c: string, lit: boolean): void {
+    g.fillStyle = "#191b1e"; for (let k = 0; k < 8; k++) { g.save(); g.rotate((k * Math.PI) / 4); g.fillRect(-0.035, -0.29, 0.07, 0.58); g.restore(); }
+    disc(g, 0, 0, 0.21, "#3a4047"); disc(g, 0, 0, 0.15, c); disc(g, 0, 0, 0.07, lit ? "#fff" : "#191b1e");
+  }
+
   /** Flugbahn mit Abprallern als Punkte: zeigt, wohin der eigene Schuss geht */
-  private preview(g: G, x: number, y: number, a: number): void {
+  private preview(g: G, x: number, y: number, a: number, most: number): void {
     const wall = (u: number, v: number) => { const c = this.grid[Math.floor(v) * this.m.w + Math.floor(u)] ?? "#"; return c === "#" || c === "x"; };
     let px = x + Math.cos(a) * 0.6, py = y + Math.sin(a) * 0.6, dx = Math.cos(a) * 0.1, dy = Math.sin(a) * 0.1, bounces = 0;
-    if (wall(px, py)) return;
-    for (let i = 0; i < 150 && bounces < 2; i++) {
+    if (most < 0 || wall(px, py)) return;
+    for (let i = 0; i < 150 && bounces <= most - (most === 2 ? 1 : 0); i++) {
       const nx = px + dx, ny = py + dy;
       if (wall(nx, ny)) { const hx = wall(nx, py), hy = wall(px, ny); if (hx || !hy) dx = -dx; if (hy || !hx) dy = -dy; bounces++; continue; }
       px = nx; py = ny;
@@ -148,8 +169,10 @@ class PanzerView implements View<Snap> {
       if (n === 1) { disc(g, 0, 0.05, 0.13, c); g.lineWidth = 0.05; g.beginPath(); g.arc(0, -0.05, 0.22, 3.6, 5.8); g.stroke(); }
       else if (n === 2) { g.lineWidth = 0.08; g.beginPath(); for (const q of [-0.6, 0, 0.6]) { g.moveTo(0, 0.18); g.lineTo(Math.sin(q) * 0.36, 0.18 - Math.cos(q) * 0.36); } g.stroke(); }
       else if (n === 3) disc(g, 0, 0, 0.21, c);
-      else if (n === 4) { g.fillStyle = c; g.beginPath(); g.moveTo(0, -0.24); g.lineTo(0.2, -0.14); g.quadraticCurveTo(0.18, 0.14, 0, 0.24); g.quadraticCurveTo(-0.18, 0.14, -0.2, -0.14); g.fill(); }
-      else if (n === 5) { g.lineWidth = 0.08; g.lineJoin = "round"; g.beginPath(); for (const q of [-0.16, 0.04]) { g.moveTo(q, -0.16); g.lineTo(q + 0.15, 0); g.lineTo(q, 0.16); } g.stroke(); }
+      else if (n === 4 || n === 5) { g.rotate(-Math.PI / 4); this.rocket(g, c, 1); if (n === 5) { g.lineWidth = 0.04; g.beginPath(); g.arc(0, 0, 0.27, 0, 7); g.stroke(); } }
+      else if (n === 6) this.mine(g, c, true);
+      else if (n === 7) { g.fillStyle = c; g.beginPath(); g.moveTo(0, -0.24); g.lineTo(0.2, -0.14); g.quadraticCurveTo(0.18, 0.14, 0, 0.24); g.quadraticCurveTo(-0.18, 0.14, -0.2, -0.14); g.fill(); }
+      else if (n === 8) { g.lineWidth = 0.08; g.lineJoin = "round"; g.beginPath(); for (const q of [-0.16, 0.04]) { g.moveTo(q, -0.16); g.lineTo(q + 0.15, 0); g.lineTo(q, 0.16); } g.stroke(); }
       else { g.fillStyle = "#e8413c"; g.fillRect(-0.07, -0.21, 0.14, 0.42); g.fillRect(-0.21, -0.07, 0.42, 0.14); }
       g.restore();
     }
@@ -160,12 +183,19 @@ class PanzerView implements View<Snap> {
       this.me = { x: q[0], y: q[1] };
       if (!Number.isNaN(this.aimNow)) q[3] = this.aimNow; // eigenes Rohr sofort, ohne Umweg über den Server
       g.strokeStyle = "#fff"; g.globalAlpha = 0.7; g.lineWidth = 0.05; g.setLineDash([0.22, 0.16]); g.lineDashOffset = -this.clock * 0.4; g.beginPath(); g.arc(q[0], q[1], 0.72, 0, 7); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
-      if (!b.over) this.preview(g, q[0], q[1], q[3]);
+      if (!b.over) this.preview(g, q[0], q[1], q[3], GUIDE[you[9]] ?? 2);
     }
     this.kick = this.kick.map((v) => Math.max(0, v - dt * 7));
     b.p.forEach((p, i) => { if (p[4] && !(p[8] && l.you >= 0 && l.seats[i]?.team !== l.seats[l.you]?.team)) this.tank(g, i, p, pos[i][0], pos[i][1], pos[i][2], pos[i][3]); });
     for (const q of b.b) {
       const o = a.b.find((v) => v[0] === q[0]), x = o ? mix(o[1], q[1], t) : q[1], y = o ? mix(o[2], q[2], t) : q[2], c = TEAM[q[4]].color, r = q[3] === 3 ? 0.2 : 0.13;
+      if (q[3] >= 4) {
+        g.save(); g.translate(x, y);
+        if (q[3] === 6) this.mine(g, c, this.clock % 0.8 < 0.4);
+        else { g.rotate(o ? mixAngle(o[5], q[5], t) : q[5]); g.fillStyle = "#ffd76a"; g.beginPath(); g.moveTo(-0.24, -0.08); g.lineTo(-0.45 - Math.random() * 0.2, 0); g.lineTo(-0.24, 0.08); g.fill(); this.rocket(g, c, 1.25); }
+        g.restore();
+        continue;
+      }
       if (o) { g.strokeStyle = c; g.globalAlpha = 0.45; g.lineWidth = r * 1.5; g.lineCap = "round"; g.beginPath(); g.moveTo(x - (q[1] - o[1]) * 1.6, y - (q[2] - o[2]) * 1.6); g.lineTo(x, y); g.stroke(); g.globalAlpha = 1; }
       disc(g, x, y, r + 0.05, "#191b1e"); disc(g, x, y, r, c); disc(g, x, y, r * 0.5, "#fff");
     }
@@ -224,6 +254,7 @@ runGame<Snap>({
     "Granaten prallen zweimal ab und treffen <b>auch dich selbst</b>. Die weißen Punkte zeigen die Bahn.",
     "Ein Panzer hält drei Treffer aus. Holz zerbricht, über Wasser kann man schießen, Gebüsch versteckt dich, solange du nicht feuerst.",
     "Kisten: <b>Flummi</b> prallt sechsmal ab, <b>Fächer</b> schießt drei auf einmal, <b>Brocken</b> trifft doppelt, dazu Schild, Turbo und Reparatur.",
+    "<b>Rakete</b> explodiert beim Aufprall, <b>Lenkrakete</b> folgt sichtbaren Gegnern, <b>Mine</b> wartet auf den Nächsten. Raketen und Minen kann man abschießen.",
   ],
   preview(option, value) {
     const m = option === "map" ? MAPS.find((q) => q.id === value) : undefined;

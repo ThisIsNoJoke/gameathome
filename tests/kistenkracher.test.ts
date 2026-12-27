@@ -16,10 +16,11 @@ function lab(): Kistenkracher {
 }
 
 test("Spielfelder: alles ist erreichbar, Startplätze lassen eine Flucht zu", () => {
-  for (const kind of ["labyrinth", "gitter", "hallen"]) for (const n of [2, 4, 8]) for (let seed = 1; seed < 12; seed++) {
+  for (const kind of ["labyrinth", "gitter", "hallen"]) for (const n of [2, 4, 6, 8]) for (let seed = 1; seed < 80; seed++) {
     const a = buildArena(kind, n, seed), seen = new Set([a.spawns[0].y * a.w + a.spawns[0].x]);
     for (const c of seen) for (const [dx, dy] of DIRS) { const q = c + dx + dy * a.w; if (a.grid[q] !== "#") seen.add(q); }
     expect(a.grid.filter((c) => c !== "#").length).toBe(seen.size);
+    expect([a.w, a.h]).toEqual(n > 4 ? [23, 15] : [19, 13]);
     expect(a.spawns.length).toBe(n);
     expect(a.grid.includes("x") && a.grid.includes("o")).toBe(true);
     for (const s of a.spawns) expect(DIRS.some(([dx, dy]) => a.grid[(s.y + dy) * a.w + s.x + dx] === " ")).toBe(true);
@@ -78,7 +79,7 @@ test("Eigene Bombe erwischt einen, Schild rettet einmal, Kettenreaktion", () => 
 
 test("Computer spielen ganze Partien zu Ende und sprengen sich selten selbst", () => {
   let selfAll = 0, all = 0;
-  for (const [n, map] of [[4, "labyrinth"], [8, "gitter"], [3, "hallen"]] as const) {
+  for (const [n, map] of [[6, "labyrinth"], [8, "gitter"], [3, "hallen"]] as const) {
     const g = new Kistenkracher(seats(n, 3), { map, wins: "3" }, rng(n * 77));
     let t = 0, self = 0, deaths = 0;
     while (!g.over && t++ < TICK_RATE * 60 * 40) {

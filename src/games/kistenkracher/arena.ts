@@ -34,7 +34,8 @@ function maze(a: Arena, rnd: () => number): void {
 }
 
 export function buildArena(kind: string, players: number, seed: number): Arena {
-  const w = players > 4 ? 19 : 15, h = players > 4 ? 13 : 11, rnd = rng(seed), mx = Math.floor(w / 4) * 2 + 1, my = Math.floor(h / 4) * 2 + 1;
+  // Ungerade Maße, sonst geht das Raster aus Wänden und Gängen nicht auf
+  const w = players > 4 ? 23 : 19, h = players > 4 ? 15 : 13, rnd = rng(seed), mx = Math.floor(w / 4) * 2 + 1, my = Math.floor(h / 4) * 2 + 1;
   const a: Arena = { w, h, grid: [], spawns: [[1, 1], [w - 2, h - 2], [w - 2, 1], [1, h - 2], [mx, 1], [mx, h - 2], [1, my], [w - 2, my]].slice(0, players).map(([x, y]) => ({ x, y })) };
   const at = (x: number, y: number) => y * w + x;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -48,6 +49,7 @@ export function buildArena(kind: string, players: number, seed: number): Arena {
     const cx = (w - 1) / 2, cy = (h - 1) / 2;
     for (let y = 1; y < h - 1; y++) if (y !== 3 && y !== h - 4 && Math.abs(y - cy) > 1) a.grid[at(cx, y)] = "#";
     for (let x = 1; x < w - 1; x++) if (x !== 3 && x !== w - 4 && Math.abs(x - cx) > 1) a.grid[at(x, cy)] = "#";
+    for (const dx of [-1, 1]) for (const dy of [-1, 1]) a.grid[at(cx + dx, cy + dy)] = " "; // sonst kann die Mitte zugemauert sein
     for (const s of a.spawns) a.grid[at(s.x, s.y)] = " ";
   }
   // Rund um die Startplätze bleibt frei: weit genug, um der ersten eigenen Bombe zu entkommen
