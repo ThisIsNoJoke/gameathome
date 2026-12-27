@@ -3,13 +3,14 @@ import {
   AGE_NAMES, BOT_LEVELS, BUILD_ORDER, BUILDINGS, NODES, SHOUTS, TEAM_COLORS, TECHS, UNITS, WONDER_SECONDS, TICK_RATE,
   type BuildingType, type Cost, type TechType, type UnitType,
 } from "../defs";
-import type { LobbyMsg, SnapMsg, StartMsg } from "../host";
+import type { LobbyMsg, SnapMsg, StartMsg, TvMsg } from "../host";
 import type { Command } from "../sim";
 import { isMuted, play, toggleMute, unlock, type Sound } from "./audio";
 import { loadAssets } from "./assets";
 import { local, online, roomCode, type Link } from "./net";
 import { Scene } from "./scene";
 import { State, type VBuilding, type VUnit } from "./state";
+import { Television } from "./tv";
 
 const $ = (id: string) => document.getElementById(id)!;
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -18,9 +19,10 @@ const canvas = $("view") as HTMLCanvasElement;
 const hud = $("hud"), panel = $("panel"), screen = $("screen"), pop = $("pop"), feed = $("feed");
 
 const scene = new Scene(canvas);
+const tv = new Television($("tv"));
 const S = new State();
 let link: Link | null = null;
-let mode: "menu" | "lobby" | "game" = "menu";
+let mode: "menu" | "lobby" | "game" | "tv" = "menu";
 let demo = false;
 let watching = params.get("watch") === "1";
 let room = (params.get("room") ?? "").toUpperCase().slice(0, 4);
@@ -44,7 +46,7 @@ const send = (cmd: Command) => link?.send({ t: "cmd", cmd });
 
 // ---------- Startseite ----------
 function menu(): void {
-  mode = "menu"; hud.hidden = true; pop.hidden = true; lobby = null;
+  mode = "menu"; hud.hidden = true; pop.hidden = true; lobby = null; tv.close();
   screen.innerHTML = `<div class="start">
     <h1>Winterreich</h1>
     <p class="lead">Baue dein Dorf im Schnee, sammle Vorräte und erobere die Rathäuser der anderen.</p>
@@ -109,7 +111,7 @@ declare const qrcode: undefined | ((v: number, l: string) => { addData(s: string
 function drawLobby(): void {
   const l = lobby;
   if (!l || demo) return;
-  mode = "lobby"; hud.hidden = true; pop.hidden = true;
+  mode = "lobby"; hud.hidden = true; pop.hidden = true; tv.close();
   let qr = "";
   if (!link!.local && joinUrl && typeof qrcode === "function") { const q = qrcode(0, "M"); q.addData(joinUrl); q.make(); qr = q.createSvgTag({ scalable: true, margin: 0 }); }
   const teams = l.seats.some((s, i) => l.seats.some((q, j) => j !== i && q.team === s.team));
@@ -144,6 +146,7 @@ function receive(m: Record<string, unknown> & { t: string }): void {
     case "err": lobbyErr = String(m.msg); drawLobby(); break;
     case "start": begin(m as unknown as StartMsg); break;
     case "s": snap(m as unknown as SnapMsg); break;
+    case "tv": television(m as unknown as TvMsg); break;
   }
 }
 
@@ -159,9 +162,17 @@ function begin(m: StartMsg): void {
   mode = "game"; screen.innerHTML = ""; hud.hidden = false;
   const team = m.players[Math.max(0, m.you)].color;
   if (iconTeam !== team) { icons = scene.portraits(team); iconTeam = team; }
-  document.body.classList.toggle("watch", m.you < 0);
+  tv.close();
   play("tune");
   lastPanel = lastQuick = lastRes = "";
+}
+
+/** Fernseher und Zuschauer: Eckdaten und Karte statt 3D-Ansicht */
+function television(m: TvMsg): void {
+  S.you = -1; S.players = m.players; S.stats = m.pl; S.tick = m.k;
+  if (mode !== "tv") { mode = "tv"; ended = false; screen.innerHTML = ""; hud.hidden = pop.hidden = true; tv.open(); play("tune"); }
+  tv.show(m);
+  for (const v of m.v) event(v);
 }
 
 function snap(m: SnapMsg): void {
@@ -179,13 +190,12 @@ const loud = (x: number, y: number) => Math.max(0, 1 - Math.hypot(x - scene.targ
 const at = (s: Sound, x: number, y: number) => { if (!demo) play(s, loud(x, y)); };
 
 let pings: { x: number; y: number; t: number; color: string }[] = [];
-let action = { x: 0, y: 0, t: -99 };
 
 function event(v: (string | number)[]): void {
   const [k, a, b, c, d, e, f] = v as [string, never, never, never, never, never, never];
   switch (k) {
-    case "shot": scene.shoot(a, b, c, d, e, f, Number(e) ? 1.2 : S.buildingAt(a, b) ? 2.4 : 0.7); at(Number(e) ? "boom" : "arrow", a, b); action = { x: c, y: d, t: scene.time }; break;
-    case "die": scene.burst(b, c, 12, [0.95, 0.97, 1], 1); at("die", b, c); action = { x: b, y: c, t: scene.time }; break;
+    case "shot": scene.shoot(a, b, c, d, e, f, Number(e) ? 1.2 : S.buildingAt(a, b) ? 2.4 : 0.7); at(Number(e) ? "boom" : "arrow", a, b); break;
+    case "die": scene.burst(b, c, 12, [0.95, 0.97, 1], 1); at("die", b, c); break;
     case "fall": for (let i = 0; i < 4; i++) scene.burst(Number(b) + (Math.random() - 0.5) * Number(d), Number(c) + (Math.random() - 0.5) * Number(d), 14, i % 2 ? [0.5, 0.4, 0.33] : [0.9, 0.93, 1], 2, 0.8); scene.shake = Math.max(scene.shake, 0.25 * loud(b, c)); at("fall", b, c); break;
     case "sleigh": scene.fly(c); if (!demo) { say("Der Schlitten kommt! Schnapp dir die Geschenke in der Mitte.", "good"); play("sleigh"); pings.push({ x: a, y: b, t: scene.time, color: "#ffd05a" }); } break;
   }
@@ -212,8 +222,9 @@ function say(text: string, cls = "", jump?: { x: number; y: number }, html = fal
   el.className = cls;
   if (html) el.innerHTML = text; else el.textContent = text;
   if (jump) el.onclick = () => focusOn(jump.x, jump.y);
-  feed.append(el);
-  while (feed.children.length > 4) feed.firstChild!.remove();
+  const list = mode === "tv" ? tv.feed : feed;
+  list.append(el);
+  while (list.children.length > (mode === "tv" ? 2 : 4)) list.firstChild!.remove();
   setTimeout(() => el.remove(), cls === "alarm" ? 7000 : 5000);
 }
 
@@ -226,7 +237,7 @@ function finish(team: number, why: string): void {
   const names = S.players.filter((p) => p.team === team).map((p) => p.name).join(" und ");
   setTimeout(() => {
     if (!ended) return;
-    hud.hidden = true;
+    hud.hidden = true; tv.close();
     const rows = S.players.map((p, i) => `<tr><td><span class="sw" style="background:${TEAM_COLORS[p.color]}"></span>${esc(p.name)}</td>${[3, 4, 5, 6].map((k) => `<td>${S.stats[i]?.[k] ?? 0}</td>`).join("")}</tr>`).join("");
     screen.innerHTML = `<div class="card one"><h2>${won ? "Gewonnen!" : S.you >= 0 ? "Verloren" : `${esc(names)} gewinnt`}</h2>
       <p class="hint" style="margin:0 0 6px">${esc(why)}.${won ? "" : S.you >= 0 ? ` Sieger: ${esc(names)}.` : ""}</p>
@@ -615,14 +626,12 @@ function drawPanel(): void {
 
 function drawBars(): void {
   const m = S.me;
-  const r = S.you < 0
-    ? S.players.map((p, i) => `<span style="min-width:0;${S.stats[i]?.[1] ? "" : "opacity:.4"}"><i style="width:12px;height:12px;border-radius:50%;background:${TEAM_COLORS[p.color]}"></i>${esc(p.name)} ${S.stats[i]?.[2] ?? 0}</span>`).join("")
-    : `<span><img src="${icons.food}" alt="Nahrung">${m.food}</span><span><img src="${icons.wood}" alt="Holz">${m.wood}</span><span><img src="${icons.gold}" alt="Gold">${m.gold}</span><span class="${m.pop >= m.cap ? "full" : ""}"><img src="${icons.villager}" alt="Einwohner">${m.pop}/${m.cap}</span>`;
+  const r = `<span><img src="${icons.food}" alt="Nahrung">${m.food}</span><span><img src="${icons.wood}" alt="Holz">${m.wood}</span><span><img src="${icons.gold}" alt="Gold">${m.gold}</span><span class="${m.pop >= m.cap ? "full" : ""}"><img src="${icons.villager}" alt="Einwohner">${m.pop}/${m.cap}</span>`;
   if (r !== lastRes) $("res").innerHTML = lastRes = r;
   let idle = 0, army = 0, wood = 0;
   for (const u of S.units.values()) if (mineU(u)) { if (u.t === "villager") { if (u.anim === 0) idle++; wood++; } else if (u.t !== "scout") army++; }
   const w = S.wonder && S.buildings.has(S.wonder.o) ? "" : "";
-  const q = S.you < 0 ? "" : `<button class="${idle ? "" : "dim"}" data-a="idle" aria-label="Untätige Dorfbewohner"><svg viewBox="0 0 24 24"><path d="M5 7h7l-7 8h7M14 4h5l-5 6h5"/></svg>${idle ? `<i>${idle}</i>` : ""}</button>
+  const q = `<button class="${idle ? "" : "dim"}" data-a="idle" aria-label="Untätige Dorfbewohner"><svg viewBox="0 0 24 24"><path d="M5 7h7l-7 8h7M14 4h5l-5 6h5"/></svg>${idle ? `<i>${idle}</i>` : ""}</button>
     <button data-a="farmers" aria-label="Alle Dorfbewohner auswählen"><img src="${icons.villager}" alt=""><i class="n">${wood}</i></button>
     <button class="${army ? "" : "dim"}" data-a="army" aria-label="Armee auswählen"><img src="${icons.spear}" alt="">${army ? `<i class="n">${army}</i>` : ""}</button>
     <button class="${boxMode ? "on" : ""}" data-a="group" aria-label="Gruppe mit Rahmen auswählen"><svg viewBox="0 0 24 24"><path stroke-dasharray="3.2 3" d="M4 4h16v16H4z"/><path d="M9 13.5a3 3 0 106 0 3 3 0 10-6 0"/></svg></button>
@@ -704,8 +713,7 @@ $("mapWrap").addEventListener("pointerdown", (e) => { $("mapWrap").setPointerCap
 $("mapWrap").addEventListener("pointermove", (e) => { if (e.buttons) miniMove(e); });
 
 // ---------- Bild für Bild ----------
-let prev = performance.now(), wearAt = 0, fogAt = 0, uiAt = 0, miniAt = 0, slow = 0, frames = 0, autoQ = true, camAt = 0;
-const camGoal = { x: 0, y: 0 };
+let prev = performance.now(), wearAt = 0, fogAt = 0, uiAt = 0, miniAt = 0, slow = 0, frames = 0, autoQ = true;
 function unitFrame(u: VUnit, now: number, dt: number): void {
   const k = Math.min(1, (now - u.at) / 115);
   u.x = u.sx + (u.tx - u.sx) * k; u.y = u.sy + (u.ty - u.sy) * k;
@@ -731,7 +739,7 @@ function unitFrame(u: VUnit, now: number, dt: number): void {
       if (u.anim === 2) { scene.burst(x, y, 3, [0.5, 0.36, 0.22], 0.7, 0.5); at("chop", x, y); }
       else if (u.anim === 4) { scene.burst(x, y, 3, [1, 0.75, 0.3], 0.7, 0.4); at("mine", x, y); }
       else if (u.anim === 5) { scene.burst(x, y, 2, [0.6, 0.55, 0.48], 0.6, 0.4); at("build", x, y); }
-      else if (u.anim === 6 && !UNITS[u.t].projectile) { scene.burst(x, y, 3, [1, 0.85, 0.6], 0.8, 0.6); at("sword", x, y); action = { x, y, t: scene.time }; }
+      else if (u.anim === 6 && !UNITS[u.t].projectile) { scene.burst(x, y, 3, [1, 0.85, 0.6], 0.8, 0.6); at("sword", x, y); }
     }
   }
   scene.unit(u.t, u.id, u.x, u.y, u.dir, S.players[u.o].color, clip, p, Math.max(1, Math.ceil(u.hp / 34)));
@@ -749,18 +757,10 @@ function frame(now: number): void {
   }
 }
 function step(now: number, dt: number): void {
-  if (!S.size) return;
+  if (!S.size || mode === "tv") return;
   const cam = scene.target;
   if (demo) { const st = S.starts[0], a = now / 14000; cam.x = st.x + Math.cos(a) * 3.5 + (canvas.clientWidth > 700 ? -4 : 0); cam.z = st.y + Math.sin(a) * 3.5 + (canvas.clientWidth > 700 ? 4 : canvas.clientHeight > canvas.clientWidth ? 5 : 0); if (canvas.clientWidth <= 700) cam.x += 5; }
-  else if (S.you < 0 && mode === "game") {
-    // Fernseher: Kamera folgt dem Geschehen
-    if (now - camAt > 7000) {
-      camAt = now;
-      if (scene.time - action.t < 5) { camGoal.x = action.x; camGoal.y = action.y; }
-      else { const l = [...S.buildings.values()].filter((b) => b.t === "tc"); const b = l[(Math.random() * l.length) | 0]; if (b) { camGoal.x = b.x; camGoal.y = b.y; } }
-    }
-    if (!ptrs.size) { cam.x += (camGoal.x - cam.x) * dt * 0.9; cam.z += (camGoal.y - cam.z) * dt * 0.9; } else camAt = now;
-  } else if (!ptrs.size) {
+  else if (!ptrs.size) {
     if (Math.abs(glide.x) + Math.abs(glide.y) > 0.002) { cam.x += glide.x; cam.z += glide.y; const f = Math.pow(0.02, dt); glide.x *= f; glide.y *= f; }
     const kx = (keys.has("arrowright") || keys.has("d") ? 1 : 0) - (keys.has("arrowleft") || keys.has("a") ? 1 : 0), ky = (keys.has("arrowdown") || keys.has("s") ? 1 : 0) - (keys.has("arrowup") || keys.has("w") ? 1 : 0);
     if (kx || ky) { const v = scene.dist * dt * 0.8; cam.x += (kx + ky) * v; cam.z += (ky - kx) * v; }

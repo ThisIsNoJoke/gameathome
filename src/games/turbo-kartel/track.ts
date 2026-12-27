@@ -12,7 +12,7 @@ export type TrackPad = { kind: "boost" | "jump"; s: number; d: number; w: number
 export type Track = {
   id: string;
   name: string;
-  theme: "daemmerung" | "neon" | "polar" | "wald";
+  theme: "daemmerung" | "neon" | "polar" | "wald" | "schlucht" | "riff" | "krater";
   length: number;
   step: number; // tatsächlicher Abstand der Samples
   halfWidth: number; // Fahrbahn
@@ -265,6 +265,64 @@ export const TRACKS: Track[] = (
         { at: 0.03, d: 4, n: 5 }, { at: 0.12, d: -4, n: 5, dd: 2 }, { at: 0.21, d: 4, n: 5 },
         { at: 0.33, d: 0, n: 5 }, { at: 0.4, d: -4, n: 5 }, { at: 0.52, d: 4, n: 5, dd: -2 },
         { at: 0.67, d: -4, n: 5 }, { at: 0.76, d: 0, n: 5, dd: 1 }, { at: 0.86, d: -4, n: 5 },
+      ],
+    },
+    {
+      id: "glutschlucht",
+      name: "Glutschlucht",
+      theme: "schlucht",
+      halfWidth: 8.5,
+      points: [
+        [0, 0, 0], [0, 0, 100], [28, 2, 180], [100, 6, 216], [176, 11, 188], [214, 15, 116],
+        [282, 19, 84], [352, 20, 118], [424, 17, 96], [440, 12, 18], [386, 8, -42], [304, 8, -40],
+        [236, 9, -84], [222, 7, -160], [150, 3, -206], [66, 0, -186], [10, 0, -112],
+      ],
+      // Sprung über eine Bodenwelle
+      jumps: [{ at: 0.415, gap: 0 }],
+      open: [],
+      boosts: [{ at: 0.06, d: 3 }, { at: 0.29, d: -3 }, { at: 0.56, d: 3 }, { at: 0.72, d: -3 }, { at: 0.94, d: 0 }],
+      sparks: [
+        { at: 0.03, d: -4, n: 5 }, { at: 0.11, d: 4, n: 5, dd: -2 }, { at: 0.2, d: -4, n: 5 },
+        { at: 0.33, d: 0, n: 5 }, { at: 0.47, d: 5, n: 5 }, { at: 0.6, d: -4, n: 5, dd: 2 },
+        { at: 0.68, d: 4, n: 5 }, { at: 0.8, d: 0, n: 5 }, { at: 0.88, d: 4, n: 5, dd: -2 },
+      ],
+    },
+    {
+      id: "perlengrund",
+      name: "Perlengrund",
+      theme: "riff",
+      halfWidth: 9,
+      points: [
+        [0, 0, 0], [0, 2, 90], [-34, 7, 164], [-108, 11, 190], [-176, 9, 152], [-190, 5, 76],
+        [-248, 2, 28], [-324, 4, 44], [-392, 10, 8], [-398, 16, -72], [-340, 19, -126], [-262, 17, -112],
+        [-196, 13, -150], [-122, 7, -196], [-46, 2, -172], [-4, 0, -96],
+      ],
+      jumps: [{ at: 0.335, gap: 17 }, { at: 0.76, gap: 17 }],
+      open: [[0.31, 0.37], [0.735, 0.8]],
+      boosts: [{ at: 0.05, d: 0 }, { at: 0.21, d: 4 }, { at: 0.45, d: -4 }, { at: 0.61, d: 3 }, { at: 0.92, d: -3 }],
+      sparks: [
+        { at: 0.08, d: 4, n: 5 }, { at: 0.15, d: -5, n: 5 }, { at: 0.26, d: 0, n: 5, dd: 1 },
+        { at: 0.41, d: 4, n: 5 }, { at: 0.5, d: -4, n: 5, dd: 2 }, { at: 0.57, d: 5, n: 5 },
+        { at: 0.68, d: -5, n: 5 }, { at: 0.85, d: 0, n: 5 }, { at: 0.95, d: 5, n: 5 },
+      ],
+    },
+    {
+      id: "aschekrater",
+      name: "Aschekrater",
+      theme: "krater",
+      halfWidth: 9,
+      points: [
+        [0, 0, 0], [0, 0, 95], [38, 3, 172], [120, 9, 196], [192, 16, 156], [206, 22, 74],
+        [150, 26, 18], [70, 28, 24], [-14, 28, 32], [-98, 27, 40], [-170, 22, 6], [-204, 15, -66],
+        [-172, 9, -140], [-98, 4, -178], [-30, 0, -148], [-2, 0, -76],
+      ],
+      jumps: [{ at: 0.215, gap: 16 }, { at: 0.765, gap: 17 }],
+      open: [[0.19, 0.25], [0.74, 0.8]],
+      boosts: [{ at: 0.05, d: -4 }, { at: 0.16, d: 3 }, { at: 0.47, d: 0 }, { at: 0.62, d: -4 }, { at: 0.93, d: 4 }],
+      sparks: [
+        { at: 0.03, d: 5, n: 5 }, { at: 0.12, d: -4, n: 5, dd: 2 }, { at: 0.29, d: 4, n: 5 },
+        { at: 0.36, d: -5, n: 5 }, { at: 0.44, d: 4, n: 5, dd: -2 }, { at: 0.54, d: -4, n: 5 },
+        { at: 0.67, d: 4, n: 5 }, { at: 0.84, d: 0, n: 5 }, { at: 0.9, d: -5, n: 5 },
       ],
     },
   ] satisfies TrackDef[]

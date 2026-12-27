@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { Bot } from "../src/games/winterreich/ai";
-import { GameHost, type SnapMsg, type StartMsg } from "../src/games/winterreich/host";
+import { GameHost, type SnapMsg, type StartMsg, type TvMsg } from "../src/games/winterreich/host";
 import { Game } from "../src/games/winterreich/sim";
 import { generateMap } from "../src/games/winterreich/map";
 
@@ -52,4 +52,49 @@ test("unsinnige Nachrichten bringen den Raum nicht zum Absturz", () => {
   for (let i = 0; i < 50; i++) h.tick();
   expect(h.game!.units.every((u) => Number.isFinite(u.x) && Number.isFinite(u.y))).toBe(true);
   expect(h.game!.players[0].food).toBeLessThanOrEqual(200);
+});
+
+test("Fernseher verrät Standorte erst, wenn sich alle Menschen gefunden haben", () => {
+  const h = new GameHost("TEST"), tv: TvMsg[] = [];
+  h.join("a", "A", false, () => {}); h.join("b", "B", false, () => {});
+  h.receive("a", JSON.stringify({ t: "bot+" }));
+  h.join("tv", "", true, (s) => { const m = JSON.parse(s) as TvMsg; if (m.t !== "tv" && (m.t as string) !== "lobby") throw new Error("Zuschauer bekommt " + String(m.t)); if (m.t === "tv") tv.push(m); });
+  h.receive("a", JSON.stringify({ t: "start" }));
+  const g = h.game!, run = (n: number) => { for (let i = 0; i < n; i++) h.tick(); return tv.at(-1)!; };
+  g.events.push({ to: -1, see: true, d: ["die", "villager", 12, 13, 0] });
+  expect(run(20)).toMatchObject({ open: false, b: [], met: [[], [], null] });
+  expect(tv.some((m) => m.map || m.v.some((v) => v[0] === "die"))).toBe(false);
+  expect(JSON.stringify(tv)).not.toContain("starts");
+
+  // Späher vor die Tür stellen: A findet B und C, dann B findet A
+  const visit = (who: number, whom: number) => {
+    const u = g.units.find((q) => q.o === who)!, tc = g.buildings.find((q) => q.o === whom)!;
+    u.x = tc.x + 4; u.y = tc.y + 4; run(10);
+  };
+  visit(0, 1); visit(0, 2); visit(1, 0);
+  expect(run(5)).toMatchObject({ open: false, b: [] });
+  expect(tv.at(-1)!.met[0]!.sort()).toEqual([1, 2]);
+  visit(1, 2); // der Computer C muss niemanden finden
+  const last = run(5);
+  expect(last.open).toBe(true);
+  expect(new Set(last.b.map((b) => b[1]))).toEqual(new Set([0, 1, 2]));
+  // Truppen: nahe Kämpfer bilden eine Gruppe, Dorfbewohner und Späher zählen nicht
+  expect(tv.every((m) => m.open || m.a.length === 0)).toBe(true);
+  expect(g.units.some((u) => u.t === "spear")).toBe(false);
+  expect(last.a).toEqual([]);
+  const army = g.units.filter((q) => q.o === 0 && q.t === "villager").slice(0, 3);
+  army.forEach((q, i) => { q.t = "spear"; q.x = 30 + i * 2; q.y = 30; });
+  const troops = () => { let a: number[][] = []; h.join("tv3", "", true, (s) => { const m = JSON.parse(s) as TvMsg; if (m.t === "tv") a = m.a; }); return a.map((q) => q.slice(0, 5)); };
+  const at = (x: number, y: number) => y * g.map.size + x;
+  g.vis.forEach((v) => v.fill(0));
+  g.vis[0].fill(1); // nur der eigene Spieler sieht sie: Angriff bleibt geheim
+  expect(troops()).toEqual([]);
+  g.vis[1][at(30, 30)] = g.vis[1][at(32, 30)] = 1; // Gegner entdeckt zwei der drei
+  expect(troops()).toEqual([[army[0].id, 0, 31, 30, 2]]);
+  expect(tv.filter((m) => m.map).at(-1)!.map!.length).toBe(g.map.size ** 2);
+
+  // Wer später zuschaut, bekommt die Karte sofort
+  let late: TvMsg | null = null;
+  h.join("tv2", "", true, (s) => { const m = JSON.parse(s) as TvMsg; if (m.t === "tv") late = m; });
+  expect(late!).toMatchObject({ open: true, size: g.map.size });
 });
