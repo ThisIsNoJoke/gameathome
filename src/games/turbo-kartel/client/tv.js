@@ -114,6 +114,7 @@ function loadTrack(i) {
   applyDetail();
   hud.setTrack(track);
   sound.mode = i % 3;
+  sound.farm = Boolean(world.theme.tractor);
 }
 
 // --- Netzwerk ----------------------------------------------------------------
@@ -215,7 +216,7 @@ function updateSled(k, index, count, time, dt) {
   let s = sleds.get(k.id);
   if (s && s.key !== sledKey(k)) { s.dispose(); s = null; }
   if (!s) {
-    s = makeSled(k, true, world.theme.country);
+    s = makeSled(k, true, world.theme.tractor ? "tractor" : world.theme.country ? "car" : "sled");
     Object.assign(s, { lean: 0, yaw: 0, pitch: 0, roll: 0, flame: 0.3, trickAt: -9, phase: Math.random() * 6 });
     if (QUALITY[quality].lite) useLite(s.root, true);
     world.scene.add(s.root, s.under);
@@ -237,7 +238,7 @@ function updateSled(k, index, count, time, dt) {
   // Schlitten legen sich in die Kurve, Autos wanken nach außen
   s.lean = damp(s.lean, s.car ? -k.steer * 0.045 - k.drift * 0.06 : k.steer * 0.16 + k.drift * 0.2, 9, dt);
   for (const w of s.wheels) {
-    w.spin.rotation.x += (k.v / 0.4) * dt;
+    w.spin.rotation.x += (k.v / (w.r ?? 0.4)) * dt;
     if (w.front) w.steer.rotation.y = -k.steer * 0.4 + k.drift * 0.45;
   }
   s.yaw = damp(s.yaw, -k.drift * 0.48 - k.steer * 0.1, 8, dt);

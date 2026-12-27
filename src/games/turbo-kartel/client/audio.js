@@ -57,9 +57,35 @@ export class Sound {
     s.start(at, Math.random() * 0.5, len + 0.02);
   }
 
+  /** Muhen: Sägezahn durch zwei Formanten, Tonhöhe steigt und fällt */
+  moo(vol = 0.5) {
+    const c = this.ctx, t = c.currentTime, len = 1.1 + Math.random() * 0.7, f0 = 95 + Math.random() * 45;
+    const o = c.createOscillator(), g = c.createGain();
+    o.type = "sawtooth";
+    o.frequency.setValueAtTime(f0 * 0.85, t);
+    o.frequency.linearRampToValueAtTime(f0 * 1.2, t + len * 0.35);
+    o.frequency.linearRampToValueAtTime(f0 * 0.8, t + len);
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.linearRampToValueAtTime(vol, t + 0.2);
+    g.gain.setValueAtTime(vol, t + len * 0.6);
+    g.gain.linearRampToValueAtTime(0.001, t + len);
+    for (const [from, to, q] of [[260, 620, 4], [700, 1050, 7]]) {
+      const f = c.createBiquadFilter();
+      f.type = "bandpass";
+      f.Q.value = q;
+      f.frequency.setValueAtTime(from, t);
+      f.frequency.linearRampToValueAtTime(to, t + len * 0.5);
+      o.connect(f).connect(g);
+    }
+    g.connect(this.master);
+    o.start(t);
+    o.stop(t + len + 0.02);
+  }
+
   sequence() {
     const c = this.ctx;
     if (c.state !== "running") { this.nextAt = c.currentTime + 0.1; return; }
+    if (this.farm && !this.muted && c.currentTime > (this.mooAt ??= c.currentTime + 2)) { this.moo(0.35 + Math.random() * 0.3); this.mooAt = c.currentTime + 4 + Math.random() * 8; }
     const len = 60 / (this.intense ? 138 : 104) / 4;
     while (this.nextAt < c.currentTime + 0.2) {
       const i = this.step++, at = this.nextAt, bar = Math.floor(i / 16), out = this.music;

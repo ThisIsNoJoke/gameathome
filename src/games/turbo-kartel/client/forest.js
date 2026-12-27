@@ -41,7 +41,7 @@ export function painted(g, color, shade) {
 }
 
 /** Laubbaum: Stamm plus zerzauste Kugeln; die Farbe kommt je Instanz dazu */
-function leafTree(seed, far = false) {
+export function leafTree(seed, far = false) {
   const parts = [painted(new THREE.CylinderGeometry(0.16, 0.36, 5, 6).translate(0, 2.5, 0), "#4a3728")];
   const n = 6;
   for (let i = 0; i < n; i++) {
@@ -73,7 +73,7 @@ function firTree() {
   return g;
 }
 
-function grassTuft() {
+export function grassTuft() {
   const pos = [], c = [];
   for (let i = 0; i < 6; i++) {
     const a = i * 1.05, r = 0.22, x = Math.sin(a * 3) * r, z = Math.cos(a * 2) * r, dx = Math.cos(a) * 0.07, dz = Math.sin(a) * 0.07, h = 0.55 + (i % 3) * 0.2;

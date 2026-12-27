@@ -2,6 +2,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { inRange, pointAt } from "../track";
+import { buildFarm } from "./farm.js";
 import { buildForest, driftingFlakes } from "./forest.js";
 import { freeMaterial, GRAIN, grain, useLite } from "./lite.js";
 import { buildCanyon, buildCrater, buildReef } from "./scenery.js";
@@ -77,6 +78,15 @@ export const THEMES = {
     stars: 0, aurora: 0, clouds: 0.35, sea: null, seaA: "#000", seaB: "#000",
     road: "#54474a", roadAlt: "#5a4c4d", neonL: "#f3e6cf", neonR: "#f3e6cf", rail: "#a87b5e", slab: "#7b4630",
     bloom: 0.22, exposure: 0.92,
+  },
+  // tractor: alle fahren Traktor; fence: Holzzaun statt Leitplanke
+  hof: {
+    country: true, tractor: true, fence: true, dust: ["#8a6a2c", "#6f4a24"],
+    top: "#3f8fd6", mid: "#9fd0ea", low: "#e9f3e2", fog: "#cfe3d8", fogDensity: 0.0031,
+    sun: [-0.5, 0.55, 0.6], sunColor: "#fff0c8", sunPower: 3.7, ambient: ["#cfe6fa", "#6f7a35", 1.45],
+    stars: 0, aurora: 0, clouds: 0.95, sea: null, seaA: "#000", seaB: "#000",
+    road: "#4a4a4a", roadAlt: "#505050", neonL: "#f1ede0", neonR: "#f1ede0", rail: "#a87f52", slab: "#6b4d30",
+    bloom: 0.2, exposure: 0.95,
   },
   riff: {
     top: "#8fe8ee", mid: "#1f8fae", low: "#0a4a6e", fog: "#0e5c7c", fogDensity: 0.0062,
@@ -459,7 +469,14 @@ export function buildWorld(track) {
   slab.castShadow = shadows;
   scene.add(slab);
 
-  if (country) { // Leitplanken aus Blech
+  if (th.fence) { // zwei Holzlatten je Seite
+    const wood = new THREE.MeshStandardMaterial({ color: th.rail, roughness: 0.9, side: THREE.DoubleSide });
+    for (const side of [-1, 1]) for (const y of [0.42, 0.88]) {
+      const d = side * (E + 0.05), rail = new THREE.Mesh(ribbon(track, [[d, y], [d, y + 0.24]], { skip: noRail }), wood);
+      rail.castShadow = shadows;
+      scene.add(rail);
+    }
+  } else if (country) { // Leitplanken aus Blech
     const steel = new THREE.MeshStandardMaterial({ color: th.rail, metalness: 0.75, roughness: 0.42, side: THREE.DoubleSide });
     for (const side of [-1, 1]) {
       const o = side * (E + 0.15), i = side * (E + 0.02);
@@ -478,7 +495,7 @@ export function buildWorld(track) {
     const p = pointAt(track, s, side * (E + 0.15));
     posts.push({ x: p.x, y: p.y + 0.6, z: p.z, r: p.h });
   }
-  scatter(scene, country ? new THREE.BoxGeometry(0.16, 1.1, 0.16).translate(0, -0.2, 0) : new THREE.BoxGeometry(0.35, 1.5, 0.6), new THREE.MeshStandardMaterial({ color: th.slab, metalness: 0.7, roughness: 0.3 }), posts, shadows);
+  scatter(scene, country ? new THREE.BoxGeometry(0.16, 1.1, 0.16).translate(0, -0.2, 0) : new THREE.BoxGeometry(0.35, 1.5, 0.6), new THREE.MeshStandardMaterial({ color: th.slab, metalness: th.fence ? 0 : 0.7, roughness: th.fence ? 0.9 : 0.3 }), posts, shadows);
 
   // Boost-/Sprungfelder
   for (const pad of track.pads) {
@@ -530,6 +547,9 @@ export function buildWorld(track) {
   } else if (track.theme === "krater") {
     flakes = driftingFlakes(clock, { count: 420, colors: ["#ff9a3c", "#ff5a1c", "#ffd27a"], size: 0.1, fall: -1.5, sway: 1.4 });
     buildCrater(kit);
+  } else if (track.theme === "hof") {
+    flakes = driftingFlakes(clock, { count: 140, colors: ["#fffbe8", "#f3e2a0"], size: 0.09, fall: 0.25, sway: 2.2 });
+    buildFarm(kit);
   } else if (track.theme === "wald") {
     flakes = driftingFlakes(clock, { count: 260, colors: ["#d9541e", "#e8a02a", "#c23b1c", "#b98a2e"], size: 0.26, fall: 1.3, sway: 1.6 });
     buildForest(kit);
@@ -628,7 +648,7 @@ export function buildWorld(track) {
   const o = new THREE.Object3D();
   const chunks = scene.children.filter((m) => m.userData.far);
   // Unbewegtes nicht in jedem Bild neu berechnen
-  for (const m of scene.children) if (m.userData.far || (m.isMesh && m !== sky && !m.isInstancedMesh)) { m.updateMatrix(); m.matrixAutoUpdate = false; }
+  for (const m of scene.children) if (m.userData.far || (m.isMesh && m !== sky && !m.userData.moves && !m.isInstancedMesh)) { m.updateMatrix(); m.matrixAutoUpdate = false; }
   let reach = 1000, near = 120;
 
   return {

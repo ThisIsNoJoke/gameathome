@@ -35,7 +35,7 @@ Controller am Laptop testen: `pad.html?room=ABCD`, Pfeiltasten, Leertaste (Drift
 | `client/tv.js` | Netzwerk, Kameras, Splitscreen; dazu `world`, `forest` und `scenery` (Kulissen), `sled` und `roadster` (Fahrzeuge), `fx`, `hud`, `audio`, `lite` (Rendering für Fernseher) |
 | `public/games/turbo-kartel/pad.html` | Controller, ohne Build; Klänge in `pad-sound.js` |
 
-Strecken: Dämmerinseln, Neonhafen, Polarlicht-Pass, Herbstwald, Glutschlucht, Perlengrund, Aschekrater.
+Strecken: Dämmerinseln, Neonhafen, Polarlicht-Pass, Herbstwald, Glutschlucht, Perlengrund, Aschekrater, Muhwiesen (alle fahren Traktor, Kulisse in `client/farm.js`, Fahrzeug in `client/tractor.js`).
 Tempo der Grafik: Stufen und Pixel-Obergrenze stehen in `QUALITY` (`tv.js`). `scatter` und `buildLand` zerlegen die Kulisse in
 Kacheln, damit nur Sichtbares gezeichnet wird. Fernes nutzt einfachere Formen (`lite`, `setFar`).
 Neue Strecke: Eintrag in `TRACKS` in `track.ts`, Farben in `THEMES` in `client/world.js`, Kulisse in `client/scenery.js`. Die Tests prüfen Kurvenradien, Überschneidungen und ob Bots ins Ziel kommen.
