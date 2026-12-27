@@ -15,6 +15,27 @@ export const PILOTS = ["pixel", "knolle", "qualle", "motte", "brocken"] as const
 export const ITEMS = ["turbo", "falle", "haken", "welle", "schild"] as const;
 export type Item = (typeof ITEMS)[number];
 
+type BotSkill = {
+  /** Tempo im Verhältnis zum Menschen: weit vorn, gleichauf, weit hinten (Gummiband) */ pace: [min: number, even: number, max: number];
+  drift: boolean;
+  items: "none" | "harmless" | "all";
+  /** Wartezeit vor dem Einsatz eines Moduls, 1 = 1,3 bis 6,3 Sekunden */ wait: number;
+  /** Startet vor den Menschen */ front: boolean;
+};
+const BOT_SKILLS: BotSkill[] = [
+  { pace: [0.5, 0.58, 0.62], drift: false, items: "none", wait: 1, front: false },
+  { pace: [0.6, 0.68, 0.74], drift: false, items: "harmless", wait: 3, front: false },
+  { pace: [0.7, 0.78, 0.85], drift: false, items: "harmless", wait: 2, front: false },
+  { pace: [0.78, 0.87, 0.95], drift: true, items: "all", wait: 2, front: true },
+  { pace: [0.86, 0.95, 1.04], drift: true, items: "all", wait: 1, front: true },
+  { pace: [0.94, 1, 1.08], drift: true, items: "all", wait: 0.5, front: true },
+];
+export const BOT_LEVELS = ["Kinderleicht", "Sehr leicht", "Leicht", "Mittel", "Schwer", "Extrem"] as const;
+export const BOT_DEFAULT = 2;
+const JUMP_PACE = 0.7;
+/** Fährt für Menschen ohne Verbindung und nach dem Ziel, unabhängig von der gewählten Stärke */
+const AUTOPILOT = BOT_SKILLS[4];
+
 const SUBSTEPS = 2;
 const DT = 1 / (KART_TICK_RATE * SUBSTEPS);
 const MAX_SPEED = 38;
@@ -97,6 +118,7 @@ export type KartState = {
   raceTick: number;
   track: Track;
   trackIndex: number;
+  botLevel: number; // Index in BOT_LEVELS
   karts: Map<string, Kart>;
   sparkBack: number[]; // Tick, ab dem Funke i wieder da ist
   traps: Trap[];
@@ -114,6 +136,7 @@ export function createKartState(rng: () => number = Math.random): KartState {
     raceTick: 0,
     track: TRACKS[0],
     trackIndex: 0,
+    botLevel: BOT_DEFAULT,
     karts: new Map(),
     sparkBack: TRACKS[0].sparks.map(() => 0),
     traps: [],
@@ -209,6 +232,10 @@ export function selectTrack(state: KartState, index: number): void {
   }
 }
 
+export function selectBotLevel(state: KartState, level: number): void {
+  if (!racing(state) && BOT_LEVELS[level]) state.botLevel = level;
+}
+
 export function startRace(state: KartState): boolean {
   if (racing(state) || humans(state).length === 0) return false;
   // Nächstes Rennen nach der Zieltafel: nächste Strecke
@@ -224,8 +251,9 @@ export function startRace(state: KartState): boolean {
   state.traps = [];
   state.sparkBack = state.track.sparks.map(() => 0);
 
-  // Bots vorn, danach Menschen nach Punkten aufsteigend: spannende Aufholjagd
-  const grid = [...state.karts.values()].sort((a, b) => Number(b.bot) - Number(a.bot) || a.points - b.points);
+  // Starke Bots vorn, danach Menschen nach Punkten aufsteigend: spannende Aufholjagd. Leichte Bots stehen hinten.
+  const front = BOT_SKILLS[state.botLevel].front ? 1 : -1;
+  const grid = [...state.karts.values()].sort((a, b) => (Number(b.bot) - Number(a.bot)) * front || a.points - b.points);
   grid.forEach((k, i) => {
     const s = -7 - Math.floor(i / 2) * 6 - (i % 2) * 2.5;
     placeAt(state, k, s, i % 2 ? 3.6 : -3.6);
@@ -279,6 +307,7 @@ function rollItem(state: KartState, k: Kart): Item {
     welle: 1,
     schild: 1.8 - back,
   };
+  if (k.bot && BOT_SKILLS[state.botLevel].items !== "all") weights.falle = weights.haken = weights.welle = 0;
   let r = state.rng() * ITEMS.reduce((a, i) => a + weights[i], 0);
   return ITEMS.find((i) => (r -= weights[i]) <= 0) ?? "turbo";
 }
@@ -319,13 +348,16 @@ function useItem(state: KartState, k: Kart): void {
   state.events.push({ t: "item", id: k.id, v: item });
 }
 
+const nearGap = (t: Track, k: Kart) => t.gaps.some(([a]) => a - k.s > -25 && a - k.s < 60);
+
 function botInput(state: KartState, k: Kart): KartInput {
   const t = state.track;
+  const skill = k.bot ? BOT_SKILLS[state.botLevel] : AUTOPILOT;
   const look = 9 + k.v * 0.42;
   // unter Wellenbewegung um die eigene Linie; vor Sprüngen mittig
   const sway = Math.sin(state.tick / 70 + k.lane * 3) * 1.5;
-  const nearGap = t.gaps.some(([a]) => a - k.s > -25 && a - k.s < 60);
-  let lane = nearGap ? k.lane * 0.3 : k.lane + sway;
+  const jump = nearGap(t, k);
+  let lane = jump ? k.lane * 0.3 : k.lane + sway;
   for (const trap of state.traps) {
     if (Math.hypot(trap.x - k.x, trap.z - k.z) < 26) {
       const p = project(t, trap.x, trap.z, (k.seg + 4) % t.x.length);
@@ -336,11 +368,11 @@ function botInput(state: KartState, k: Kart): KartInput {
   const diff = wrapAngle(Math.atan2(aim.x - k.x, aim.z - k.z) - k.h);
   const steer = Math.max(-1, Math.min(1, -diff * 3.2));
   const bend = pointAt(t, k.s + 14).k;
-  const drift = !nearGap && k.v > 26 && (k.drift ? Math.abs(bend) > 0.007 && k.driftTime < 1.7 : Math.abs(bend) > 0.015 && Math.abs(steer) > 0.25);
+  const drift = skill.drift && !jump && k.v > 26 && (k.drift ? Math.abs(bend) > 0.007 && k.driftTime < 1.7 : Math.abs(bend) > 0.015 && Math.abs(steer) > 0.25);
 
   let item = false;
-  if (k.item) {
-    if (k.botItemAt === 0) k.botItemAt = state.tick + 40 + Math.floor(state.rng() * 150);
+  if (k.item && skill.items !== "none") {
+    if (k.botItemAt === 0) k.botItemAt = state.tick + Math.floor((40 + state.rng() * 150) * skill.wait);
     if (state.tick >= k.botItemAt) {
       const close = [...state.karts.values()].some((o) => o !== k && Math.hypot(o.x - k.x, o.z - k.z) < WAVE_RADIUS * 0.7);
       item = (k.item !== "welle" || close) && state.tick % 2 === 0;
@@ -573,6 +605,7 @@ export function stepKartEngine(state: KartState): void {
 
   state.raceTick++;
   const people = humans(state);
+  const [slow, even, fast] = BOT_SKILLS[state.botLevel].pace;
   const lead = Math.max(...people.map((k) => k.dist));
   for (const k of state.karts.values()) {
     // Bots, Angekommene und Spieler mit weggebrochener Verbindung fahren automatisch
@@ -580,8 +613,8 @@ export function stepKartEngine(state: KartState): void {
     const input = auto ? botInput(state, k) : k.input;
     if (input.item && !k.itemHeld && k.finishTick === null) useItem(state, k);
     k.itemHeld = input.item;
-    // Gummiband nur für Bots
-    const rubber = k.bot ? Math.max(0.86, Math.min(1.04, 0.95 + (lead - k.dist) / 1500)) : 1;
+    // Gummiband nur für Bots; vor Sprüngen nie so langsam, dass sie in die Lücke fallen
+    const rubber = k.bot ? Math.max(nearGap(state.track, k) ? Math.max(JUMP_PACE, slow) : slow, Math.min(fast, even + (lead - k.dist) / 1500)) : 1;
     for (let i = 0; i < SUBSTEPS; i++) stepKart(state, k, input, rubber);
   }
   collide(state);

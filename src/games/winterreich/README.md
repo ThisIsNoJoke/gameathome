@@ -8,6 +8,9 @@ Aufbau-Strategie für 1 bis 6 Spieler. Jedes Handy ist ein vollwertiger Spieler,
 2. „Neue Runde mit anderen“. Die anderen scannen den QR-Code im selben WLAN oder Hotspot.
 3. Computergegner und Teams einstellen, starten.
 
+Computergegner gibt es in sechs Stärken, Antippen schaltet weiter: Kinderleicht (baut keine Truppen, greift nie an), Sehr leicht, Leicht
+(Vorgabe), Mittel, Schwer, Extrem. Die Werte stehen oben in `ai.ts`.
+
 Fernseher: im Browser `http://<handy-ip>:3000/g/winterreich/?room=CODE&watch=1`.
 
 Er zeigt zuerst nur Eckdaten je Spieler: Zeitalter, Einwohner, Gesammeltes, Besiegte und wer schon wen gefunden hat.

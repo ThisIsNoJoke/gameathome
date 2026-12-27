@@ -2,16 +2,35 @@
 import { BUILDINGS, NODES, POP_CAP, TECHS, UNITS, type BotLevel, type BuildingType, type ResKind, type UnitType } from "./defs";
 import type { Building, Game, Player, Unit } from "./sim";
 
-const LEVEL = {
-  1: { every: 30, vils: 20, firstRaid: 420, army: 8, grow: 3, wonder: false, idle: 0.55 },
-  2: { every: 14, vils: 30, firstRaid: 330, army: 10, grow: 6, wonder: true, idle: 0.1 },
-  3: { every: 6, vils: 42, firstRaid: 260, army: 11, grow: 9, wonder: true, idle: 0 },
-} as const;
+type Skill = {
+  /** Denkt alle so viele Takte nach */ every: number;
+  /** Anteil der Gelegenheiten zum Ausbilden, die er verschläft */ idle: number;
+  vils: number;
+  maxAge: number;
+  /** Dorfbewohner, ab denen er aufs zweite Zeitalter spart */ ageAt: number;
+  /** Höchstens so viele Kämpfer */ maxArmy: number;
+  /** Erster Angriff frühestens nach Sekunden, danach mindestens rest Sekunden Pause */ firstRaid: number; rest: number;
+  /** Truppgröße beim ersten Angriff und Zuwachs je Welle */ army: number; grow: number;
+  towers: number;
+  /** Waffen und Rüstung erforschen */ forge: boolean;
+  /** Zweiter Stall */ stables: boolean;
+  /** Wer Geschenke holt. Sie bringen auch Kämpfer, deshalb lassen leichte Stufen sie liegen */ gifts: "none" | "scout" | "army";
+  wonder: boolean;
+};
+const LEVEL: Record<BotLevel, Skill> = {
+  1: { every: 60, idle: 0.8, vils: 8, maxAge: 1, ageAt: 17, maxArmy: 0, firstRaid: Infinity, rest: 0, army: 0, grow: 0, towers: 0, forge: false, stables: false, gifts: "none", wonder: false },
+  2: { every: 45, idle: 0.75, vils: 12, maxAge: 1, ageAt: 17, maxArmy: 6, firstRaid: 780, rest: 240, army: 3, grow: 1, towers: 0, forge: false, stables: false, gifts: "none", wonder: false },
+  3: { every: 36, idle: 0.65, vils: 16, maxAge: 2, ageAt: 15, maxArmy: 12, firstRaid: 600, rest: 150, army: 5, grow: 2, towers: 1, forge: false, stables: false, gifts: "none", wonder: false },
+  4: { every: 30, idle: 0.55, vils: 20, maxAge: 3, ageAt: 17, maxArmy: Infinity, firstRaid: 420, rest: 0, army: 8, grow: 3, towers: 1, forge: true, stables: false, gifts: "scout", wonder: false },
+  5: { every: 14, idle: 0.1, vils: 30, maxAge: 3, ageAt: 17, maxArmy: Infinity, firstRaid: 330, rest: 0, army: 10, grow: 6, towers: 2, forge: true, stables: true, gifts: "army", wonder: true },
+  6: { every: 6, idle: 0, vils: 42, maxAge: 3, ageAt: 20, maxArmy: Infinity, firstRaid: 260, rest: 0, army: 11, grow: 9, towers: 2, forge: true, stables: true, gifts: "army", wonder: true },
+};
 
 export class Bot {
   private wave = 0;
   private raiding = false;
   private raidStart = 0;
+  private raidEnd = -Infinity;
   private target = -1;
   private bellAt = 0;
   private scoutLeg = 0;
@@ -133,9 +152,9 @@ export class Bot {
     if (p.age >= 2) {
       if (!has("stable")) { this.place("stable", tc, vils, 6, 16, 2); return; }
       const c = g.map.size / 2, a = Math.atan2(c - tc.y, c - tc.x);
-      if (this.count(blds, "tower") < (this.level === 1 ? 1 : 2) && p.wood > 200) { if (this.place("tower", { x: tc.x + Math.cos(a) * 9, y: tc.y + Math.sin(a) * 9 }, vils, 0, 5)) return; }
+      if (this.count(blds, "tower") < LEVEL[this.level].towers && p.wood > 200) { if (this.place("tower", { x: tc.x + Math.cos(a) * 9, y: tc.y + Math.sin(a) * 9 }, vils, 0, 5)) return; }
       if (p.wood > 450 && this.count(blds, "barracks") < 2) { if (this.place("barracks", tc, vils, 6, 17, 2)) return; }
-      if (p.wood > 450 && this.count(blds, "stable") < 2 && this.level > 1) { if (this.place("stable", tc, vils, 6, 17, 2)) return; }
+      if (p.wood > 450 && this.count(blds, "stable") < 2 && LEVEL[this.level].stables) { if (this.place("stable", tc, vils, 6, 17, 2)) return; }
     }
     if (p.age >= 3) {
       if (!has("workshop")) { this.place("workshop", tc, vils, 6, 17, 2); return; }
@@ -144,12 +163,13 @@ export class Bot {
   }
 
   private train(p: Player, vils: Unit[], army: Unit[], blds: Building[], want: number): void {
-    const g = this.g;
-    if (LEVEL[this.level].idle && (g.tick * 7 + this.i * 13) % 100 < LEVEL[this.level].idle * 100) return;
+    const g = this.g, L = LEVEL[this.level];
+    if (L.idle && (g.tick * 7 + this.i * 13) % 100 < L.idle * 100) return;
     const total = g.units.filter((u) => u.o === this.i && u.t === "villager").length;
     // Fürs nächste Zeitalter sparen
-    const ageAt = p.age === 1 ? (this.level === 3 ? 20 : 17) : 26;
-    const saving = p.age < 3 && total >= ageAt && !g.researching(this.i, "age") && (army.length >= 4 || p.age === 1);
+    const ageAt = p.age === 1 ? L.ageAt : 26;
+    const saving = p.age < L.maxAge && total >= ageAt && !g.researching(this.i, "age") && (army.length >= 4 || p.age === 1);
+    let fighters = army.length + blds.reduce((a, b) => a + (b.t === "tc" ? 0 : b.queue.length), 0);
     for (const b of blds) {
       if (b.prog < 1) continue;
       if (b.t === "tc") {
@@ -158,20 +178,21 @@ export class Bot {
       }
       if (b.t === "smithy" && !b.queue.length && (!saving || p.food > 600)) {
         for (const k of ["tools", "weapons", "armor"] as const) {
+          if (k !== "tools" && !L.forge) continue;
           const l = TECHS[k].levels[g.techLevel(p, k)];
           if (l && p.age >= l.age && g.canPay(p, l.cost) && (k === "tools" || army.length > 5)) { g.command(this.i, { c: "tech", id: b.id, k }); break; }
         }
       }
       const trains = BUILDINGS[b.t].trains;
-      if (!trains || b.t === "tc" || b.queue.length >= 2) continue;
+      if (!trains || b.t === "tc" || b.queue.length >= 2 || fighters >= L.maxArmy) continue;
       if (saving && army.length >= 5 && p.food < 900) continue;
       const u = trains[0] as UnitType;
       if (u === "catapult" && army.filter((a) => a.t === "catapult").length >= 4) continue;
-      if (p.pop < p.cap && g.canPay(p, UNITS[u].cost)) g.command(this.i, { c: "train", id: b.id, u });
+      if (p.pop < p.cap && g.canPay(p, UNITS[u].cost)) { g.command(this.i, { c: "train", id: b.id, u }); fighters++; }
     }
   }
 
-  private war(p: Player, army: Unit[], blds: Building[], tc: Building, L: (typeof LEVEL)[BotLevel]): void {
+  private war(p: Player, army: Unit[], blds: Building[], tc: Building, L: Skill): void {
     const g = this.g;
     // Verteidigen
     let intruder: Unit | null = null, close = 0;
@@ -196,8 +217,8 @@ export class Bot {
       return;
     }
 
-    const size = Math.min(34, L.army + this.wave * L.grow);
-    if (!this.raiding && g.time > L.firstRaid && army.length >= size && !intruder) {
+    const size = Math.min(34, L.maxArmy, L.army + this.wave * L.grow);
+    if (!this.raiding && g.time > L.firstRaid && g.time - this.raidEnd >= L.rest && army.length >= size && !intruder) {
       const foes = g.buildings.filter((b) => b.t === "tc" && g.enemy(this.i, b.o));
       if (!foes.length) return;
       // Nächster Gegner, aber mit etwas Abwechslung
@@ -213,7 +234,7 @@ export class Bot {
         this.target = t?.id ?? -1;
       }
       if (!t || army.length < size * 0.3 || g.time - this.raidStart > 170) {
-        this.raiding = false;
+        this.raiding = false; this.raidEnd = g.time;
         if (army.length) g.command(this.i, { c: "retreat", ids: army.map((u) => u.id) });
         return;
       }
@@ -237,7 +258,7 @@ export class Bot {
     const s = mine.find((u) => u.t === "scout" && u.order === "idle");
     if (!s) return;
     const gift = g.gifts[0];
-    if (gift) { g.command(this.i, { c: "target", ids: [s.id], id: gift.id }); return; }
+    if (gift && LEVEL[this.level].gifts !== "none") { g.command(this.i, { c: "target", ids: [s.id], id: gift.id }); return; }
     if (this.scoutLeg > 14) return;
     const st = g.map.starts[this.i], leg = this.scoutLeg++;
     const near = leg < 7, r = near ? 14 : g.map.size * 0.25, a = leg * 0.95 + this.i;
@@ -247,7 +268,7 @@ export class Bot {
 
   private gifts(army: Unit[]): void {
     const g = this.g;
-    if (this.level < 2 || !g.gifts.length || this.raiding) return;
+    if (LEVEL[this.level].gifts !== "army" || !g.gifts.length || this.raiding) return;
     const idle = army.filter((u) => u.order === "idle" && !u.target);
     if (idle.length < 4) return;
     const gift = g.gifts[(this.i + g.tick) % g.gifts.length];

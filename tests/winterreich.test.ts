@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test";
 import { Bot } from "../src/games/winterreich/ai";
+import { BOT_LEVELS, UNITS, type BotLevel } from "../src/games/winterreich/defs";
 import { GameHost, type SnapMsg, type StartMsg, type TvMsg } from "../src/games/winterreich/host";
 import { Game } from "../src/games/winterreich/sim";
 import { generateMap } from "../src/games/winterreich/map";
 
-const setup = (n: number) => Array.from({ length: n }, (_, i) => ({ name: "P" + i, team: i, color: i, bot: 2 as const }));
+const setup = (n: number) => Array.from({ length: n }, (_, i) => ({ name: "P" + i, team: i, color: i, bot: 5 as const }));
 
 test("Karten sind für 2 bis 6 Spieler spielbar und geben jedem Startrohstoffe", () => {
   for (let n = 2; n <= 6; n++) for (let seed = 1; seed < 8; seed++) {
@@ -17,7 +18,7 @@ test("Karten sind für 2 bis 6 Spieler spielbar und geben jedem Startrohstoffe",
 });
 
 test("eine Partie zwischen Computern läuft bis zum Sieg durch", () => {
-  const g = new Game(setup(2), 1077), bots = [0, 1].map((i) => new Bot(g, i, 2));
+  const g = new Game(setup(2), 1077), bots = [0, 1].map((i) => new Bot(g, i, 5));
   while (g.winner < 0 && g.time < 2400) { for (const b of bots) b.step(); g.step(); }
   expect(g.winner).toBeGreaterThanOrEqual(0);
   for (const p of g.players) for (const r of [p.food, p.wood, p.gold]) expect(r).toBeGreaterThanOrEqual(-0.001);
@@ -97,4 +98,35 @@ test("Fernseher verrät Standorte erst, wenn sich alle Menschen gefunden haben",
   let late: TvMsg | null = null;
   h.join("tv2", "", true, (s) => { const m = JSON.parse(s) as TvMsg; if (m.t === "tv") late = m; });
   expect(late!).toMatchObject({ open: true, size: g.map.size });
+});
+
+test("Leichte Computer bleiben klein, der leichteste greift nie an, stärkere gewinnen früher", () => {
+  const run = (level: BotLevel, until: number) => {
+    const g = new Game(setup(2), 1077), bot = new Bot(g, 0, level), foe = g.buildings.find((b) => b.o === 1)!;
+    let most = 0, near = false;
+    while (g.winner < 0 && g.time < until) {
+      bot.step(); g.step();
+      const army = g.units.filter((u) => u.o === 0 && UNITS[u.t].military && u.t !== "scout");
+      most = Math.max(most, army.length - 3 * g.players[0].stats.gifts); // Geschenke dürfen Kämpfer bringen
+      near ||= army.some((u) => Math.hypot(u.x - foe.x, u.y - foe.y) < 12);
+    }
+    return { most, near, won: g.winner === 0, time: g.time };
+  };
+  const one = run(1, 1200), two = run(2, 1200), three = run(3, 1500), four = run(4, 1500), five = run(5, 1500);
+  expect(one).toMatchObject({ near: false, won: false });
+  expect(one.most).toBe(0);
+  expect(two.most).toBeLessThanOrEqual(6);
+  expect(three.most).toBeLessThanOrEqual(12);
+  expect(two.near).toBe(true);
+  expect(four.time).toBeLessThan(three.time);
+  expect(five.time).toBeLessThan(four.time);
+}, 60_000);
+
+test("Antippen schaltet alle Stärken durch, neue Computer sind leicht", () => {
+  const h = new GameHost("TEST");
+  h.join("a", "A", false, () => {});
+  h.receive("a", JSON.stringify({ t: "bot+" }));
+  const seen = BOT_LEVELS.slice(1).map(() => { const b = BOT_LEVELS[h.seats[1].bot]; h.receive("a", JSON.stringify({ t: "bot", i: 1 })); return b; });
+  expect(seen).toEqual(["Leicht", "Mittel", "Schwer", "Extrem", "Kinderleicht", "Sehr leicht"]);
+  expect(h.seats[1].bot).toBe(3);
 });

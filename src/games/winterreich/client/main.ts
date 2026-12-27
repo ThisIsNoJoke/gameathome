@@ -79,7 +79,7 @@ function backdrop(): void {
   demo = true;
   link = local("", true, receive);
   const h = link.host!;
-  h.seats = [0, 1].map((i) => ({ pid: null, name: "", color: i * 2, team: i, bot: 2 as const, on: true, offAt: 0 }));
+  h.seats = [0, 1].map((i) => ({ pid: null, name: "", color: i * 2, team: i, bot: 5 as const, on: true, offAt: 0 }));
   h.start(4242);
   for (let i = 0; i < 1900; i++) { for (const b of h.bots) b.step(); h.game!.step(); }
   h.game!.events = []; h.game!.gone = [];
@@ -128,7 +128,7 @@ function drawLobby(): void {
       ${l.seats.length < 6 && l.boss ? `<div class="acts"><button class="plain" data-a="bot+">Computer hinzufügen</button></div>` : ""}
       <div class="acts"><button class="plain" data-a="leave">Zurück</button>${l.boss ? `<button class="cta" data-a="start">Spiel starten</button>` : ""}</div>
       ${lobbyErr ? `<p class="err">${esc(lobbyErr)}</p>` : ""}
-      <p class="hint">${l.boss ? (teams ? "Gleiche Teamnummer heißt: ihr spielt zusammen." : l.seats.some((q) => q.bot) ? "Tippe auf „Leicht“ oder „Team“, um es zu ändern." : "Mit gleicher Teamnummer spielt ihr zusammen.") : l.you < 0 ? "Dieser Bildschirm schaut zu." : "Gleich geht’s los. Wer den Raum geöffnet hat, startet das Spiel."}</p>
+      <p class="hint">${l.boss ? (teams ? "Gleiche Teamnummer heißt: ihr spielt zusammen." : l.seats.some((q) => q.bot) ? "Tippe auf die Stärke oder „Team“, um es zu ändern." : "Mit gleicher Teamnummer spielt ihr zusammen.") : l.you < 0 ? "Dieser Bildschirm schaut zu." : "Gleich geht’s los. Wer den Raum geöffnet hat, startet das Spiel."}</p>
     </div>
     ${link!.local ? "" : `<div class="join"><div class="qr">${qr}</div><div style="margin-top:8px">Im selben WLAN scannen<b>${esc(joinUrl.replace(/^https?:\/\//, ""))}</b></div>
       ${watching ? "" : `<button class="t" data-a="tv" style="margin-top:8px;text-decoration:underline">Auf dem Fernseher zeigen</button>`}</div>`}

@@ -41,6 +41,7 @@ button { font: inherit; font-weight: 700; color: #fff; background: #0c0a1acc; bo
 button:hover { border-color: #fff; }
 button:focus-visible { outline: 3px solid var(--sun); outline-offset: 2px; }
 #tracks button.on { background: var(--sun); color: var(--ink); border-color: var(--sun); }
+#bots { display: block; margin-bottom: 2.4vh; }
 #start, #next { font-size: clamp(18px, 3.4vh, 34px); font-weight: 900; font-style: italic; background: var(--hot); border-color: #ffd9c2; color: var(--ink); padding: .5em 1.6em; }
 #start:disabled { background: #0c0a1acc; color: #ffffff99; border-color: #ffffff33; cursor: default; }
 #players { list-style: none; margin: 0 0 2.4vh; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; min-height: 2.6em; }
