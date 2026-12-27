@@ -1,19 +1,20 @@
-// src/games/turbo-kartel/server.ts — Einstieg des Spiels auf dem Server.
-// PLATZHALTER aus dem Branch "basis": darf vom Branch "turbo-kartel" komplett ersetzt werden.
-import type { Conn, GameModule } from "../types";
+// src/games/turbo-kartel/server.ts — Einstieg des Spiels auf dem Server (siehe ../types.ts)
+import type { GameModule } from "../types";
+import { KART_TICK_RATE } from "./engine";
+import { Rooms } from "./host";
 
-const conns = new Set<Conn>();
+const rooms = new Rooms();
 
 const game: GameModule = {
   id: "turbo-kartel",
   title: "Turbo Kartel",
-  tagline: "Rennspiel für alle Handys im WLAN",
-  ready: false,
-  tickMs: 50,
-  open(conn) { conns.add(conn); },
-  message(conn, data) { conn.send(data); }, // Echo, zum Testen der Verbindung
-  close(conn) { conns.delete(conn); },
-  tick() {},
-  rooms: () => [],
+  tagline: "3D-Rennen: Fernseher als Bildschirm, bis zu 10 Handys als Lenkrad",
+  ready: true,
+  tickMs: 1000 / KART_TICK_RATE,
+  open(conn) { rooms.join(conn); },
+  message(conn, data) { rooms.receive(conn, data); },
+  close(conn) { rooms.leave(conn); },
+  tick() { rooms.tick(); },
+  rooms: () => rooms.open(),
 };
 export default game;

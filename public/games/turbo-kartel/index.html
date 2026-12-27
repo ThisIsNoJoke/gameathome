@@ -3,9 +3,45 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>Turbo Kartel</title>
+  <title>Turbo Kartel — TV</title>
+  <script>
+    // Handys werden zum Controller; ?watch=1 erzwingt die TV-Ansicht
+    if (matchMedia("(pointer: coarse)").matches && Math.min(screen.width, screen.height) < 600 && !/[?&]watch=1/.test(location.search)) location.replace("pad.html" + location.search);
+  </script>
+  <link rel="stylesheet" href="tv.css" />
 </head>
 <body>
+  <canvas id="gl"></canvas>
+  <div id="views"></div>
+  <div id="center"></div>
+
+  <section id="lobby" class="panel" hidden>
+    <h1>TURBO<br />KARTEL</h1>
+    <div id="tracks"></div>
+    <ul id="players"></ul>
+    <button id="start" type="button">START</button>
+    <p class="tip">Funken sammeln · 5 Funken = 1 Modul · in Kurven <b>DRIFT</b> halten und für Schub loslassen · im Sprung <b>DRIFT</b> tippen = Trick</p>
+  </section>
+
+  <section id="result" class="panel" hidden>
+    <h2 id="resultTitle"></h2>
+    <table><thead><tr><th></th><th></th><th>Zeit</th><th>Punkte</th></tr></thead><tbody id="resultRows"></tbody></table>
+    <button id="next" type="button">NÄCHSTES RENNEN</button>
+  </section>
+
+  <aside id="join" hidden>
+    <div id="qr"></div>
+    <div><small>Raum</small><strong id="room">----</strong><span id="joinUrl"></span></div>
+  </aside>
+
+  <div id="status"></div>
+  <nav id="tools">
+    <button data-act="sound" type="button">Ton an (M)</button>
+    <button data-act="quality" type="button">Grafik (Q)</button>
+    <button data-act="full" type="button">Vollbild (F)</button>
+  </nav>
+
+  <script src="/tv/qrcode.js"></script>
   <script type="module" src="app.js"></script>
 </body>
 </html>

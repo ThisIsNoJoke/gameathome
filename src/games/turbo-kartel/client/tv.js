@@ -1,0 +1,469 @@
+// TV-Client: Netzwerk, Interpolation, Kameras, Rendering
+import * as THREE from "three";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { Pass } from "three/examples/jsm/postprocessing/Pass.js";
+import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
+import { Sound } from "./audio.js";
+import { Effects } from "./fx.js";
+import { gridFor, Hud } from "./hud.js";
+import { ITEM_NAMES } from "../../../../public/games/turbo-kartel/icons.js";
+import { makeSled, makeTrap, sledKey } from "./sled.js";
+import { pointAt, TRACKS as tracks, wrapAngle } from "../track";
+import { buildWorld } from "./world.js";
+
+const el = (id) => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+const hud = new Hud(), sound = new Sound();
+const DELAY = 0.075; // Interpolationspuffer in Sekunden
+const DRIFT_COLORS = ["#cfe3ff", "#5eead4", "#ffb020", "#ff4fd8"];
+
+// --- Renderer & Qualität -------------------------------------------------
+const QUALITY = [
+  { name: "niedrig", ratio: 0.66, post: false, shadows: false },
+  { name: "mittel", ratio: 1, post: true, shadows: false },
+  { name: "hoch", ratio: 1.5, post: true, shadows: true },
+];
+const forced = ["low", "mid", "high"].indexOf(params.get("q"));
+let quality = forced >= 0 ? forced : 2;
+let autoQuality = forced < 0;
+
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas: el("gl"), antialias: true, powerPreference: "high-performance" });
+} catch (e) {
+  el("status").textContent = "Dieser Browser unterstützt kein WebGL 2. Bitte einen anderen Browser oder Laptop am TV nutzen.";
+  throw e;
+}
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+
+class ViewsPass extends Pass {
+  constructor() { super(); this.needsSwap = false; }
+  render(r, _write, read) { drawViews(read); }
+}
+let composer = null, bloom = null;
+
+function applyQuality() {
+  const q = QUALITY[quality];
+  renderer.setPixelRatio(Math.min(devicePixelRatio, q.ratio) * (q.ratio < 1 ? q.ratio : 1));
+  renderer.shadowMap.enabled = q.shadows;
+  composer?.dispose();
+  composer = null;
+  if (q.post) {
+    composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }));
+    bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.5, 0.55, 0.92);
+    composer.addPass(new ViewsPass());
+    composer.addPass(bloom);
+    composer.addPass(new OutputPass());
+  }
+  resize();
+  loadTrack(trackIndex);
+}
+
+function resize() {
+  renderer.setSize(innerWidth, innerHeight, false);
+  composer?.setPixelRatio(renderer.getPixelRatio());
+  composer?.setSize(innerWidth, innerHeight);
+}
+addEventListener("resize", resize);
+
+// --- Welt ------------------------------------------------------------------
+let trackIndex = 0, track = null, world = null, fx = null;
+const sleds = new Map(), traps = new Map();
+
+function loadTrack(i) {
+  trackIndex = i;
+  track = tracks[i];
+  for (const s of sleds.values()) s.dispose();
+  sleds.clear();
+  traps.clear();
+  world?.dispose();
+  world = buildWorld(track, { shadows: QUALITY[quality].shadows });
+  world.environment(renderer);
+  fx = new Effects(world.scene);
+  renderer.toneMappingExposure = world.theme.exposure;
+  if (bloom) bloom.strength = world.theme.bloom;
+  hud.setTrack(track);
+  sound.mode = i % 3;
+}
+
+// --- Netzwerk ----------------------------------------------------------------
+const LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const random = (n) => Array.from({ length: n }, () => LETTERS[Math.floor(Math.random() * LETTERS.length)]).join("");
+const roomCode = /^[A-Z0-9]{4}$/i.test(params.get("room") ?? "") ? params.get("room").toUpperCase() : random(4);
+const pid = "tv-" + random(10);
+params.set("room", roomCode);
+history.replaceState(null, "", `?${params}`);
+let ws = null, buffer = [], offset = null, state = null, advertised = location.host;
+const pending = []; // Ereignisse, fällig zum Renderzeitpunkt
+
+const send = (msg) => { if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg)); };
+
+function connect() {
+  const q = new URLSearchParams({ room: roomCode, pid, watch: "1" });
+  ws = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws/turbo-kartel?${q}`);
+  ws.onopen = () => { el("status").textContent = ""; buffer = []; offset = null; };
+  ws.onclose = () => { el("status").textContent = "Verbindung verloren, verbinde neu…"; setTimeout(connect, 1500); };
+  ws.onmessage = (ev) => {
+    const msg = JSON.parse(ev.data);
+    if (msg.type === "state") receive(msg);
+  };
+}
+
+function receive(msg) {
+  const now = performance.now() / 1000, t = msg.tick / msg.rate, o = now - t;
+  offset = offset === null || Math.abs(o - offset) > 0.5 ? o : offset + (o - offset) * 0.05;
+  if (msg.phase === "countdown" && msg.count !== state?.count && msg.count > 0 && msg.count < 4) {
+    hud.center(String(msg.count));
+    sound.event({ t: "count", v: msg.count });
+  }
+  if (msg.phase === "playing" && state?.phase === "countdown") {
+    hud.center("LOS!");
+    sound.event({ t: "count", v: 0 });
+  }
+  if (msg.track !== trackIndex) { loadTrack(msg.track); buffer = []; }
+  msg.t = t;
+  msg.byId = new Map(msg.karts.map((k) => [k.id, k]));
+  for (const e of msg.events) pending.push({ ...e, at: t });
+  if (pending.length > 200) pending.splice(0, 100);
+  buffer.push(msg);
+  if (buffer.length > 40) buffer.shift();
+  state = msg;
+  sound.intense = msg.phase === "playing" || msg.phase === "countdown";
+  hud.panels(msg, tracks, send);
+}
+
+function showJoin() {
+  const url = `${location.protocol}//${advertised}/g/turbo-kartel/pad.html?room=${roomCode}`;
+  el("room").textContent = roomCode;
+  el("joinUrl").textContent = url;
+  const qr = window.qrcode(0, "M");
+  qr.addData(url);
+  qr.make();
+  el("qr").innerHTML = qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
+}
+function refreshHost() {
+  if (!/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(location.hostname)) return;
+  fetch("/api/info").then((r) => r.json()).then((i) => {
+    if (i.advertisedHost && i.advertisedHost !== advertised) { advertised = i.advertisedHost; showJoin(); }
+  }).catch(() => {});
+}
+showJoin();
+refreshHost();
+setInterval(refreshHost, 15000);
+
+/** Interpolierte Schlitten zum Zeitpunkt t */
+function sample(t) {
+  let i = buffer.length - 1;
+  while (i > 0 && buffer[i].t > t) i--;
+  const a = buffer[i], b = buffer[i + 1] ?? a;
+  const u = b === a ? 0 : Math.max(0, Math.min(1, (t - a.t) / (b.t - a.t)));
+  return b.karts.map((k) => {
+    const p = a.byId.get(k.id);
+    if (!p || Math.hypot(p.x - k.x, p.z - k.z) > 9) return k;
+    const m = (f) => p[f] + (k[f] - p[f]) * u;
+    let ds = k.s - p.s;
+    if (Math.abs(ds) > track.length / 2) ds -= Math.sign(ds) * track.length;
+    return { ...k, x: m("x"), y: m("y"), z: m("z"), v: m("v"), spin: m("spin"), steer: m("steer"), s: p.s + ds * u, h: p.h + wrapAngle(k.h - p.h) * u };
+  });
+}
+
+// --- Schlitten -------------------------------------------------------------------
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const damp = (a, b, rate, dt) => a + (b - a) * (1 - Math.exp(-rate * dt));
+
+function updateSled(k, index, count, time, dt) {
+  let s = sleds.get(k.id);
+  if (s && s.key !== sledKey(k)) { s.dispose(); s = null; }
+  if (!s) {
+    s = makeSled(k, QUALITY[quality].shadows, world.theme.vehicle);
+    Object.assign(s, { lean: 0, yaw: 0, pitch: 0, roll: 0, flame: 0.3, trickAt: -9, phase: Math.random() * 6 });
+    world.scene.add(s.root, s.under);
+    sleds.set(k.id, s);
+  }
+  if (state.phase === "lobby") {
+    // Aufstellung an der Startlinie
+    const p = pointAt(track, 5 + (index % 2) * 1.5, (index - (count - 1) / 2) * Math.min(3.6, 17 / count));
+    Object.assign(k, { x: p.x, y: p.y, z: p.z, h: p.h, s: 5, v: 0 });
+  }
+  s.k = k;
+  const g = pointAt(track, k.s);
+  const height = k.y - (g.y + 0);
+  const rel = wrapAngle(k.h - g.h);
+  s.pitch = damp(s.pitch, k.air ? Math.max(-0.35, Math.min(0.35, -(k.y - (s.lastY ?? k.y)) / Math.max(dt, 0.001) * 0.018)) : -Math.atan(g.slope) * Math.cos(rel), 10, dt);
+  s.roll = damp(s.roll, k.air ? 0 : -Math.atan(g.bank) * Math.cos(rel), 10, dt);
+  s.lastY = k.y;
+  // Schlitten legen sich in die Kurve, Autos wanken nach außen
+  s.lean = damp(s.lean, s.car ? -k.steer * 0.045 - k.drift * 0.06 : k.steer * 0.16 + k.drift * 0.2, 9, dt);
+  for (const w of s.wheels) {
+    w.spin.rotation.x += (k.v / 0.4) * dt;
+    if (w.front) w.steer.rotation.y = -k.steer * 0.4 + k.drift * 0.45;
+  }
+  s.yaw = damp(s.yaw, -k.drift * 0.48 - k.steer * 0.1, 8, dt);
+  s.root.position.set(k.x, k.y + (s.car ? 0.02 : 0.32 + Math.sin(time * 3.1 + s.phase) * 0.06), k.z);
+  s.root.rotation.set(s.pitch, k.h, s.roll);
+  const trick = Math.min(1, (time - s.trickAt) / 0.6);
+  s.body.rotation.set(0, s.yaw + (k.spin > 0 ? (1 - k.spin / 1.1) * Math.PI * 4 : 0), s.lean + (trick < 1 ? trick * Math.PI * 2 : 0));
+  s.pilot.rotation.set(Math.sin(time * 9 + s.phase) * 0.025, -k.steer * 0.35, k.steer * 0.12);
+  for (const c of s.pilot.children) if (c.userData.wing) c.rotation.y = c.userData.wing * (0.5 + Math.sin(time * 22) * 0.35);
+  s.blink = k.safe && k.spin <= 0 && Math.sin(time * 38) > 0.4;
+
+  s.flame = damp(s.flame, k.boost > 0 ? (s.car ? 1.7 : 2.6) : s.car ? 0.001 : 0.35 + Math.abs(k.v) / 45, 12, dt);
+  for (const f of s.flames) {
+    f.scale.set(...(s.car ? [0.45, 0.45] : k.boost > 0 ? [1.35, 1.35] : [1, 1]), s.flame * (0.85 + Math.random() * 0.3));
+  }
+  s.shield.visible = k.shield > 0 && (k.shield > 1.2 || Math.sin(time * 26) > -0.2);
+  s.shield.material.uniforms.time.value = time;
+  s.under.visible = !k.fall && !(k.air && track.gaps.some(([a, b]) => k.s > a && k.s < b));
+  const right = [-Math.cos(g.h), Math.sin(g.h)], d = (k.x - g.x) * right[0] + (k.z - g.z) * right[1];
+  k.d = d;
+  s.under.position.set(k.x, g.y + g.bank * d + 0.06, k.z);
+  s.under.rotation.set(-Math.atan(g.slope), k.h, -Math.atan(g.bank));
+  s.under.scale.setScalar(Math.max(0.35, 1 - Math.max(0, height) * 0.12));
+
+  // Partikel
+  const fwd = [Math.sin(k.h + s.yaw), Math.cos(k.h + s.yaw)], side = [-fwd[1], fwd[0]];
+  const at = (back, lr, up) => V(k.x - fwd[0] * back + side[0] * lr, k.y + up, k.z - fwd[1] * back + side[1] * lr);
+  s.emit = (s.emit ?? 0) + dt * 60;
+  while (s.emit >= 1) {
+    s.emit--;
+    const back = k.v * 0.45, r = () => Math.random() - 0.5;
+    if (k.boost > 0) for (const lr of [-0.46, 0.46]) {
+      const p = at(2.4, lr, 0.8);
+      fx.emit(p.x, p.y, p.z, fwd[0] * back + r() * 3, r() * 2, fwd[1] * back + r() * 3, Math.random() < 0.5 ? "#ffb35c" : k.color, 0.35, 0.8);
+    }
+    if (k.drift && !k.air) {
+      const p = at(1.2, k.drift * 1.2, 0.3), c = DRIFT_COLORS[k.lvl];
+      for (let n = 0; n < 1 + k.lvl; n++) fx.emit(p.x, p.y, p.z, fwd[0] * back * 0.6 - side[0] * k.drift * 5 + r() * 5, 2 + Math.random() * 4.5, fwd[1] * back * 0.6 - side[1] * k.drift * 5 + r() * 5, c, 0.4, 0.3 + k.lvl * 0.1, 14);
+    }
+    if (s.car && !k.air && k.v > 12 && Math.random() < (Math.abs(k.d ?? 0) > track.halfWidth ? 0.9 : 0.12)) { // aufgewirbeltes Laub
+      const p = at(1.6, r() * 1.8, 0.2);
+      fx.emit(p.x, p.y, p.z, fwd[0] * back * 0.7 + r() * 5, 2 + Math.random() * 3, fwd[1] * back * 0.7 + r() * 5, Math.random() < 0.5 ? "#a8400f" : "#a86a10", 0.8, 0.22, 6);
+    }
+    if (k.spin > 0 && Math.random() < 0.5) { const p = at(0, r() * 2, 1.8); fx.emit(p.x, p.y, p.z, r() * 4, 3, r() * 4, "#ffd166", 0.5, 0.4); }
+  }
+  fx.trail(k.id, s.car ? [at(2.2, -0.74, 0.66), at(2.2, 0.74, 0.66)] : [at(1.5, -1.3, 0.62), at(1.5, 1.3, 0.62)], s.car ? "#ff2436" : k.color, k.boost > 0 ? 1.7 : s.car ? 0 : k.v > 25 ? 0.55 : 0);
+  return s;
+}
+
+function handleEvent(e, time) {
+  const s = sleds.get(e.id);
+  if (!s?.k) return;
+  const p = s.root.position, view = views.findIndex((v) => v.mode === "chase" && v.id === e.id);
+  switch (e.t) {
+    case "spark": fx.burst(p, "#ffd34d", 12, 7, { life: 0.5, size: 0.4 }); break;
+    case "boost": if (view >= 0) views[view].kick = 1; break;
+    case "hit": fx.burst(p, "#ff5c7a", 40, 13); fx.burst(p, "#ffd166", 25, 9); break;
+    case "block": fx.shockwave(p, s.k.color, 4); fx.burst(p, s.k.color, 25, 10); break;
+    case "wave": fx.shockwave(p, "#a78bfa"); fx.shockwave(p, s.k.color, 15); break;
+    case "land": fx.burst(p, "#dfe8ff", 16, 7, { up: 0.15, size: 0.6, gravity: 3 }); break;
+    case "bump": fx.burst(p, "#ffe2a8", 10, 8, { life: 0.35, size: 0.25 }); break;
+    case "trick": s.trickAt = time; break;
+    case "finish": for (const c of ["#ffd166", "#ff7a3d", "#5eead4", "#f0359c"]) fx.burst(p, c, 45, 17, { life: 1.6, up: 1 }); break;
+  }
+  if (view < 0) return;
+  sound.event(e);
+  if (e.t === "hit" || e.t === "bump" || e.t === "land") views[view].shake = Math.max(views[view].shake, e.t === "hit" ? 1 : 0.35);
+  if (e.t === "lap") hud.note(view, e.v === state.laps ? "Letzte Runde!" : `Runde ${e.v}`);
+  if (e.t === "finish") hud.note(view, `${s.k.place}. Platz!`);
+  if (e.t === "hit") hud.note(view, "Erwischt!", "#ff5c7a");
+  if (e.t === "block") hud.note(view, "Abgewehrt!", "#8ff7cf");
+  if (e.t === "trick") hud.note(view, "Trick!", "#5eead4");
+  if (e.t === "item") hud.note(view, ITEM_NAMES[e.v], "#ffffff");
+}
+
+// --- Kameras & Splitscreen -----------------------------------------------------------
+let views = [], cols = 1, rows = 1;
+const makeView = (mode, id) => ({ mode, id, cam: new THREE.PerspectiveCamera(68, 1, 0.3, 2200), yaw: null, shake: 0, kick: 0, y: 0 });
+
+function arrangeViews(karts) {
+  let want;
+  const people = karts.filter((k) => !k.bot);
+  if (state.phase === "lobby") want = [["orbit", "lobby"]];
+  else if (state.phase === "finished") want = [["winner", karts.find((k) => k.place === 1)?.id]];
+  else {
+    want = people.map((k) => ["chase", k.id]);
+    [cols, rows] = gridFor(want.length);
+    for (let i = 1; want.length < cols * rows; i++) want.push(["watch", `P${i}`]);
+  }
+  if (want.length === 1) cols = rows = 1;
+  views = want.map(([mode, id]) => views.find((v) => v.mode === mode && v.id === id) ?? makeView(mode, id));
+  hud.layout(views, cols, rows);
+  world.setShadows(QUALITY[quality].shadows && views.length <= 2); // je Ansicht ein eigener Schattendurchlauf
+}
+
+function moveCamera(v, time, dt, aspect) {
+  const cam = v.cam;
+  cam.aspect = aspect;
+  const people = state.karts.filter((k) => !k.bot).length;
+  if (v.mode === "orbit") {
+    if (people) { // Schlitten vorführen
+      const p = pointAt(track, 5), a = p.h + Math.sin(time * 0.22) * 0.75, r = Math.min(22, 11 + people * 2.2);
+      cam.position.set(p.x + Math.sin(a) * r, p.y + 3.6, p.z + Math.cos(a) * r);
+      cam.lookAt(p.x, p.y + 1.6, p.z);
+      cam.setViewOffset(100, 100, -14, -4, 100, 100); // Platz für das Menü links
+    } else { // Streckenflug
+      const p = pointAt(track, time * 26, Math.sin(time * 0.3) * 12), q = pointAt(track, time * 26 + 45);
+      cam.position.set(p.x, p.y + 11 + Math.sin(time * 0.4) * 4, p.z);
+      cam.lookAt(q.x, q.y + 1, q.z);
+      cam.clearViewOffset();
+    }
+    cam.fov = 58;
+  } else {
+    const id = v.mode === "watch" ? state.karts.find((k) => k.place === Number(v.id.slice(1)))?.id : v.id;
+    const k = sleds.get(id)?.k;
+    if (!k) return;
+    v.shown = k;
+    if (v.mode === "winner") {
+      const a = k.h + Math.PI + Math.sin(time * 0.3) * 1.2 + Math.PI * 0.8;
+      cam.position.set(k.x + Math.sin(a) * 9, k.y + 3.2, k.z + Math.cos(a) * 9);
+      cam.lookAt(k.x, k.y + 1.4, k.z);
+      cam.setViewOffset(100, 100, -18, 0, 100, 100);
+      cam.fov = 55;
+    } else if (v.mode === "watch") {
+      const p = pointAt(track, k.s + 16, Math.sin(time * 0.25) * 7);
+      p.y += 5.5;
+      if (!v.pos || v.pos.distanceTo(V(p.x, p.y, p.z)) > 60) v.pos = V(p.x, p.y, p.z);
+      v.pos.lerp(V(p.x, p.y, p.z), 1 - Math.exp(-3 * dt));
+      cam.position.copy(v.pos);
+      cam.lookAt(k.x, k.y + 1, k.z);
+      cam.fov = 55;
+    } else {
+      if (v.yaw === null || Math.hypot(cam.position.x - k.x, cam.position.z - k.z) > 30) { v.yaw = k.h; v.y = k.y; }
+      v.yaw += wrapAngle(k.h - k.drift * 0.16 - v.yaw) * (1 - Math.exp(-7.5 * dt));
+      v.y = k.fall ? v.y : damp(v.y, k.y, 12, dt);
+      const f = [Math.sin(v.yaw), Math.cos(v.yaw)];
+      v.kick = Math.max(0, v.kick - dt * 1.2);
+      v.shake = Math.max(0, v.shake - dt * 2.2);
+      const sh = v.shake * v.shake * 0.5, back = 6.6 + Math.abs(k.v) * 0.025 + v.kick * 1.1;
+      const slope = pointAt(track, k.s).slope;
+      cam.position.set(k.x - f[0] * back + (Math.random() - 0.5) * sh, v.y + 3.35 - slope * back * 0.6 + (Math.random() - 0.5) * sh, k.z - f[1] * back);
+      cam.lookAt(k.x + f[0] * 7, v.y + 1.3 + slope * 6, k.z + f[1] * 7);
+      cam.rotateZ(-k.steer * 0.018 - k.drift * 0.03);
+      const base = aspect < 1.1 ? 80 : aspect > 2.2 ? 56 : 66;
+      v.fov = damp(v.fov ?? base, base + (k.boost > 0 ? 14 : 0) + Math.max(0, k.v - 30) * 0.3, 6, dt);
+      cam.fov = v.fov;
+    }
+  }
+  cam.updateProjectionMatrix();
+}
+
+function drawViews(target) {
+  const w = target ? target.width : renderer.domElement.width, h = target ? target.height : renderer.domElement.height;
+  const pr = renderer.getPixelRatio();
+  renderer.setRenderTarget(target);
+  renderer.autoClear = true;
+  views.forEach((v, i) => {
+    const vw = Math.floor(w / cols), vh = Math.floor(h / rows), x = (i % cols) * vw, y = h - (Math.floor(i / cols) + 1) * vh;
+    if (target) {
+      target.viewport.set(x, y, vw, vh);
+      target.scissor.set(x, y, vw, vh);
+      target.scissorTest = true;
+      renderer.setRenderTarget(target);
+    } else {
+      renderer.setViewport(x / pr, y / pr, vw / pr, vh / pr);
+      renderer.setScissor(x / pr, y / pr, vw / pr, vh / pr);
+      renderer.setScissorTest(true);
+    }
+    const chase = v.mode === "chase";
+    for (const [id, s] of sleds) {
+      // Schlitten direkt vor der Linse ausblenden
+      s.root.visible = !s.blink && (!chase || id === v.id || s.root.position.distanceTo(v.cam.position) > 5.4);
+      s.label.visible = chase ? id !== v.id && s.k && Math.hypot(s.k.x - v.cam.position.x, s.k.z - v.cam.position.z) < 75 : state.phase === "lobby";
+    }
+    const focus = v.mode === "orbit" || !v.shown ? pointAt(track, 5) : v.shown;
+    world.focusSun(V(focus.x + Math.sin(focus.h) * 14, focus.y, focus.z + Math.cos(focus.h) * 14));
+    world.followCamera(v.cam.position);
+    const pointScale = vh / (2 * Math.tan((v.cam.fov * Math.PI) / 360));
+    fx.points.material.uniforms.scale.value = pointScale;
+    world.setPointScale(pointScale);
+    renderer.render(world.scene, v.cam);
+  });
+  if (target) {
+    target.viewport.set(0, 0, w, h);
+    target.scissor.set(0, 0, w, h);
+    target.scissorTest = false;
+  } else renderer.setScissorTest(false);
+}
+
+// --- Hauptschleife ---------------------------------------------------------------------
+let last = performance.now() / 1000, slow = 0, wrong = new Map();
+
+function frame() {
+  requestAnimationFrame(frame);
+  const now = performance.now() / 1000, raw = now - last, dt = Math.min(0.1, raw);
+  last = now;
+  if (!state || !buffer.length || !world) return;
+
+  const t = now - offset - DELAY;
+  const karts = sample(t);
+  for (const [id, s] of sleds) if (!state.byId.has(id)) { s.dispose(); sleds.delete(id); fx.dropTrail(id); sound.stopEngine(id); }
+  arrangeViews(karts);
+  karts.forEach((k, i) => updateSled(k, i, karts.length, now, dt));
+  while (pending.length && pending[0].at <= t) handleEvent(pending.shift(), now);
+
+  for (const k of karts) {
+    const a = sleds.get(k.id), b = k.hook && sleds.get(k.hook);
+    if (b) fx.beam(k.id, a.root.position.clone().setY(a.root.position.y + 0.6), b.root.position.clone().setY(b.root.position.y + 0.6), now);
+  }
+  const live = new Set(state.traps.map((x) => x.id));
+  for (const x of state.traps) if (!traps.has(x.id)) {
+    const m = makeTrap();
+    m.position.set(x.x, x.y, x.z);
+    world.scene.add(m);
+    traps.set(x.id, m);
+  }
+  for (const [id, m] of traps) {
+    if (live.has(id)) { m.userData.ring.rotation.set(now * 1.7, now * 2.3, 0); continue; }
+    fx.burst(m.position, "#ff3d6e", 30, 11);
+    world.scene.remove(m);
+    traps.delete(id);
+  }
+
+  world.update(now, dt, new Set(state.taken));
+  fx.update(dt, now);
+
+  const aspect = innerWidth / cols / (innerHeight / rows), people = karts.filter((k) => !k.bot);
+  views.forEach((v, i) => {
+    moveCamera(v, now, dt, aspect);
+    if (v.mode === "orbit" || v.mode === "winner") return;
+    const k = v.shown;
+    if (!k) return;
+    const against = v.mode === "chase" && k.v > 6 && !k.spin && Math.cos(k.h - pointAt(track, k.s).h) < -0.3;
+    wrong.set(v.id, against ? (wrong.get(v.id) ?? 0) + dt : 0);
+    hud.update(i, k, state, wrong.get(v.id) > 0.8);
+  });
+  for (const k of people) sound.engine(k.id, Math.abs(k.v), k.boost > 0, state.phase === "playing" || state.phase === "countdown", people.length);
+  const inRace = state.phase === "playing" || state.phase === "countdown";
+  if (inRace) hud.map(karts);
+
+  if (composer) composer.render(dt);
+  else drawViews(null);
+
+  // Automatisch herunterregeln, wenn der TV-Browser nicht mitkommt
+  if (autoQuality && inRace && quality > 0 && !document.hidden && raw < 1) {
+    slow = raw > 1 / 36 ? slow + raw : Math.max(0, slow - raw * 2);
+    if (slow > 3) { slow = 0; quality--; applyQuality(); }
+  }
+}
+
+// --- Bedienung ---------------------------------------------------------------------------
+const actions = {
+  sound() { if (!sound.ctx) sound.start(); else sound.toggle(); document.querySelector('[data-act="sound"]').textContent = sound.muted ? "Ton an (M)" : "Ton aus (M)"; },
+  quality() { autoQuality = false; quality = (quality + 2) % 3; applyQuality(); el("status").textContent = `Grafik: ${QUALITY[quality].name}`; setTimeout(() => (el("status").textContent = ""), 1500); },
+  full() { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.(); },
+};
+for (const b of document.querySelectorAll("[data-act]")) b.onclick = () => actions[b.dataset.act]();
+addEventListener("keydown", (e) => {
+  const k = e.key.toLowerCase();
+  if (k === "m") actions.sound();
+  if (k === "q") actions.quality();
+  if (k === "f") actions.full();
+});
+el("start").onclick = el("next").onclick = () => { if (!sound.ctx) actions.sound(); send({ type: "start_round" }); };
+
+applyQuality();
+connect();
+frame();
+if (params.has("debug")) window.__kart = { sleds, renderer, get state() { return state; }, get views() { return views; } };
