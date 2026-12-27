@@ -47,6 +47,14 @@ Sobald es spielbar ist, `ready: true` in `src/games/turbo-kartel/server.ts` setz
 - [x] Automatische Tests, simulierte Partie mit zwei Handys und Fernseher
 - [ ] Probespiel auf echten Handys, danach Balancing in `defs.ts`
 
+## Startseite
+
+- [x] Sessions, QR-Beitritt, persönliche Links, Abstimmung, Rückkehr zur Auswahl (`src/party/`, `public/start/`)
+- [x] Adressen für QR-Codes an einer Stelle (`src/net.ts`)
+- Für Spiele: `ready: true` reicht, dann steht das Spiel zur Wahl. Vorschaubild nach `public/start/img/<id>.webp`.
+  Geöffnet wird `/g/<id>/?room=…&name=…`, auf dem Bildschirm zusätzlich mit `watch=1`.
+  Braucht das Spiel einen gemeinsamen Bildschirm, gehört es in `NEEDS_SCREEN` in `src/party/catalog.ts`.
+
 ## Gemeinsam noch offen
 
 - [ ] `basis` nach `main` übernehmen (Pull Request), danach die Spiele
