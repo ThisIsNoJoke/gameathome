@@ -53,6 +53,12 @@ Sobald es spielbar ist, `ready: true` in `src/games/turbo-kartel/server.ts` setz
 - [x] Gemeinsamer Baukasten für kleine Echtzeitspiele: Räume, Aufstellung, Steuerung (`src/kit/`)
 - [ ] Probespiel auf echten Handys
 
+## Zappelbude
+
+- [x] Tanzschritte, Wertung, vier eigene Lieder, eigene Musikdateien mit Takterkennung, Takt klopfen für Musik von woanders
+- [x] Bewegungssensoren über einen eigenen HTTPS-Port, Wischen als Ersatz, Tests
+- [ ] Probetanz auf echten Handys, vor allem iPhone über HTTPS; danach Schwellen in `client/motion.ts` nachstellen
+
 ## Startseite
 
 - [x] Sessions, QR-Beitritt, persönliche Links, Abstimmung, Rückkehr zur Auswahl (`src/party/`, `public/start/`)

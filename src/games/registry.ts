@@ -5,5 +5,6 @@ import kistenkracher from "./kistenkracher/server";
 import querschlaeger from "./querschlaeger/server";
 import turboKartel from "./turbo-kartel/server";
 import winterreich from "./winterreich/server";
+import zappelbude from "./zappelbude/server";
 
-export const GAMES: readonly GameModule[] = [winterreich, turboKartel, kistenkracher, querschlaeger];
+export const GAMES: readonly GameModule[] = [winterreich, turboKartel, kistenkracher, querschlaeger, zappelbude];
