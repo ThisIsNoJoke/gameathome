@@ -78,5 +78,9 @@ export const TEAM_COLORS = ["#d8313f", "#2f6fe0", "#f2b01e", "#8b45c9", "#19a08a
 export const TEAM_NAMES = ["Rot", "Blau", "Gelb", "Lila", "Türkis", "Orange"];
 export const SHOUTS = ["Ho ho ho!", "Hilfe, ich werde angegriffen!", "Angriff!", "Wer will Frieden?", "Das Geschenk gehört mir!", "Gleich fliegen Steine!"];
 
-export type BotLevel = 1 | 2 | 3;
-export const BOT_LEVELS = ["", "Leicht", "Mittel", "Schwer"];
+export type BotLevel = 1 | 2 | 3 | 4 | 5 | 6;
+/** Index = BotLevel, 0 = Mensch. Was die Stufen können, steht in ai.ts */
+export const BOT_LEVELS = ["", "Kinderleicht", "Sehr leicht", "Leicht", "Mittel", "Schwer", "Extrem"];
+export const BOT_DEFAULT: BotLevel = 3;
+/** Vertretung für abwesende Menschen */
+export const BOT_STAND_IN: BotLevel = 5;

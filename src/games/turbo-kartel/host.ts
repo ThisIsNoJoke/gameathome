@@ -2,6 +2,7 @@
 import type { Conn, OpenRoom } from "../types";
 import {
   addRacer,
+  BOT_LEVELS,
   createKartState,
   driftLevel,
   humans,
@@ -10,6 +11,7 @@ import {
   LAPS,
   PILOTS,
   removeRacer,
+  selectBotLevel,
   selectTrack,
   setInput,
   startRace,
@@ -52,6 +54,7 @@ export class KartGame {
   handlePadMessage(playerId: string, msg: Record<string, unknown>): void {
     if (msg.type === "start_round") startRace(this.state);
     else if (msg.type === "track") selectTrack(this.state, Number(msg.index));
+    else if (msg.type === "bots") selectBotLevel(this.state, Number(msg.level));
     else if (msg.type === "pilot") {
       const kart = this.state.karts.get(playerId);
       const pilot = Number(msg.pilot);
@@ -69,6 +72,7 @@ export class KartGame {
   handleScreenMessage(msg: Record<string, unknown>): void {
     if (msg.type === "start_round") startRace(this.state);
     else if (msg.type === "track") selectTrack(this.state, Number(msg.index));
+    else if (msg.type === "bots") selectBotLevel(this.state, Number(msg.level));
   }
 
   step(): void {
@@ -86,6 +90,7 @@ export class KartGame {
       count: s.phase === "countdown" ? Math.ceil(s.phaseTicks / KART_TICK_RATE) : 0,
       time: s.raceTick / KART_TICK_RATE,
       track: s.trackIndex,
+      bots: s.botLevel,
       laps: LAPS,
       karts: [...s.karts.values()].map((k) => ({
         id: k.id,
@@ -134,6 +139,7 @@ export class KartGame {
       pilot: k.pilot,
       phase: s.phase,
       track: s.trackIndex,
+      bots: s.botLevel,
       count: s.phase === "countdown" ? Math.ceil(s.phaseTicks / KART_TICK_RATE) : 0,
       place: k.place,
       total: s.karts.size,
@@ -180,7 +186,7 @@ export class Rooms {
     }
     room.pads.set(conn.pid, conn);
     room.away.delete(conn.pid);
-    conn.send(JSON.stringify({ type: "join", tracks: TRACKS.map((t) => t.name) }));
+    conn.send(JSON.stringify({ type: "join", tracks: TRACKS.map((t) => t.name), bots: BOT_LEVELS }));
   }
 
   receive(conn: Conn, raw: string | Uint8Array): void {

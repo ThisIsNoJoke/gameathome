@@ -60,6 +60,7 @@
       <div style="margin-bottom:14px"><label for="nick">Dein Name</label><input id="nick" maxlength="14" autocomplete="off" /></div>
       <label>Pilot</label><div class="row" id="pilots" style="margin-bottom:14px"></div>
       <div id="trackBox"><label>Strecke</label><div class="row" id="tracks" style="grid-auto-flow:row;grid-template-columns:repeat(auto-fit,minmax(130px,1fr))"></div></div>
+      <div id="botBox" style="margin-top:14px"><label>Stärke der Bots</label><div class="row" id="bots" style="grid-auto-flow:row;grid-template-columns:repeat(3,1fr)"></div></div>
     </div>
     <button id="go" type="button" hidden>START</button>
   </main>
@@ -126,6 +127,7 @@
         if (m.type === "full") { full = true; el("head").textContent = "Dieser Raum ist voll."; }
         else if (m.type === "join") {
           choice(el("tracks"), m.tracks, (i) => send({ type: "track", index: i }));
+          choice(el("bots"), m.bots, (i) => send({ type: "bots", level: i }));
           const p = store.get("kartPilot");
           if (p !== null) send({ type: "pilot", pilot: Number(p) });
         } else if (m.type === "pong") el("ping").textContent = `${Math.round(performance.now() - m.t)} ms`;
@@ -165,8 +167,10 @@
         el("head").textContent = m.phase === "lobby" ? "Bereit?" : m.phase === "finished" ? `${m.place}. Platz!` : `Im Ziel: Platz ${m.place}`;
         el("go").textContent = m.phase === "finished" ? "NÄCHSTES RENNEN" : "START";
         el("trackBox").hidden = m.phase !== "lobby";
+        el("botBox").hidden = m.phase === "playing";
         [...el("pilots").children].forEach((b, i) => b.classList.toggle("on", i === m.pilot));
         [...el("tracks").children].forEach((b, i) => b.classList.toggle("on", i === m.track));
+        [...el("bots").children].forEach((b, i) => b.classList.toggle("on", i === m.bots));
       }
       for (const e of m.events) {
         if (e.t === "hit") buzz([90, 40, 90]);

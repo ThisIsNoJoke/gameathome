@@ -1,7 +1,7 @@
 // src/games/winterreich/host.ts — Lobby + laufende Partie, unabhängig vom Transport.
 // Auf dem Server hängt ein WebSocket dran, im Solo-Modus ein direkter Funktionsaufruf.
 import { Bot } from "./ai";
-import { BUILDINGS, MAX_PLAYERS, SHOUTS, TICK_RATE, UNITS, WONDER_SECONDS, type BotLevel, type BuildingType, type UnitType } from "./defs";
+import { BOT_DEFAULT, BOT_LEVELS, BOT_STAND_IN, BUILDINGS, MAX_PLAYERS, SHOUTS, TICK_RATE, UNITS, WONDER_SECONDS, type BotLevel, type BuildingType, type UnitType } from "./defs";
 import { Game, type Building, type Command, type GameEvent, type Unit } from "./sim";
 
 export const UNIT_KEYS = Object.keys(UNITS) as UnitType[];
@@ -152,8 +152,8 @@ export class GameHost {
       const i = Number(m.i), s = this.seats[i];
       if (m.t === "bot+" && this.seats.length < MAX_PLAYERS) {
         const names = ["Schneekönigin", "Knecht Ruprecht", "Nussknacker", "Frau Holle", "Krampus", "Zimtstern"].filter((n) => !this.seats.some((q) => q.name === n));
-        this.seats.push({ pid: null, name: names[0] ?? "Computer", color: this.freeColor(), team: this.freeTeam(), bot: 1, on: true, offAt: 0 });
-      } else if (m.t === "bot" && s?.bot) s.bot = ((s.bot % 3) + 1) as BotLevel;
+        this.seats.push({ pid: null, name: names[0] ?? "Computer", color: this.freeColor(), team: this.freeTeam(), bot: BOT_DEFAULT, on: true, offAt: 0 });
+      } else if (m.t === "bot" && s?.bot) s.bot = ((s.bot % (BOT_LEVELS.length - 1)) + 1) as BotLevel;
       else if (m.t === "kick" && s && s.pid !== pid) this.seats.splice(i, 1);
       else if (m.t === "team" && s) s.team = (s.team + 1) % Math.max(2, this.seats.length);
       else if (m.t === "start") { const err = this.start(); if (err) c.send(JSON.stringify({ t: "err", msg: err })); return; }
@@ -217,7 +217,7 @@ export class GameHost {
       if (s.on) this.standIns.delete(i);
       else if (now - s.offAt > OFFLINE_BOT_MS) {
         let b = this.standIns.get(i);
-        if (!b) { b = new Bot(g, i, 2); this.standIns.set(i, b); g.events.push({ to: -1, d: ["news", `${s.name} ist weg, der Computer übernimmt`] }); }
+        if (!b) { b = new Bot(g, i, BOT_STAND_IN); this.standIns.set(i, b); g.events.push({ to: -1, d: ["news", `${s.name} ist weg, der Computer übernimmt`] }); }
         b.step();
       }
     });

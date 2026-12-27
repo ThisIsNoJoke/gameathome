@@ -1,5 +1,6 @@
 // DOM-Overlays: Splitscreen-HUD, Karte, Lobby, Ergebnis
 import { ITEM_ICONS } from "../../../../public/games/turbo-kartel/icons.js";
+import { BOT_LEVELS } from "../engine";
 
 const el = (id) => document.getElementById(id);
 const div = (cls, parent) => { const d = document.createElement("div"); d.className = cls; parent?.append(d); return d; };
@@ -132,7 +133,7 @@ export class Hud {
     el("result").hidden = !done;
     el("join").hidden = !lobby && !done;
     document.body.classList.toggle("race", !lobby && !done);
-    const sig = JSON.stringify([state.phase, state.track, state.round, state.karts.map((k) => [k.id, k.name, k.color, done && k.points, done && k.fin])]);
+    const sig = JSON.stringify([state.phase, state.track, state.bots, state.round, state.karts.map((k) => [k.id, k.name, k.color, done && k.points, done && k.fin])]);
     if (sig === this.panelSig) return;
     this.panelSig = sig;
     if (lobby) {
@@ -144,6 +145,8 @@ export class Hud {
         b.onclick = () => send({ type: "track", index: i });
         return b;
       }));
+      set(el("bots"), `Bots: ${BOT_LEVELS[state.bots]}`);
+      el("bots").onclick = () => send({ type: "bots", level: (state.bots + 1) % BOT_LEVELS.length });
       el("players").replaceChildren(...people.map((k) => {
         const li = document.createElement("li");
         li.textContent = k.name;
