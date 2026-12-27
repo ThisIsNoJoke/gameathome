@@ -2,9 +2,9 @@
 import * as THREE from "three";
 import { TEAM_COLORS, type BuildingType, type UnitType, BUILDINGS } from "../defs";
 import { noise } from "../map";
-import {
-  arrowModel, buildingModel, BUILDING_HEIGHT, bushModel, giftModel, mineModel, scaffoldModel, sleighModel, snowballModel, treeModel, unitModel,
-} from "./models";
+import type { Assets } from "./assets";
+import type { Model } from "./geo";
+import { bannerModel, foodModel, goldModel, woodModel, BUILDING_HEIGHT, giftModel, ornamentsModel, scaffoldModel, sleighModel } from "./models";
 
 const PARTS = /* glsl */ `
 attribute vec2 aMat;
@@ -48,6 +48,141 @@ if (uBuilding < .5) {
 } else if (iAnim.x < 1.) vBuild = iAnim.x * iAnim.y - transformed.y + .15;
 `;
 
+/** Für alle Oberflächen gleich: ziehende Wolkenschatten, Dunst in der Ferne, Nebel des Krieges */
+const MOOD = /* glsl */ `
+{
+  vec2 cp = vWorld.xz * .045 + vec2(uTime * .012, uTime * .007);
+  float cs = sin(cp.x * 2.1 + sin(cp.y * 1.7)) * sin(cp.y * 2.3 + sin(cp.x * 1.3)) + .5 * sin(cp.x * 5.1 + cp.y * 3.7);
+  gl_FragColor.rgb *= mix(vec3(.60, .66, .78), vec3(1.08, 1.05, 1.), smoothstep(-.75, .35, cs));
+  float hz = smoothstep(26., 95., distance(vWorld, cameraPosition));
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(.36, .43, .55), hz * .6);
+  if (uFogOn > .5) {
+    float f = texture2D(uFog, vWorld.xz / uSize).r;
+    float seen = smoothstep(.04, .42, f), lit = smoothstep(.5, .95, f);
+    vec3 c = gl_FragColor.rgb;
+    c = mix(mix(vec3(dot(c, vec3(.3, .55, .15))), c, .45) * vec3(.33, .39, .52), c, lit);
+    vec2 p = vWorld.xz * .16;
+    float cloud = sin(p.x * 1.7 + uTime * .22 + sin(p.y * 1.3)) * sin(p.y * 1.9 - uTime * .17 + sin(p.x)) * .5 + .5;
+    cloud = mix(cloud, sin(p.x * 5.3 - uTime * .1 + cloud * 3.) * sin(p.y * 4.7 + cloud * 2.) * .5 + .5, .35);
+    gl_FragColor.rgb = mix(mix(vec3(.018, .024, .036), vec3(.055, .068, .09), cloud), c, seen);
+  }
+}`;
+
+// Relief aus der Helligkeit der Textur: gibt Stein, Stroh und Schnee Tiefe, ohne zusätzliche Bilder zu laden
+const RELIEF = /* glsl */ `
+vec3 relief(vec3 pos, vec3 n, float h, float k) {
+  vec3 sx = dFdx(pos), sy = dFdy(pos), r1 = cross(sy, n), r2 = cross(n, sx);
+  float det = dot(sx, r1);
+  vec3 g = sign(det) * (dFdx(h) * r1 + dFdy(h) * r2) * k;
+  return normalize(abs(det) * n - g);
+}`;
+
+type ModelOpt = { ore?: boolean; skin: boolean; snow: number; relief: number; leaf?: boolean; build?: boolean; shine: number };
+
+function modelMaterial(a: Assets, name: string, arr: "big" | "small", u: Uniforms, o: ModelOpt, depth: boolean): THREE.Material {
+  const mat = depth ? new THREE.MeshDepthMaterial({ side: THREE.DoubleSide }) : new THREE.MeshPhongMaterial({ color: "#ffffff", specular: new THREE.Color(o.shine, o.shine, o.shine), shininess: 34, side: THREE.DoubleSide });
+  const m = a.models[name];
+  const own = { uLo: { value: new THREE.Vector3(...m.lo) }, uExt: { value: new THREE.Vector3(m.hi[0] - m.lo[0], m.hi[1] - m.lo[1], m.hi[2] - m.lo[2]) }, uBones: { value: a.bones[name] ?? null }, uArr: { value: a.tex[arr] }, uSnow: { value: o.snow } };
+  mat.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, u, own);
+    s.vertexShader = s.vertexShader.replace("#include <common>", /* glsl */ `#include <common>
+      attribute vec2 aUv; attribute vec4 aInf; attribute vec3 iTeam; attribute vec4 iAnim;
+      uniform vec3 uLo, uExt; uniform highp sampler2D uBones;
+      varying vec3 vUvw; varying vec3 vTeam; varying float vFlag; varying vec3 vWorld; varying vec3 vUpN; varying float vBuild;
+      mat4 bone(float b, float f) {
+        int x = int(b + .5) * 3, y = int(f + .5);
+        vec4 r0 = texelFetch(uBones, ivec2(x, y), 0), r1 = texelFetch(uBones, ivec2(x + 1, y), 0), r2 = texelFetch(uBones, ivec2(x + 2, y), 0);
+        return mat4(r0.x, r1.x, r2.x, 0., r0.y, r1.y, r2.y, 0., r0.z, r1.z, r2.z, 0., r0.w, r1.w, r2.w, 1.);
+      }
+      mat4 gM;`)
+      .replace("void main() {", o.skin ? `void main() {
+        float wt = floor(aInf.w / 4.) / 63.;
+        gM = (bone(aInf.x, iAnim.x) * wt + bone(aInf.y, iAnim.x) * (1. - wt)) * (1. - iAnim.z) + (bone(aInf.x, iAnim.y) * wt + bone(aInf.y, iAnim.y) * (1. - wt)) * iAnim.z;` : "void main() { gM = mat4(1.);")
+      .replace("#include <beginnormal_vertex>", "vec3 objectNormal = normalize(mat3(gM) * normal.xyz + vec3(0., 1e-5, 0.));")
+      .replace("#include <begin_vertex>", `vec3 transformed = (gM * vec4(uLo + position.xyz * uExt, 1.)).xyz;
+        vUvw = vec3(aUv, aInf.z); vFlag = mod(aInf.w, 4.); vTeam = iTeam; vBuild = 1.;
+        ${o.leaf ? "transformed.xz += sin(iAnim.w * 1.3 + instanceMatrix[3].x * 2. + transformed.y) * .012 * transformed.y;" : ""}
+        ${o.build ? "if (iAnim.x < 1.) vBuild = iAnim.x * iAnim.y - transformed.y + .12;" : ""}`)
+      .replace("#include <project_vertex>", `#include <project_vertex>
+        vWorld = (instanceMatrix * vec4(transformed, 1.)).xyz;
+        vUpN = ${depth ? "vec3(0., 1., 0.)" : "mat3(instanceMatrix) * objectNormal"};`);
+s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>
+      precision highp sampler2DArray;
+      varying vec3 vUvw; varying vec3 vTeam; varying float vFlag; varying vec3 vWorld; varying vec3 vUpN; varying float vBuild;
+      uniform sampler2DArray uArr; uniform sampler2D uFog; uniform float uSize, uFogOn, uTime, uSnow;
+      ${depth ? "" : RELIEF}`)
+      .replace("#include <clipping_planes_fragment>", `if (vBuild < 0.) discard;
+        vec4 tx = texture(uArr, vec3(vUvw.xy, floor(vUvw.z + .5)));
+        if (vFlag > 1.5 && vFlag < 2.5 && tx.a < ${o.leaf ? ".34" : ".45"}) discard;`);
+    if (depth) return;
+    s.fragmentShader = s.fragmentShader
+      .replace("#include <color_fragment>", `
+        vec3 alb = tx.rgb;
+        if (vFlag > .5 && vFlag < 1.5) alb *= mix(vTeam * 1.25, vec3(1.), tx.a);
+        else if (vFlag > 2.5) alb *= mix(vec3(.30, .16, .07), vec3(1.), tx.a);
+        ${o.ore ? "float vein = smoothstep(.035, .13, tx.r - tx.b); alb = mix(alb * .8, vec3(1.15, .66, .13), vein);" : ""}
+        float lum = dot(alb, vec3(.33));
+        float up = normalize(vUpN).y * (gl_FrontFacing ? 1. : -1.);
+        float drift = smoothstep(.42, .74, up + (lum - .16) * .8) * uSnow;
+        alb = mix(alb, vec3(.80, .85, .93) * (.86 + lum * .4), drift);
+        ${o.leaf ? "alb = pow(alb, vec3(1.25)) * (.42 + .62 * smoothstep(.3, 3.4, vWorld.y));" : ""}
+        diffuseColor.rgb *= alb;`)
+      .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
+        ${o.relief ? `normal = relief(-vViewPosition, normal, lum, ${o.relief.toFixed(3)});` : ""}
+        ${o.leaf ? "normal = normalize(mix(normal, (viewMatrix * vec4(0., 1., 0., 0.)).xyz, .62));" : ""}`)
+      .replace("#include <specularmap_fragment>", "float specularStrength = .25 + lum;")
+      .replace("#include <opaque_fragment>", "#include <opaque_fragment>\n" + MOOD);
+  };
+  mat.customProgramCacheKey = () => "model" + depth + JSON.stringify({ ...o, snow: 0 });
+  return mat;
+}
+
+/** Viele Kopien eines Modells aus world/, bei Figuren mit Skelett-Animation aus der Bone-Textur */
+export class ModelBatch {
+  n = 0;
+  meshes: THREE.InstancedMesh[] = [];
+  private mat4: THREE.InstancedBufferAttribute;
+  private team: THREE.InstancedBufferAttribute;
+  private anim: THREE.InstancedBufferAttribute;
+  constructor(a: Assets, public name: string, private cap: number, u: Uniforms, o: ModelOpt) {
+    this.team = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
+    this.anim = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4);
+    this.mat4 = new THREE.InstancedBufferAttribute(new Float32Array(cap * 16), 16);
+    for (const part of a.geo[name]) {
+      const g = part.g.clone();
+      g.setAttribute("iTeam", this.team);
+      g.setAttribute("iAnim", this.anim);
+      const im = new THREE.InstancedMesh(g, modelMaterial(a, name, part.arr, u, o, false), 1);
+      im.instanceMatrix = this.mat4;
+      im.customDepthMaterial = modelMaterial(a, name, part.arr, u, o, true);
+      im.frustumCulled = false; im.castShadow = im.receiveShadow = true; im.count = 0;
+      this.meshes.push(im);
+    }
+  }
+  begin(): void { this.n = 0; }
+  add(x: number, y: number, z: number, ry: number, s: number, team: THREE.Color, a0 = 1, a1 = 1, a2 = 0, a3 = 0, sy = s): void {
+    if (this.n >= this.cap) return;
+    const m = this.mat4.array as Float32Array, i = this.n * 16, c = Math.cos(ry) * s, q = Math.sin(ry) * s;
+    m[i] = c; m[i + 1] = 0; m[i + 2] = -q; m[i + 3] = 0; m[i + 4] = 0; m[i + 5] = sy; m[i + 6] = 0; m[i + 7] = 0;
+    m[i + 8] = q; m[i + 9] = 0; m[i + 10] = c; m[i + 11] = 0; m[i + 12] = x; m[i + 13] = y; m[i + 14] = z; m[i + 15] = 1;
+    this.team.setXYZ(this.n, team.r, team.g, team.b);
+    this.anim.setXYZW(this.n++, a0, a1, a2, a3);
+  }
+  /** Freie Lage im Raum, z. B. für Pfeile */
+  addMatrix(m: THREE.Matrix4, team: THREE.Color): void {
+    if (this.n >= this.cap) return;
+    m.toArray(this.mat4.array as Float32Array, this.n * 16);
+    this.team.setXYZ(this.n, team.r, team.g, team.b);
+    this.anim.setXYZW(this.n++, 1, 1, 0, 0);
+  }
+  end(): void {
+    for (const im of this.meshes) { im.count = this.n; im.visible = this.n > 0; }
+    if (!this.n) return;
+    for (const [a, k] of [[this.mat4, 16], [this.team, 3], [this.anim, 4]] as [THREE.BufferAttribute, number][]) { a.clearUpdateRanges(); a.addUpdateRange(0, this.n * k); a.needsUpdate = true; }
+  }
+  shadows(on: boolean): void { for (const im of this.meshes) im.castShadow = on; }
+}
+
 export type Uniforms = { uFog: { value: THREE.Texture | null }; uSize: { value: number }; uFogOn: { value: number }; uTime: { value: number } };
 
 function patch(mat: THREE.Material, u: Uniforms, o: { building?: boolean; plain?: boolean }): void {
@@ -75,17 +210,7 @@ function patch(mat: THREE.Material, u: Uniforms, o: { building?: boolean; plain?
       s.fragmentShader = s.fragmentShader.replace("#include <clipping_planes_fragment>", "if (vBuild < 0.) discard;")
         .replace("#include <emissivemap_fragment>", "totalEmissiveRadiance += vColor.rgb * vMat.y;");
     }
-    s.fragmentShader = s.fragmentShader.replace("#include <opaque_fragment>", `#include <opaque_fragment>
-      if (uFogOn > .5) {
-        float f = texture2D(uFog, vWorld.xz / uSize).r;
-        float seen = smoothstep(.04, .42, f), lit = smoothstep(.5, .95, f);
-        vec3 c = gl_FragColor.rgb;
-        vec3 dim = mix(vec3(dot(c, vec3(.3, .55, .15))), c, .55) * vec3(.36, .43, .62);
-        c = mix(dim, c, lit);
-        vec2 p = vWorld.xz * .16;
-        float cloud = sin(p.x * 1.7 + uTime * .22 + sin(p.y * 1.3)) * sin(p.y * 1.9 - uTime * .17 + sin(p.x)) * .5 + .5;
-        gl_FragColor.rgb = mix(mix(vec3(.035, .075, .16), vec3(.075, .14, .26), cloud), c, seen);
-      }`);
+    s.fragmentShader = s.fragmentShader.replace("#include <opaque_fragment>", "#include <opaque_fragment>\n" + MOOD);
   };
   mat.customProgramCacheKey = () => JSON.stringify(o);
 }
@@ -143,8 +268,9 @@ export class Scene {
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(32, 1, 1, 220);
   u: Uniforms = { uFog: { value: null }, uSize: { value: 64 }, uFogOn: { value: 1 }, uTime: { value: 0 } };
-  units = {} as Record<UnitType, Batch>;
-  buildings: Record<string, Batch> = {};
+  private a!: Assets;
+  private models: Record<string, ModelBatch> = {};
+  private banner: Batch; private ornaments: Batch;
   teams = TEAM_COLORS.map((c) => new THREE.Color(c));
   white = new THREE.Color("#ffffff");
   size = 64;
@@ -155,7 +281,9 @@ export class Scene {
   private root: THREE.Group | null = null;
   private sun: THREE.DirectionalLight;
   private uMat: THREE.Material; private bMat: THREE.Material; private uDepth: THREE.Material; private bDepth: THREE.Material;
-  private trees: Batch[] = []; private bush: Batch; private mine: Batch; private scaf: Batch; private gift: Batch; private arrow: Batch; private ball: Batch; private sleigh: Batch;
+  private scaf: Batch; private gift: Batch; private sleigh: Batch;
+  private wear = new Uint8Array(1); private wearTex: THREE.DataTexture | null = null; private uWear = { value: null as THREE.Texture | null };
+  private stones: { x: number; y: number; r: number; k: number }[] = [];
   private h = new Float32Array(1);
   private pad = 16;
   private hs = 1;
@@ -180,12 +308,12 @@ export class Scene {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.32;
+    this.renderer.toneMappingExposure = 1.02;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    this.scene.background = new THREE.Color(0.035, 0.075, 0.16);
-    this.scene.add(new THREE.HemisphereLight("#b4cfff", "#8794c4", 1.6));
-    this.sun = new THREE.DirectionalLight("#ffd3a0", 3.1);
+    this.scene.background = new THREE.Color(0.03, 0.04, 0.055);
+    this.scene.add(new THREE.HemisphereLight("#9fbbe8", "#565a68", 1.35));
+    this.sun = new THREE.DirectionalLight("#ffd9ae", 3.7);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
     this.sun.shadow.bias = -0.0006;
@@ -199,16 +327,11 @@ export class Scene {
     patch(this.uMat, this.u, {}); patch(this.uDepth, this.u, {});
     patch(this.bMat, this.u, { building: true }); patch(this.bDepth, this.u, { building: true });
 
-    for (const t of ["villager", "scout", "spear", "archer", "knight", "catapult"] as UnitType[]) this.units[t] = this.batch(unitModel(t).build(), 500);
-    for (const t of Object.keys(BUILDINGS) as BuildingType[]) for (let l = 1; l <= 3; l++) this.buildings[t + l] = this.batch(buildingModel(t, l).build(), 90, true);
-    this.trees = [0, 1, 2].map((v) => this.batch(treeModel(v).build(), 1600));
-    this.bush = this.batch(bushModel().build(), 200);
-    this.mine = this.batch(mineModel().build(), 200);
     this.scaf = this.batch(scaffoldModel().build(), 60);
     this.gift = this.batch(giftModel().build(), 20);
-    this.arrow = this.batch(arrowModel().build(), 300);
-    this.ball = this.batch(snowballModel().build(), 60);
     this.sleigh = this.batch(sleighModel().build(), 1);
+    this.banner = this.batch(bannerModel().build(), 200);
+    this.ornaments = this.batch(ornamentsModel(8).build(), 6);
 
     // Partikel
     for (const [n, k] of [["position", 3], ["aCol", 4], ["aSize", 1]] as [string, number][]) this.pGeo.setAttribute(n, new THREE.BufferAttribute(new Float32Array(MAXP * k), k).setUsage(THREE.DynamicDrawUsage));
@@ -259,6 +382,26 @@ export class Scene {
     this.scene.add(this.bars);
   }
 
+  setAssets(a: Assets): void {
+    this.a = a;
+    const add = (n: string, cap: number, o: ModelOpt) => { const b = new ModelBatch(a, n, cap, this.u, o); this.models[n] = b; for (const m of b.meshes) this.scene.add(m); };
+    const man: ModelOpt = { skin: true, snow: 0, relief: 0, shine: 0.16 };
+    for (const n of ["villager", "villagerF", "captain"]) add(n, 420, man);
+    for (const n of ["spear", "archer"]) add(n, 900, man);
+    for (const n of ["knight", "scout"]) add(n, 260, man);
+    add("catapult", 80, { ...man, shine: 0.05 });
+    const house: ModelOpt = { skin: false, snow: 0.92, relief: 0.05, build: true, shine: 0.04 };
+    for (const n of ["tc1", "tc3", "house1", "house2", "depot", "barracks", "range", "stable", "workshop", "smithy", "tower"]) add(n, 90, house);
+    add("farm", 120, { ...house, snow: 0.25, relief: 0 });
+    const tree: ModelOpt = { skin: false, snow: 0.12, relief: 0, leaf: true, shine: 0 };
+    for (const n of ["tree0", "tree1", "tree2"]) add(n, n === "tree2" ? 700 : 1500, tree);
+    add("bush", 160, { ...tree, snow: 0.5 });
+    const rock: ModelOpt = { skin: false, snow: 0.55, relief: 0.06, shine: 0.12 };
+    for (const n of ["mine1", "mine2"]) add(n, 120, { ...rock, snow: 0.05, ore: true });
+    for (const n of ["rock1", "rock2"]) add(n, 200, rock);
+    add("arrow", 400, { ...rock, snow: 0, relief: 0 }); add("stone", 40, { ...rock, snow: 0.2 });
+  }
+
   private batch(g: THREE.BufferGeometry, cap: number, building = false): Batch {
     const b = new Batch(g, cap, building ? this.bMat : this.uMat, building ? this.bDepth : this.uDepth);
     this.scene.add(b.mesh);
@@ -280,40 +423,63 @@ export class Scene {
     const ice = (x: number, y: number) => x >= 0 && y >= 0 && x < size && y < size && terrain[y * size + x] === "1";
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
       const x = i - pad, y = j - pad;
-      let v = noise(x / 11, y / 11, seed + 40) * 1.3 + noise(x / 4.5, y / 4.5, seed + 41) * 0.25;
-      for (const s of starts) { const d = Math.hypot(x - s.x, y - s.y); if (d < 9) v = 0.6 + (v - 0.6) * Math.max(0, Math.min(1, (d - 4) / 5)); }
+      let v = noise(x / 10, y / 10, seed + 40) * 1.9 + noise(x / 3.5, y / 3.5, seed + 41) * 0.32;
+      for (const s of starts) { const d = Math.hypot(x - s.x, y - s.y); if (d < 9) v = 0.95 + (v - 0.95) * Math.max(0, Math.min(1, (d - 4) / 5)); }
       let lake = 0;
       for (const [a, b] of [[0, 0], [-1, 0], [0, -1], [-1, -1]]) if (ice(x + a, y + b)) lake++;
-      if (lake) v = lake === 4 ? 0.05 : 0.22;
+      if (lake) v = lake === 4 ? 0.02 : 0.3;
       const out = Math.max(0, -x, -y, x - size, y - size);
-      this.h[j * n + i] = v + (out > 1 ? Math.min(5, (out - 1) * 0.55) * (0.5 + noise(x / 3, y / 3, seed + 3)) : 0);
+      // Ringsum Berge: hinten hoch, vorne flach, damit sie nie die Sicht verdecken
+      const far = Math.max(-x, -y, 0) >= Math.max(x - size, y - size, 0) ? 1.25 : 0.42;
+      const crag = 0.35 + noise(x / 4.2, y / 4.2, seed + 3) * 1.1 + Math.abs(noise(x / 1.7, y / 1.7, seed + 4) - 0.5) * 0.7;
+      this.h[j * n + i] = v + (out > 1 ? Math.min(9, (out - 1) * 0.8) * crag * far : 0);
     }
-    const pos = new Float32Array(n * n * 3), col = new Float32Array(n * n * 3), idx: number[] = [];
-    const snow = new THREE.Color("#eaf1fb"), blue = new THREE.Color("#c9d9f0"), grass = new THREE.Color("#93a06e"), earth = new THREE.Color("#a58f74"), water = new THREE.Color("#7fb9d8"), deep = new THREE.Color("#5f9fc6"), k = new THREE.Color();
+    // Acht Bodenarten, gemischt nach Lage. Die Grenzen entstehen im Shader aus der Struktur der Texturen.
+    const forest = new Float32Array(size * size);
+    for (const [, t, x, y] of nodes) if (t === 0) for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) if (x + a >= 0 && y + b >= 0 && x + a < size && y + b < size) forest[(y + b) * size + x + a] += 0.16 / (1 + Math.hypot(a, b));
+    const pos = new Float32Array(n * n * 3), wa = new Float32Array(n * n * 4), wb = new Float32Array(n * n * 4), idx: number[] = [];
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
       const x = i - pad, y = j - pad, p = j * n + i;
       pos[p * 3] = x; pos[p * 3 + 1] = this.h[p]; pos[p * 3 + 2] = y;
-      k.copy(snow).lerp(blue, noise(x / 5, y / 5, seed + 21) * 0.75);
-      const g = noise(x / 3.2, y / 3.2, seed + 22) * 0.6 + noise(x / 1.4, y / 1.4, seed + 23) * 0.4;
-      if (g > 0.6) k.lerp(grass, Math.min(0.75, (g - 0.6) * 4.2));
-      for (const s of starts) { const d = Math.hypot(x - s.x, y - s.y) + noise(x, y, seed) * 1.6; if (d < 4.8) k.lerp(earth, Math.min(0.6, (4.8 - d) * 0.45)); }
+      const hx = this.h[j * n + Math.min(n - 1, i + 1)] - this.h[j * n + Math.max(0, i - 1)], hy = this.h[Math.min(n - 1, j + 1) * n + i] - this.h[Math.max(0, j - 1) * n + i];
+      const slope = Math.hypot(hx, hy) / 2;
       let lake = 0;
       for (const [a, b] of [[0, 0], [-1, 0], [0, -1], [-1, -1]]) if (ice(x + a, y + b)) lake++;
-      if (lake === 4) k.copy(water).lerp(deep, noise(x / 2.5, y / 2.5, seed + 8));
-      else if (lake) k.lerp(water, 0.45);
-      col[p * 3] = k.r; col[p * 3 + 1] = k.g; col[p * 3 + 2] = k.b;
+      const g = noise(x / 5.5, y / 5.5, seed + 22) * 0.65 + noise(x / 2, y / 2, seed + 23) * 0.35;
+      const w = [1, 0, 0, 0, 0, 0, 0, 0]; // Schnee, Schnee+Fels, Fels, Kies, Waldboden, Eis, Schneematsch, Pflaster
+      w[1] = Math.max(0, Math.min(1.2, (g - 0.56) * 6));
+      w[2] = Math.max(0, Math.min(2.5, (slope - 0.42) * 5));
+      const inside = x >= 0 && y >= 0 && x < size && y < size;
+      if (inside) w[4] = Math.min(1.1, Math.max(0, forest[y * size + x] - 0.42) * 1.5);
+      if (lake === 4) { w[0] = 0.12; w[1] = w[4] = 0; w[5] = 1.6; } else if (lake) { w[5] = 0.55; w[6] = 0.35; }
+      wa.set(w.slice(0, 4), p * 4); wb.set(w.slice(4), p * 4);
       if (i < n - 1 && j < n - 1) idx.push(p, p + n, p + 1, p + 1, p + n, p + n + 1);
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-    g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+    g.setAttribute("wA", new THREE.BufferAttribute(wa, 4));
+    g.setAttribute("wB", new THREE.BufferAttribute(wb, 4));
     g.setIndex(idx);
     g.computeVertexNormals();
-    const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
-    patch(mat, this.u, { plain: true });
-    const mesh = new THREE.Mesh(g, mat);
+    this.wear = new Uint8Array(size * size);
+    for (const st of starts) this.tread(st.x, st.y, 4.6, 230);
+    this.wearTex?.dispose();
+    this.wearTex = new THREE.DataTexture(this.wear, size, size, THREE.RedFormat);
+    this.wearTex.magFilter = this.wearTex.minFilter = THREE.LinearFilter; this.wearTex.unpackAlignment = 1; this.wearTex.needsUpdate = true;
+    this.uWear.value = this.wearTex;
+    const mesh = new THREE.Mesh(g, this.groundMaterial());
     mesh.receiveShadow = true;
     this.root.add(mesh);
+
+    // Einzelne Felsen als Schmuck, nur wo nichts im Weg steht
+    this.stones = [];
+    const taken = new Set(nodes.map(([, , x, y]) => y * size + x));
+    for (let k = 0; k < size * 1.6; k++) {
+      const r = (q: number) => noise(k * 13.7 + q * 31.1, q * 7.3 + k * 0.91, seed + 77);
+      const x = r(1) * size * 1.3 - size * 0.15, y = r(2) * size * 1.3 - size * 0.15;
+      if (taken.has((y | 0) * size + (x | 0)) || ice(x | 0, y | 0) || starts.some((q) => Math.hypot(q.x - x, q.y - y) < 7)) continue;
+      this.stones.push({ x, y, r: r(3) * 6.3, k });
+    }
 
     this.nodes.clear();
     for (const [id, t, x, y] of nodes) this.nodes.set(id, { t, x, y });
@@ -325,6 +491,58 @@ export class Scene {
     this.fogTex.unpackAlignment = 1;
     this.fogTex.needsUpdate = true;
     this.u.uFog.value = this.fogTex;
+  }
+
+  /** Betretener Boden: Schnee wird zu Matsch und Weg */
+  tread(x: number, y: number, r: number, amount: number): void {
+    const s = this.size;
+    for (let j = Math.max(0, Math.floor(y - r)); j <= Math.min(s - 1, y + r); j++) for (let i = Math.max(0, Math.floor(x - r)); i <= Math.min(s - 1, x + r); i++) {
+      const d = Math.hypot(i + 0.5 - x, j + 0.5 - y) / r;
+      if (d < 1) { const k = j * s + i; this.wear[k] = Math.min(255, Math.max(this.wear[k], r > 1 ? amount * (1 - d * d) : 0) + (r > 1 ? 0 : amount)); }
+    }
+  }
+  wearChanged(): void { if (this.wearTex) this.wearTex.needsUpdate = true; }
+
+  private groundMaterial(): THREE.Material {
+    const mat = new THREE.MeshPhongMaterial({ specular: new THREE.Color(0.1, 0.11, 0.13), shininess: 26 });
+    mat.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, this.u, { uGround: { value: this.a.tex.ground }, uWear: this.uWear });
+      sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute vec4 wA, wB; varying vec4 vA, vB; varying vec3 vWorld;")
+        .replace("#include <project_vertex>", "#include <project_vertex>\nvA = wA; vB = wB; vWorld = transformed;");
+      sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>
+        precision highp sampler2DArray;
+        varying vec4 vA, vB; varying vec3 vWorld;
+        uniform sampler2DArray uGround; uniform sampler2D uFog, uWear; uniform float uSize, uFogOn, uTime;
+        float gLum, gIce;
+        ${RELIEF}
+        vec3 sum; float wsum;
+        void ground(float l, float w, vec2 uv, vec2 dx, vec2 dy) {
+          if (w < .02) return;
+          vec3 c = textureGrad(uGround, vec3(uv, l), dx, dy).rgb;
+          // Hellere Körner setzen sich durch: natürliche Übergänge statt weicher Verläufe
+          float k = pow(max(w * (.35 + dot(c, vec3(.33))), 0.), 3.5);
+          sum += c * k; wsum += k;
+        }`)
+        .replace("#include <color_fragment>", `
+        vec2 uv = vWorld.xz * .19; vec2 uv2 = mat2(.8, -.6, .6, .8) * uv;
+        vec2 dx = dFdx(uv), dy = dFdy(uv), ex = dFdx(uv2), ey = dFdy(uv2);
+        float worn = texture2D(uWear, vWorld.xz / uSize).r;
+        if (vWorld.x < 0. || vWorld.z < 0. || vWorld.x > uSize || vWorld.z > uSize) worn = 0.;
+        sum = vec3(0.); wsum = 1e-5;
+        ground(0., max(vA.x - worn * .85, 0.), uv, dx, dy); ground(1., vA.y * (1. - worn), uv2, ex, ey); ground(2., vA.z, uv2 * vec2(1., 1.), ex, ey);
+        ground(3., vA.w + max(worn - .45, 0.) * 2.6, uv * 1.6, dx * 1.6, dy * 1.6); ground(4., vB.x, uv, dx, dy); ground(5., vB.y, uv * .8, dx * .8, dy * .8);
+        ground(6., vB.z + smoothstep(.1, .5, worn) * 1.15, uv2, ex, ey);
+        vec3 alb = sum / wsum;
+        float macro = sin(vWorld.x * .31 + sin(vWorld.z * .23) * 2.) * sin(vWorld.z * .27 + sin(vWorld.x * .19) * 2.);
+        alb *= .84 + .1 * macro;
+        gLum = dot(alb, vec3(.33)); gIce = clamp(vB.y - .6, 0., 1.);
+        diffuseColor.rgb *= alb;`)
+        .replace("#include <normal_fragment_maps>", "normal = relief(-vViewPosition, normal, gLum, .075);")
+        .replace("#include <specularmap_fragment>", "float specularStrength = .5 + gIce * 7.;")
+        .replace("#include <opaque_fragment>", "#include <opaque_fragment>\n" + MOOD);
+    };
+    mat.customProgramCacheKey = () => "ground";
+    return mat;
   }
 
   height(x: number, y: number): number {
@@ -364,39 +582,75 @@ export class Scene {
     if (!this.nodesDirty && Math.hypot(this.lastCam.x - this.target.x, this.lastCam.z - this.target.z) < 2 && Math.abs(this.lastCam.y - this.dist) < 2) return;
     this.lastCam.set(this.target.x, this.dist, this.target.z);
     this.nodesDirty = false;
-    for (const b of [...this.trees, this.bush, this.mine]) b.begin();
-    const fog = this.u.uFogOn.value > 0.5;
-    const tint = this.white;
+    const names = ["tree0", "tree1", "tree2", "bush", "mine1", "mine2", "rock1", "rock2"], M = this.models;
+    for (const k of names) M[k].begin();
+    const fog = this.u.uFogOn.value > 0.5, tint = this.white;
     for (const [id, n] of this.nodes) {
       const x = n.x + 0.5, z = n.y + 0.5;
       if (Math.abs(x - this.target.x) > reach || Math.abs(z - this.target.z) > reach) continue;
       if (fog && this.fogCur[n.y * this.size + n.x] < 0.02) continue;
-      const r = ((id * 9301 + 49297) % 233280) / 233280, r2 = ((id * 7219 + 3331) % 104729) / 104729;
-      if (n.t === 0) this.trees[(id * 7) % 3].add(x + (r - 0.5) * 0.4, this.height(x, z) - 0.04, z + (r2 - 0.5) * 0.4, r * 6.28, 1.0 + r2 * 0.5, tint, 0, 0, -1, 0, 1.05 + r * 0.65);
-      else if (n.t === 1) this.bush.add(x, this.height(x, z) - 0.03, z, r * 6.28, 1.15, tint);
-      else this.mine.add(x, this.height(x, z) - 0.05, z, r * 6.28, 1.15 + r2 * 0.2, tint);
+      const r = ((id * 9301 + 49297) % 233280) / 233280, r2 = ((id * 7219 + 3331) % 104729) / 104729, y = this.height(x, z);
+      if (n.t === 0) {
+        const k = r2 < 0.68 ? "tree0" : r2 < 0.78 ? "tree1" : "tree2", s = 0.72 + r * 0.42;
+        M[k].add(x + (r - 0.5) * 0.5, y - 0.05, z + (r2 - 0.5) * 0.5, r * 6.28, s, tint, 1, 1, 0, id % 7, s * (0.9 + r2 * 0.3));
+      } else if (n.t === 1) M.bush.add(x, y - 0.03, z, r * 6.28, 1.05 + r2 * 0.25, tint, 1, 1, 0, 0);
+      else M[id % 2 ? "mine1" : "mine2"].add(x, y - 0.04, z, r * 6.28, 0.95 + r2 * 0.25, tint, 1, 1, 0, 0, 1.25);
     }
-    for (const b of [...this.trees, this.bush, this.mine]) b.end();
+    for (const q of this.stones) {
+      if (Math.abs(q.x - this.target.x) > reach || Math.abs(q.y - this.target.z) > reach) continue;
+      const ix = q.x | 0, iy = q.y | 0;
+      if (fog && ix >= 0 && iy >= 0 && ix < this.size && iy < this.size && this.fogCur[iy * this.size + ix] < 0.02) continue;
+      M[q.k % 3 ? "rock1" : "rock2"].add(q.x, this.height(q.x, q.y) - 0.08, q.y, q.r, 0.7 + (q.k % 7) * 0.12, tint, 1, 1);
+    }
+    for (const k of names) M[k].end();
   }
 
   // ---------- Pro Bild ----------
   beginFrame(): void {
-    for (const k in this.units) this.units[k as UnitType].begin();
-    for (const k in this.buildings) this.buildings[k].begin();
-    this.scaf.begin(); this.gift.begin();
+    for (const k in this.models) if (!/^(tree|bush|mine|rock|arrow|stone)/.test(k)) this.models[k].begin();
+    this.banner.begin(); this.ornaments.begin();
+    this.scaf.begin(); this.gift.begin(); this.big.length = 0;
     this.ringN = 0; this.padN = 0; this.beamN = 0; this.barN = 0;
   }
   private padN = 0; private beamN = 0; private barN = 0;
   private mat4 = new THREE.Matrix4();
 
-  unit(t: UnitType, x: number, z: number, dir: number, team: number, phase: number, walk: number, act: number, code: number): void {
-    this.units[t].add(x, this.height(x, z), z, -dir, t === "catapult" ? 1.15 : 1.12, this.teams[team], phase, walk, act, code);
+  /** clip läuft von 0 bis 1 durch, men = sichtbare Kämpfer eines Trupps */
+  unit(t: UnitType, id: number, x: number, z: number, dir: number, team: number, clip: string, p: number, men: number): void {
+    const put = (model: string, px: number, pz: number, off: number, s: number, d: number) => {
+      const c = this.a.models[model].clips!, [start, n] = c[clip] ?? c.idle, f = ((((p + off) % 1) + 1) % 1) * n, i = Math.floor(f);
+      this.models[model].add(px, this.height(px, pz), pz, -d, s, this.teams[team], start + i, start + ((i + 1) % n), f - i, 0);
+    };
+    const jit = (id * 0.618) % 1;
+    if (t === "villager") put(id % 2 ? "villager" : "villagerF", x, z, jit, 1.16 + jit * 0.06, dir);
+    else if (t === "spear" || t === "archer") {
+      const c = Math.cos(dir), q = Math.sin(dir);
+      const spots = t === "spear" ? [[0.24, 0], [-0.19, 0.31], [-0.19, -0.31]] : [[0.12, 0.24], [0.12, -0.24], [-0.24, 0]];
+      for (let k = 0; k < Math.min(men, this.quality === 0 ? 1 : 3); k++) {
+        const [a, b] = this.quality === 0 ? [0, 0] : spots[k], j = ((id * 7 + k * 13) % 10) * 0.006;
+        put(t === "spear" && k === 0 ? "captain" : t, x + c * (a + j) - q * b, z + q * (a + j) + c * b, jit + k * (clip === "attack" ? 0.12 : 0.31), 1.08 + j, dir + (j - 0.03) * 3);
+      }
+    } else put(t, x, z, t === "catapult" ? 0 : jit, 1.1, dir);
   }
-  building(t: BuildingType, lvl: number, tx: number, ty: number, team: number, prog: number): void {
-    const n = BUILDINGS[t].size, x = tx + n / 2, z = ty + n / 2, y = this.height(x, z);
-    this.buildings[t + lvl].add(x, y, z, 0, 1, this.teams[team], prog, BUILDING_HEIGHT[t], -1, 0);
-    if (prog < 1 && t !== "farm") this.scaf.add(x, y - 0.1, z, 0, n * 0.96, this.white, 0, 0, -1, 0, BUILDING_HEIGHT[t] * 0.75);
+  building(t: BuildingType, lvl: number, tx: number, ty: number, team: number, prog: number, id = 0): void {
+    const n = BUILDINGS[t].size, x = tx + n / 2, z = ty + n / 2, y = this.height(x, z), col = this.teams[team], h = BUILDING_HEIGHT[t];
+    if (t === "wonder") {
+      const s = 2.55 * Math.max(0.12, prog);
+      this.big.push({ x, y, z, s });
+      if (prog >= 1) this.ornaments.add(x, y, z, 0, 1, col);
+      else this.scaf.add(x, y - 0.1, z, 0, n * 0.8, this.white, 0, 0, -1, 0, 5);
+    } else {
+      const m = t === "tc" ? (lvl >= 3 ? "tc3" : "tc1") : t === "house" ? (id % 3 ? "house1" : "house2") : t;
+      this.models[m].add(x, y, z, t === "house" && id % 2 ? Math.PI / 2 : 0, 1, col, prog, h);
+      if (prog < 1 && t !== "farm") this.scaf.add(x, y - 0.1, z, 0, n * 0.96, this.white, 0, 0, -1, 0, h * 0.8);
+    }
+    if (t !== "farm" && prog >= 1) {
+      const k = n / 2 - 0.12, big = n >= 3 ? 0.92 : 0.6;
+      this.banner.add(x + k, this.height(x + k, z + k), z + k, -Math.PI / 4, big, col);
+      if (t === "tc" || t === "wonder") for (const [a, b] of [[k, -k], [-k, k]]) this.banner.add(x + a, this.height(x + a, z + b), z + b, -Math.PI / 4, big, col);
+    }
   }
+  private big: { x: number; y: number; z: number; s: number }[] = [];
   present(x: number, z: number, id: number): void {
     const y = this.height(x, z);
     this.gift.add(x, y + Math.abs(Math.sin(this.time * 2.5 + id)) * 0.22, z, this.time + id, 1, this.white);
@@ -441,19 +695,23 @@ export class Scene {
   onImpact: (x: number, z: number, kind: number) => void = () => {};
 
   private effects(dt: number): void {
-    this.arrow.begin(); this.ball.begin(); this.sleigh.begin();
+    const M = this.models; M.arrow.begin(); M.stone.begin(); this.sleigh.begin();
     this.shots = this.shots.filter((s) => {
       s.t += dt;
       const p = s.t / s.dur;
       if (p >= 1) {
-        if (s.kind) { this.burst(s.x1, s.z1, 22, [0.96, 0.98, 1], 1.9); this.shake = Math.max(this.shake, 0.12); }
+        if (s.kind) { this.burst(s.x1, s.z1, 14, [0.86, 0.88, 0.92], 1.9); this.burst(s.x1, s.z1, 14, [0.32, 0.26, 0.2], 1.6); this.shake = Math.max(this.shake, 0.12); }
         this.onImpact(s.x1, s.z1, s.kind);
         return false;
       }
       const d = Math.hypot(s.x1 - s.x0, s.z1 - s.z0), arc = s.kind ? d * 0.45 : d * 0.12;
       const x = s.x0 + (s.x1 - s.x0) * p, z = s.z0 + (s.z1 - s.z0) * p, y = s.y0 + (s.y1 - s.y0) * p + Math.sin(p * Math.PI) * arc;
-      if (s.kind) { this.ball.add(x, y, z, p * 5, 1.2, this.white); if (Math.random() < 0.5) this.puff(x, y, z, { max: 0.5, size: 0.14, a: 0.6 }); }
-      else this.arrow.add(x, y, z, -Math.atan2(s.z1 - s.z0, s.x1 - s.x0), 1.1, this.white, 0, 0, -1, 0, 1.1, Math.atan2(Math.cos(p * Math.PI) * arc * Math.PI + s.y1 - s.y0, d));
+      if (s.kind) { M.stone.add(x, y, z, p * 5, 1.1, this.white); if (Math.random() < 0.6) this.puff(x, y, z, { max: 0.6, size: 0.16, r: 0.6, g: 0.6, b: 0.62, a: 0.5 }); }
+      else {
+        this.v3.set(s.x1 - s.x0, Math.cos(p * Math.PI) * arc * Math.PI + s.y1 - s.y0, s.z1 - s.z0).normalize();
+        this.qt.setFromUnitVectors(this.upv, this.v3);
+        M.arrow.addMatrix(this.mat4.compose(this.v3.set(x, y, z), this.qt, this.one), this.white);
+      }
       return true;
     });
     if (this.flight) {
@@ -464,7 +722,7 @@ export class Scene {
       for (let k = 0; k < 2; k++) this.puff(x - Math.cos(f.a) * 2.4 + Math.random() - 0.5, y + 0.4, z - Math.sin(f.a) * 2.4 + Math.random() - 0.5, { vy: -0.5, max: 1.4, size: 0.13, r: 1, g: 0.85, b: 0.4, a: 1 });
       if (f.t >= 1) this.flight = null;
     }
-    this.arrow.end(); this.ball.end(); this.sleigh.end();
+    M.arrow.end(); M.stone.end(); this.sleigh.end();
 
     const pos = this.pGeo.getAttribute("position") as THREE.BufferAttribute, col = this.pGeo.getAttribute("aCol") as THREE.BufferAttribute, sz = this.pGeo.getAttribute("aSize") as THREE.BufferAttribute;
     let n = 0;
@@ -499,7 +757,7 @@ export class Scene {
     // Schattenkamera auf ein Raster rasten lassen, sonst flimmern die Kanten
     const g = (r * 2) / 2048 * 8, gx = Math.round(t.x / g) * g, gz = Math.round(t.z / g) * g;
     sun.target.position.set(gx, 0, gz);
-    sun.position.set(gx - 24, 30, gz + 9);
+    sun.position.set(gx - 17, 25, gz + 27);
     sc.left = -r; sc.right = r; sc.top = r; sc.bottom = -r; sc.near = 4; sc.far = 80;
     sc.updateProjectionMatrix();
   }
@@ -513,7 +771,7 @@ export class Scene {
     for (let i = 0; i < 4; i++) { const t = (y - o.y) / d.y; x = o.x + d.x * t; z = o.z + d.z * t; y = this.height(x, z); }
     return { x, y: z };
   }
-  private v3 = new THREE.Vector3();
+  private v3 = new THREE.Vector3(); private qt = new THREE.Quaternion(); private upv = new THREE.Vector3(0, 1, 0); private one = new THREE.Vector3(1.25, 1.25, 1.25);
   screen(x: number, y: number, z: number): { x: number; y: number } {
     this.v3.set(x, this.height(x, z) + y, z).project(this.camera);
     return { x: ((this.v3.x + 1) / 2) * this.canvas.clientWidth, y: ((1 - this.v3.y) / 2) * this.canvas.clientHeight };
@@ -552,9 +810,11 @@ export class Scene {
     this.time += dt;
     this.u.uTime.value = this.time;
     this.shake = Math.max(0, this.shake - dt * 0.5);
+    if (this.big.length) this.nodesDirty = true;
     this.fillNodes();
-    for (const k in this.units) this.units[k as UnitType].end();
-    for (const k in this.buildings) this.buildings[k].end();
+    if (this.big.length) { const t = this.models.tree2; for (const b of this.big) t.add(b.x, b.y, b.z, 0.4, b.s, this.white, 1, 1, 0, 0); t.end(); }
+    for (const k in this.models) if (!/^(tree|bush|mine|rock|arrow|stone)/.test(k)) this.models[k].end();
+    this.banner.end(); this.ornaments.end();
     this.scaf.end(); this.gift.end();
     for (const [im, n] of [[this.rings, this.ringN], [this.pads, this.padN], [this.beams, this.beamN]] as [THREE.InstancedMesh, number][]) {
       im.count = Math.min(n, im.instanceMatrix.count); im.visible = n > 0;
@@ -578,23 +838,30 @@ export class Scene {
     this.u.uFogOn.value = 0;
     this.renderer.setPixelRatio(1); this.renderer.setSize(S, S, false);
     this.renderer.setClearColor(0, 0);
-    const shot = (key: string, geo: THREE.BufferGeometry, mat: THREE.Material, h: number, w: number, ry: number, code = 0) => {
-      const b = new Batch(geo, 1, mat, null);
-      b.begin(); b.add(0, 0, 0, ry, 1, this.teams[team], mat === this.bMat ? 1 : 0, 0, -1, code); b.end();
-      sc.add(b.mesh);
+    const snap = (key: string, meshes: THREE.Object3D[], h: number, w: number) => {
+      sc.add(...meshes);
       const r = Math.max(h, w * 1.05) * 0.5;
-      cam.position.set(0, h * 0.5 + r * 2.0, r * 4.7); cam.lookAt(0, h * 0.47, 0);
+      cam.position.set(0, h * 0.5 + r * 1.7, r * 4.7); cam.lookAt(0, h * 0.47, 0);
       this.renderer.render(sc, cam);
       out[key] = this.canvas.toDataURL("image/png");
-      sc.remove(b.mesh); b.mesh.dispose();
+      sc.remove(...meshes);
     };
-    const heads: Record<UnitType, [number, number]> = { villager: [1.35, 0.9], scout: [1.8, 1.4], spear: [1.35, 1.2], archer: [1.3, 0.9], knight: [1.75, 1.6], catapult: [1.3, 1.7] };
-    for (const t in heads) shot(t, unitModel(t as UnitType).build(), this.uMat, heads[t as UnitType][0], heads[t as UnitType][1], -0.75, t === "villager" ? 3 : 0);
-    for (const t of Object.keys(BUILDINGS) as BuildingType[]) shot(t, buildingModel(t, 2).build(), this.bMat, BUILDING_HEIGHT[t], BUILDINGS[t].size * 1.1, -0.6);
-    shot("gift", giftModel().build(), this.uMat, 0.9, 0.9, 0.5);
-    shot("food", bushModel().build(), this.uMat, 0.65, 0.85, 0.4);
-    shot("wood", treeModel(0).build(), this.uMat, 2, 1.1, 0);
-    shot("gold", mineModel().build(), this.uMat, 0.7, 0.95, 0.3);
+    const model = (key: string, name: string, h: number, w: number, ry: number, clip?: string, at = 0) => {
+      const b = new ModelBatch(this.a, name, 1, this.u, { skin: !!clip, snow: 0.15, relief: 0, shine: 0.2, leaf: name.startsWith("tree") || name === "bush", ore: name === "mine1", build: !clip && !!BUILDINGS[key as BuildingType] });
+      const c = clip ? this.a.models[name].clips![clip][0] + at : 1;
+      b.begin(); b.add(0, 0, 0, ry, 1, this.teams[team], c, clip ? c : 9); b.end();
+      snap(key, b.meshes, h, w);
+      for (const m of b.meshes) { m.geometry.dispose(); m.dispose(); }
+    };
+    model("villager", "villager", 1.25, 0.8, -0.9, "walk", 3); model("spear", "captain", 1.4, 0.9, -0.9, "idle"); model("archer", "archer", 1.25, 1, -0.9, "attack", 6);
+    model("knight", "knight", 1.9, 1.7, -0.7, "idle"); model("scout", "scout", 1.75, 1.6, -0.7, "idle"); model("catapult", "catapult", 1.3, 2.1, -0.7, "idle");
+    model("tc", "tc1", 3, 4.4, 0); model("tc3", "tc3", 3.6, 4.6, 0); model("house", "house1", 1.6, 2.2, 0); model("depot", "depot", 1.9, 2.3, 0); model("farm", "farm", 0.4, 2.2, 0.4);
+    for (const [k, h, w] of [["barracks", 2, 3.3], ["range", 2, 3.3], ["stable", 1.8, 3.2], ["workshop", 1.8, 3.4], ["smithy", 1.7, 2.3], ["tower", 3.9, 1.6]] as [string, number, number][]) model(k, k, h, w, 0);
+    for (const [k, g] of [["food", foodModel()], ["wood", woodModel()], ["gold", goldModel()]] as [string, Model][]) {
+      const b = new Batch(g.build(), 1, this.uMat, null);
+      b.begin(); b.add(0, 0, 0, 0.5, 1, this.white); b.end();
+      snap(k, [b.mesh], 0.62, 0.8);
+    } model("wonder", "tree2", 3.2, 1.6, 0);
     this.u.uFogOn.value = old;
     this.resize();
     return out;

@@ -1,0 +1,147 @@
+# Baut public/games/winterreich/world/ aus den Modellen von 0 A.D. (siehe README.md)
+import sys,json,os,io; sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
+import numpy as np, convert
+from convert import *
+OUT=sys.argv[1]; os.makedirs(OUT+"/tex",exist_ok=True)
+big,small=[],[]
+def layers(b):
+    if b.startswith("structural/") or b.startswith("gaia/"):
+        if b not in big: big.append(b)
+        return big.index(b)
+    if b not in small: small.append(b)
+    return 100+small.index(b)
+B="biped/"; G=B+"gatherer/"; I=B+"infantry/"; R=B+"rider/cavalry/"; Q="quadraped/"
+def T(actor,mesh=None,tex=None,mat=None,props=(),vis=None):
+    t=resolve(actor)
+    if mesh: t["mesh"]=mesh
+    if vis: t["vis"]=vis
+    return t
+def prop(t,point,actor,vis=None): p=resolve(actor); p["vis"]=vis; t["props"].append((point,p))
+def strip(t,*pts): t["props"]=[(a,p) for a,p in t["props"] if a not in pts]
+def rotY(d): 
+    a=np.radians(d); M=np.eye(4); M[0,0]=M[2,2]=np.cos(a); M[0,2]=np.sin(a); M[2,0]=-np.sin(a); return M
+def scale(s): return np.diag([s,s,s,1.0])
+models={}; blobV=[];blobI=[];blobA=[]; 
+SKIP=("manipula","sheath","cav_heads","cav_rein","bolt_projectile","projectile")
+def finish(name,o,anim=None,info=None,h=None):
+    P=np.concatenate(o.P);N=np.concatenate(o.N);Tx=np.concatenate(o.T);L=np.concatenate(o.L);F=np.concatenate(o.F);Bn=np.concatenate(o.B);W=np.concatenate(o.W)
+    N=N/(np.linalg.norm(N,axis=1,keepdims=True)+1e-9); lo,hi=P.min(0),P.max(0); 
+    if anim is None: pass
+    parts=[]
+    # UVs in einen kleinen Bereich holen (je Dreieck), Halbgenauigkeit reicht dann
+    Tt=Tx.reshape(-1,3,2); Tt=Tt-np.floor(Tt.min(1,keepdims=True)); Tx=Tt.reshape(-1,2); Tx[:,1]=1-Tx[:,1]
+    for which in (0,1):
+        m=(L>=100)==bool(which)
+        if not m.any(): continue
+        q=np.round((P[m]-lo)/(hi-lo+1e-9)*65535).astype('u2'); n=np.round(N[m]*127).astype('i1'); u=Tx[m].astype('f2')
+        rec=np.zeros(m.sum(),dtype=[('p','u2',3),('w','u1'),('b0','u1'),('n','i1',3),('b1','u1'),('u','f2',2),('l','u1'),('f','u1'),('pad','u2')])
+        rec['p']=q;rec['n']=n;rec['u']=u;rec['l']=L[m]%100;rec['f']=F[m];rec['b0']=Bn[m][:,0];rec['b1']=Bn[m][:,1];rec['w']=np.round(W[m][:,0]*255)
+        un,ix=np.unique(rec,return_inverse=True); ix=ix.reshape(-1)
+        # Reihenfolge nach erstem Auftreten: besser für den Vertex-Cache
+        first=np.full(len(un),-1); order=[]; 
+        _,fi=np.unique(ix,return_index=True); perm=np.argsort(fi); inv=np.empty_like(perm); inv[perm]=np.arange(len(perm)); un=un[perm]; ix=inv[ix]
+        parts.append(dict(arr="small" if which else "big",v=[sum(map(len,blobV)),len(un)],i=[sum(len(b)//2 for b in blobI),len(ix)]))
+        assert len(un)<65536; blobV.append(un.tobytes()); blobI.append(ix.astype('u2').tobytes())
+    d=dict(lo=lo.round(4).tolist(),hi=hi.round(4).tolist(),parts=parts)
+    if anim is not None:
+        d["bones"]=anim.shape[1]; d["clips"]=info; d["a"]=[sum(map(len,blobA)),anim.shape[0]]; blobA.append(anim.astype('f2').tobytes())
+    models[name]=d; print(f"{name:12} tris {len(P)//3:6} knochen {len(o.bones) if anim is not None else '-'} h {hi[1]-0:.2f}")
+def unit(name,t,clips,s,turn=90,skip=SKIP):
+    convert._pc.clear(); o=Out(); add_tree(o,t,lambda c,f:np.eye(4),layers,None,skip)
+    A,info=bake(o,[(c,n) for c,n in clips],scale(s)@rotY(turn)@FLIP)
+    finish(name,o,A,info)
+def static(name,actors,s,skip=SKIP,turn=0,center=True,fit=None,minh=None,keep=None):
+    convert._pc.clear(); o=Out()
+    for a,M in actors: add_tree(o,a if isinstance(a,dict) else resolve(a),lambda c,f,M=M:M,layers,None,skip)
+    A,_=bake(o,[("x",1)],rotY(turn)@FLIP); 
+    B0=np.concatenate(o.B)[:,0]; M=A[0][B0]; P=np.concatenate(o.P); N=np.concatenate(o.N)
+    X=np.einsum('vij,vj->vi',M[:,:,:3],P)+M[:,:,3]; N=np.einsum('vij,vj->vi',M[:,:,:3],N)
+    g=X[:,1]>0.05; lo,hi=X[g].min(0),X[g].max(0)
+    if center: X[:,0]-=(lo[0]+hi[0])/2; X[:,2]-=(lo[2]+hi[2])/2
+    if fit: s=fit/max(hi[0]-lo[0],hi[2]-lo[2])
+    if isinstance(s,(int,float)): s=(s,s,s)
+    X*=np.array(s); 
+    if minh is not None: X[:,1]=np.maximum(X[:,1],minh)
+    o.P=[X];o.N=[N]; tri=X.reshape(-1,3,3); k=np.repeat((tri[:,:,1].max(1)>-0.02)&(np.linalg.norm(np.cross(tri[:,1]-tri[:,0],tri[:,2]-tri[:,0]),axis=1)>1e-7),3)
+    for f in("P","N","T","L","F","B","W"): setattr(o,f,[np.concatenate(getattr(o,f))[k]])
+    finish(name,o)
+def clipset(t,meshpart,clips):
+    for n in walk(t):
+        if n["mesh"] and meshpart in n["mesh"]: n["clips"]={k:(v,) for k,v in clips.items()}
+
+# ---------- Figuren ----------
+HM=.30; 
+def human(t,clips): 
+    for n in walk(t):
+        if n["mesh"] and("skeletal/new" in n["mesh"] or "capes" in n["mesh"]): n["clips"]={k:(v,) for k,v in clips.items()}
+for nm,fem in(("villager",0),("villagerF",1)):
+    if fem: t=T("units/celts/female_citizen.xml")
+    else: t=T("units/gauls/infantry_spearman_b.xml"); strip(t,"weapon_R","shield","helmet","sheath_01_R","sheath_01_L")
+    x="f" if fem else "m"
+    c=dict(idle=B+f"citizen/idle_relax_{'f' if fem else 'm_a'}.dae",walk=B+f"citizen/jog_{x}.dae",carryF=G+f"carry_grain_{x}.dae",carryW=G+f"carry_wood_{x}.dae",carryG=G+f"carry_ore_{x}.dae",chop=G+"gather_wood.dae",mine=G+"gather_mine.dae",pick=G+f"gather_fruit_{x}.dae",farm=G+"farming.dae",build=B+"citizen/build.dae",attack=I+"swordsman/attack_melee_shield_01.dae")
+    human(t,c); TL="props/units/tools/"
+    prop(t,"weapon_L",TL+"axe.xml",{"chop"}); prop(t,"weapon_R",TL+"pick.xml",{"mine"}); prop(t,"weapon_R",TL+"mallet.xml",{"build","attack"}); prop(t,"root",TL+"basket_berries.xml",{"pick"})
+    prop(t,"weapon_L" if False else "weapon_R","props/units/shuttle_wood.xml",{"carryW"}); prop(t,"weapon_R","props/units/shuttle_metal.xml",{"carryG"}); prop(t,"back","props/units/shuttle_basket_back.xml",{"carryF"}); prop(t,"weapon_R",TL+"hoe.xml",{"farm"})
+    unit(nm,t,[("idle",14),("walk",14),("carryF",14),("carryW",14),("carryG",14),("chop",18),("mine",18),("pick",16),("farm",18),("build",16),("attack",16)],HM)
+CS=[("idle",14),("walk",14),("attack",18)]
+t=T("units/gauls/infantry_spearman_e.xml"); human(t,dict(idle=I+"spearman/idle_ready_shield.dae",walk=I+"spearman/run_ready_shield.dae",attack=I+"spearman/attack_melee_01.dae")); unit("spear",t,CS,HM*.93)
+t=T("units/gauls/infantry_swordsman_e.xml"); human(t,dict(idle=I+"swordsman/idle_ready_shield_01.dae",walk=I+"spearman/run_ready_shield.dae",attack=I+"swordsman/attack_melee_shield_03.dae")); unit("captain",t,CS,HM*.98)
+t=T("units/britons/infantry_spearman_e.xml"); strip(t,"weapon_R","shield","helmet"); prop(t,"weapon_bow","props/units/weapons/bow_recurve.xml"); prop(t,"back","props/units/quiver_greek_back.xml"); prop(t,"helmet","props/units/helmets/hele_pilos.xml"); prop(t,"weapon_R","props/units/weapons/arrow_back.xml",{"attack"})
+human(t,dict(idle=I+"archer/idle_ready.dae",walk=I+"archer/run_ready.dae",attack=I+"archer/attack_ranged.dae")); unit("archer",t,CS,HM*.93)
+for nm,act,sp in(("knight","units/gauls/cavalry_swordsman_e_m.xml",1),("scout","units/gauls/cavalry_javelinist_b_m.xml",0)):
+    t=T(act); rider=[p for a,p in t["props"] if a=="rider"][0]
+    t["clips"]={k:(v,) for k,v in dict(idle=Q+"horse_idle_01.dae",walk=Q+"horse_gallop.dae",attack=Q+"horse_attack_01.dae").items()}
+    if sp:
+        strip(rider,"weapon_R"); prop(rider,"weapon_R","props/units/weapons/spear.xml"); c=dict(idle=R+"spearman/idle_shield_relax_shoulder_01.dae",walk=R+"spearman/gallop_shield_ready.dae",attack=R+"spearman/attack_melee_shield_01.dae")
+    else: strip(rider,"weapon_R"); prop(rider,"weapon_R","props/units/weapons/spear.xml"); c=dict(idle=R+"spearman/idle_shield_relax_shoulder_01.dae",walk=R+"spearman/gallop_shield_relax.dae",attack=R+"spearman/attack_melee_shield_01.dae")
+    for n in walk(rider):
+        if n["mesh"] and "skeletal/new" in n["mesh"]: n["clips"]={k:(v,) for k,v in c.items()}
+    # Pferdehaar folgt dem Pferdeskelett
+    for a,p in t["props"]:
+        if a!="rider" and p["mesh"] and load(MES+p["mesh"]).find_mesh()[0].inst[0][0]=="instance_controller": p["clips"]=t["clips"]
+    unit(nm,t,[("idle",14),("walk",14),("attack",18)],.27)
+t=T("units/romans/siege_onager.xml"); t["clips"]={"idle":("mechanical/siege_onager_idle.dae",),"attack":("mechanical/siege_onager_attack.dae",)}; unit("catapult",t,[("idle",2),("attack",30)],.20)
+# ---------- Gebäude ----------
+E=np.eye(4); S="structures/"
+heavy=SKIP+("hand_","skull")
+static("tc1",[(S+"gauls/civic_centre.xml",E)],0,fit=4.5); static("tc3",[(S+"gauls/fortress.xml",E)],0,fit=4.5)
+static("house1",[(S+"gauls/house.xml",E)],0,fit=2.25); static("house2",[(S+"celts/longhouse.xml",E)],0,fit=2.25)
+static("depot",[(S+"gauls/storehouse.xml",E)],0,fit=2.35)
+static("farm",[(S+"plot_field.xml",E)],0,fit=2.0)
+static("barracks",[(S+"britons/barracks.xml",E)],0,fit=3.4,skip=heavy); static("range",[(S+"gauls/range.xml",E)],0,fit=3.4,skip=heavy)
+static("stable",[(S+"gauls/stable.xml",E)],0,fit=3.3,skip=heavy); static("workshop",[(S+"gauls/workshop.xml",E)],0,fit=3.5,skip=heavy)
+static("smithy",[(S+"gauls/blacksmith.xml",E)],0,fit=2.3,skip=heavy); static("tower",[(S+"gauls/scout_tower.xml",E)],.19)
+# ---------- Natur ----------
+static("tree0",[("flora/trees/snow_pine2.xml",E)],.155); static("tree1",[("flora/trees/pine_w.xml",E)],.145)
+ft=resolve("flora/trees/fir_tree_winter.xml"); static("tree2",[(ft,E)],.18)
+static("bush",[("props/flora/berry_bush.xml",E)],0,fit=1.15)
+static("mine1",[("geology/metalmine_polar_round_snow.xml",E)],0,fit=1.5); static("mine2",[("geology/metalmine_polar_square_snow.xml",E)],0,fit=1.7)
+static("rock1",[("geology/snow1.xml",E)],0,fit=.7); static("rock2",[("geology/snow2.xml",E)],0,fit=1.2)
+static("arrow",[("props/units/weapons/arrow_front.xml",E)],.42)
+static("stone",[("props/units/siege_artillery/stone_projectile_large.xml",E)],0,fit=.42,skip=())
+# ---------- Texturen ----------
+def alpha_im(f):
+    im=Image.open(f); return im.convert("RGBA")
+def put(lst,size,pre):
+    out=[]
+    for i,b in enumerate(lst):
+        im=alpha_im(TEX+b); r=im.convert("RGB").resize((size,size),Image.LANCZOS); a=im.getchannel("A").resize((size,size),Image.LANCZOS)
+        o=Image.new("RGB",(size*2,size)); o.paste(r,(0,0)); o.paste(a.convert("RGB"),(size,0)); fn=f"tex/{pre}{i}.webp"; o.save(OUT+"/"+fn,quality=80,method=6); out.append(fn)
+    return out
+BS,SS=1024,512
+tx=dict(big=dict(size=BS,files=put(big,BS,"b")),small=dict(size=SS,files=put(small,SS,"s")))
+TT=ART+"textures/terrain/types/"; TL=["alpine_snow_a.dds","alpine_snow_rocky.dds","alpine_arctic/cliff_02.png","alpine_arctic/gravel_dirt_01.png","alpine_arctic/forestfloor_02.png","alpine_arctic/ice_01.png","alpine_cliff_snow.dds","alpine_arctic/paving_stones_01.png"]
+fs=[]
+for i,f in enumerate(TL): Image.open(TT+f).convert("RGB").resize((512,512),Image.LANCZOS).save(f"{OUT}/tex/t{i}.webp",quality=84,method=6); fs.append(f"tex/t{i}.webp")
+tx["ground"]=dict(size=512,files=fs)
+V=b"".join(blobV);Ix=b"".join(blobI);An=b"".join(blobA)
+# v in Einheiten von Vertices (22 Byte? -> stride)
+st=np.zeros(0,dtype=[('p','u2',3),('w','u1'),('b0','u1'),('n','i1',3),('b1','u1'),('u','f2',2),('l','u1'),('f','u1'),('pad','u2')]).itemsize
+for m in models.values():
+    for p in m["parts"]: p["v"][0]//=st
+    if "a" in m: m["a"][0]//=2
+pad=lambda b:b+b"\0"*(-len(b)%4)
+V,Ix,An=pad(V),pad(Ix),pad(An)
+open(OUT+"/models.bin","wb").write(V+Ix+An)
+json.dump(dict(stride=st,off=[0,len(V),len(V)+len(Ix)],tex=tx,models=models),open(OUT+"/models.json","w"),separators=(",",":"))
+print("big",big,"\nsmall",small); print("bin MB",round((len(V)+len(Ix)+len(An))/1e6,2),"tex MB",round(sum(os.path.getsize(OUT+"/tex/"+f) for f in os.listdir(OUT+"/tex"))/1e6,2),"stride",st)
