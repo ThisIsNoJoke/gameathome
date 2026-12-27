@@ -19,7 +19,7 @@ function loadApi(): Promise<Api> {
 }
 const FAIL: Record<number, string> = {
   2: "Diesen Link kennt YouTube nicht.", 5: "Der Browser kann dieses Video nicht abspielen.", 100: "Dieses Video gibt es nicht mehr oder es ist privat.",
-  101: "Dieses Video darf nur auf YouTube selbst laufen. Nehmt eine andere Fassung.", 150: "Dieses Video darf nur auf YouTube selbst laufen. Nehmt eine andere Fassung.", 153: "YouTube lehnt diesen Bildschirm ab. Probiert einen anderen Browser.",
+  101: "Dieses Video gibt es nicht oder es darf nur auf YouTube selbst laufen. Nehmt eine andere Fassung.", 150: "Dieses Video gibt es nicht oder es darf nur auf YouTube selbst laufen. Nehmt eine andere Fassung.", 153: "YouTube lehnt diesen Bildschirm ab. Probiert einen anderen Browser.",
 };
 
 /** Genauer als die Abfrage selbst: YouTube meldet die Stelle nur ein paar Mal je Sekunde und immer etwas verspätet, nie zu früh. */
