@@ -1,5 +1,6 @@
 // src/server.ts
 import type { ServerWebSocket } from "bun";
+import { networkInterfaces } from "node:os";
 import { ARENA, PULSE_COOLDOWN_TICKS, TICK_RATE, timeLeftSeconds } from "./game/engine";
 import { RoomManager, type ClientData } from "./game/rooms";
 import { closeGameSocket, handleGameRequest, messageGameSocket, openGameSocket, startGames, type GameSocketData } from "./games/host";
@@ -43,9 +44,14 @@ function detectLanIps(): string[] {
         else found.push(m[1]);
       }
     }
-    return found;
+    if (found.length) return found;
   } catch {
-    return [];
+    // ifconfig fehlt: unten geht es ohne weiter
+  }
+  try {
+    return Object.values(networkInterfaces()).flatMap((l) => l ?? []).filter((a) => a.family === "IPv4" && !a.internal).map((a) => a.address);
+  } catch {
+    return []; // Android sperrt das je nach Version
   }
 }
 
