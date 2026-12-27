@@ -12,6 +12,7 @@ Fernseher: im Browser `http://<handy-ip>:3000/g/winterreich/?room=CODE&watch=1`.
 
 Er zeigt zuerst nur Eckdaten je Spieler: Zeitalter, Einwohner, Gesammeltes, Besiegte und wer schon wen gefunden hat.
 Sobald jeder Mensch alle Gegner entdeckt hat, erscheint eine gezeichnete Karte mit Dörfern und Truppenbewegungen.
+Truppen erscheinen nur, solange ein Gegner sie sieht, Überraschungsangriffe bleiben also geheim.
 Abgelegene Gebäude fehlen darauf, bis ein Gegner sie gesehen hat. Standorte schickt der Server vorher an keinen Zuschauer,
 `watch=1` taugt also nicht zum Spicken.
 

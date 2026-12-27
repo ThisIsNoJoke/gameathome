@@ -84,7 +84,13 @@ test("Fernseher verrät Standorte erst, wenn sich alle Menschen gefunden haben",
   expect(last.a).toEqual([]);
   const army = g.units.filter((q) => q.o === 0 && q.t === "villager").slice(0, 3);
   army.forEach((q, i) => { q.t = "spear"; q.x = 30 + i * 2; q.y = 30; });
-  h.join("tv3", "", true, (s) => { const m = JSON.parse(s) as TvMsg; if (m.t === "tv") expect(m.a.map((q) => q.slice(0, 5))).toEqual([[army[0].id, 0, 32, 30, 3]]); });
+  const troops = () => { let a: number[][] = []; h.join("tv3", "", true, (s) => { const m = JSON.parse(s) as TvMsg; if (m.t === "tv") a = m.a; }); return a.map((q) => q.slice(0, 5)); };
+  const at = (x: number, y: number) => y * g.map.size + x;
+  g.vis.forEach((v) => v.fill(0));
+  g.vis[0].fill(1); // nur der eigene Spieler sieht sie: Angriff bleibt geheim
+  expect(troops()).toEqual([]);
+  g.vis[1][at(30, 30)] = g.vis[1][at(32, 30)] = 1; // Gegner entdeckt zwei der drei
+  expect(troops()).toEqual([[army[0].id, 0, 31, 30, 2]]);
   expect(tv.filter((m) => m.map).at(-1)!.map!.length).toBe(g.map.size ** 2);
 
   // Wer später zuschaut, bekommt die Karte sofort

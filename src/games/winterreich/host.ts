@@ -33,7 +33,7 @@ export type TvMsg = {
   map?: string;
   /** Gebäude: Art, Spieler, Feld x, Feld y, Baufortschritt in % */
   b: number[][];
-  /** Truppen: Kennung, Spieler, x, y, Anzahl, Marschrichtung (-1 = steht), kämpft (0/1) */
+  /** Von Gegnern gesehene Truppen: Kennung, Spieler, x, y, Anzahl, Marschrichtung (-1 = steht), kämpft (0/1) */
   a: number[][];
 };
 
@@ -262,11 +262,14 @@ export class GameHost {
     c.send(JSON.stringify(msg));
   }
 
-  /** Kämpfer zu Truppen zusammenfassen; Späher und Dorfbewohner zählen nicht */
+  /** Kämpfer zu Truppen zusammenfassen, aber nur die, die ein Gegner gerade sieht: Überraschungsangriffe bleiben geheim.
+   *  Späher und Dorfbewohner zählen nicht */
   private troops(): number[][] {
+    const g = this.game!;
+    const seen = (u: Unit) => g.winner >= 0 || g.players.some((p, i) => p.alive && !g.ally(i, u.o) && g.vis[i][(u.y | 0) * g.map.size + (u.x | 0)] === 1);
     let out: { id: number; o: number; list: Unit[] }[] = [];
-    for (const u of this.game!.units) {
-      if (u.inside || u.t === "scout" || !UNITS[u.t].military) continue;
+    for (const u of g.units) {
+      if (u.inside || u.t === "scout" || !UNITS[u.t].military || !seen(u)) continue;
       const near = out.filter((q) => q.o === u.o && q.list.some((v) => Math.hypot(v.x - u.x, v.y - u.y) < TROOP));
       if (near.length) out = out.filter((q) => !near.includes(q));
       out.push({ id: Math.min(u.id, ...near.map((q) => q.id)), o: u.o, list: [u, ...near.flatMap((q) => q.list)] });
