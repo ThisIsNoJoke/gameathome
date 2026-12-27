@@ -1,4 +1,20 @@
 // Klänge auf dem Handy-Controller: nur was einen selbst betrifft. Alles live erzeugt, keine Tondateien.
+
+/** Tiefes, weiches Rollgeräusch (braunes Rauschen) als Endlosschleife ohne hörbare Naht; auch vom Fernseher benutzt */
+export function rumble(ctx) {
+  const rate = ctx.sampleRate, n = rate * 5, fade = rate, raw = new Float32Array(n + fade);
+  let low = 0, peak = 0;
+  for (let i = 0; i < raw.length; i++) { low = low * 0.985 + (Math.random() * 2 - 1) * 0.1; raw[i] = low; }
+  const buf = ctx.createBuffer(1, n, rate), d = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) {
+    const u = i / fade; // Anfang mit dem überstehenden Ende überblenden
+    d[i] = u < 1 ? raw[i] * Math.sqrt(u) + raw[n + i] * Math.sqrt(1 - u) : raw[i];
+    peak = Math.max(peak, Math.abs(d[i]));
+  }
+  for (let i = 0; i < n; i++) d[i] /= peak;
+  return buf;
+}
+
 export class PadSound {
   /** level: 0 = aus, 1 = Effekte, 2 = Effekte und Motor */
   constructor(level) { this.level = level; this.last = {}; }
@@ -44,25 +60,24 @@ export class PadSound {
     s.start(at, Math.random() * 0.3, len + 0.02);
   }
 
-  /** Leises Brummen; höher gestimmt als am Fernseher, weil Handylautsprecher Tiefes verschlucken. null = Motor aus */
+  /** Fahrgeräusch wie im Auto; heller als am Fernseher, weil Handylautsprecher Tiefes verschlucken. null = aus */
   motor(speed, boost) {
     if (this.level < 2 || speed === null) {
-      if (this.engine) { const { o, g } = this.engine; g.gain.setTargetAtTime(0, this.ctx.currentTime, 0.08); o.stop(this.ctx.currentTime + 0.5); this.engine = null; }
+      if (this.road) { const { s, g } = this.road; g.gain.setTargetAtTime(0, this.ctx.currentTime, 0.15); s.stop(this.ctx.currentTime + 0.8); this.road = null; }
       return;
     }
     if (this.ctx?.state !== "running") return;
     const c = this.ctx, t = c.currentTime;
-    if (!this.engine) {
-      const o = c.createOscillator(), f = c.createBiquadFilter(), g = c.createGain();
-      o.type = "sawtooth"; f.type = "lowpass"; f.Q.value = 1; g.gain.value = 0;
-      o.connect(f).connect(g).connect(this.out);
-      o.start();
-      this.engine = { o, f, g };
+    if (!this.road) {
+      const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+      s.buffer = (this.loop ??= rumble(c)); s.loop = true; f.type = "lowpass"; f.Q.value = 0.3; g.gain.value = 0;
+      s.connect(f).connect(g).connect(this.out);
+      s.start();
+      this.road = { s, f, g };
     }
     const load = Math.min(1.4, speed / 38);
-    this.engine.o.frequency.setTargetAtTime(90 + load * 90 + (boost ? 30 : 0), t, 0.12);
-    this.engine.f.frequency.setTargetAtTime(420 + load * 380 + (boost ? 300 : 0), t, 0.12);
-    this.engine.g.gain.setTargetAtTime(0.05 + load * 0.03, t, 0.15);
+    this.road.f.frequency.setTargetAtTime((350 + load * 450) * (boost ? 1.5 : 1), t, 0.3);
+    this.road.g.gain.setTargetAtTime(0.2 + load * 0.45, t, 0.25);
   }
 
   play(name, value) {

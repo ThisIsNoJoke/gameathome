@@ -23,6 +23,7 @@ weil die Bildfläche gleich groß bleibt (`applyShare` in `tv.js`). Bremst der P
 `preload` lädt vor dem Start alles auf den Grafikchip, damit im Rennen nichts nachgeladen wird.
 Der Grafik-Knopf zeigt Stufe, Auflösung, Bilder pro Sekunde und die Rechenzeit des Skripts (nach dem Rennen ablesen).
 Hohe Skriptzeit (über 15 ms) heißt: Prozessor zu langsam. Niedrige Skriptzeit bei wenig Bildern: Grafikchip zu langsam.
+Das Fahrgeräusch ist weiches, tiefes Rollen wie im Auto (`MOTORS` in `client/audio.js`, `rumble` in `pad-sound.js`).
 URL: `?q=eco|low|mid|high` legt die Stufe fest. `?watch=1` erzwingt die TV-Ansicht auf kleinen Touch-Geräten.
 Am Handy lassen sich Lenkung (Ruhig, Normal, Direkt) und Ton (Aus, Effekte, Mit Motor) einstellen. Das Handy spielt nur, was einen selbst betrifft:
 Treffer kassiert, Gegner erwischt, Haken im Anflug, Schild, Funken, Schub.
