@@ -27,7 +27,7 @@ export const UNITS: Record<UnitType, UnitDef> = {
   spear: { name: "Speerträger", info: "Stark gegen Ritter", cost: { food: 40, wood: 25 }, time: 9, hp: 60, atk: 6, cd: 1.3, range: 0.35, speed: 2.1, sight: 8, armor: 1, pierce: 0, age: 1, pop: 1, military: true, bonus: { knight: 3, scout: 2.5, building: 0.6 } },
   archer: { name: "Bogenschütze", info: "Stark gegen Speerträger", cost: { wood: 35, gold: 30 }, time: 10, hp: 38, atk: 6, cd: 1.5, range: 5.5, speed: 2.1, sight: 9, armor: 0, pierce: 0, age: 1, pop: 1, military: true, projectile: "arrow", bonus: { spear: 1.5, building: 0.25 } },
   knight: { name: "Ritter", info: "Stark gegen Bogenschützen", cost: { food: 60, gold: 65 }, time: 14, hp: 120, atk: 11, cd: 1.5, range: 0, speed: 3.2, sight: 8, armor: 2, pierce: 3, age: 2, pop: 1, military: true, bonus: { archer: 1.3, catapult: 1.8, building: 0.5 } },
-  catapult: { name: "Schneeballkatapult", info: "Zertrümmert Gebäude", cost: { wood: 160, gold: 110 }, time: 22, hp: 80, atk: 26, cd: 4, range: 8, speed: 1.4, sight: 10, armor: 0, pierce: 5, age: 3, pop: 2, military: true, projectile: "boulder", splash: 1.4, bonus: { building: 3.2 } },
+  catapult: { name: "Katapult", info: "Zertrümmert Gebäude", cost: { wood: 160, gold: 110 }, time: 22, hp: 80, atk: 26, cd: 4, range: 8, speed: 1.4, sight: 10, armor: 0, pierce: 5, age: 3, pop: 2, military: true, projectile: "boulder", splash: 1.4, bonus: { building: 3.2 } },
 };
 
 export type BuildingDef = {
@@ -43,7 +43,7 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
   barracks: { name: "Kaserne", info: "Bildet Speerträger aus", cost: { wood: 130 }, time: 22, hp: 800, size: 3, age: 1, sight: 7, trains: ["spear"] },
   range: { name: "Schießstand", info: "Bildet Bogenschützen aus", cost: { wood: 140 }, time: 22, hp: 750, size: 3, age: 1, sight: 7, trains: ["archer"] },
   stable: { name: "Stall", info: "Bildet Ritter aus", cost: { wood: 150 }, time: 24, hp: 800, size: 3, age: 2, sight: 7, trains: ["knight"] },
-  workshop: { name: "Werkstatt", info: "Baut Schneeballkatapulte", cost: { wood: 200, gold: 60 }, time: 28, hp: 800, size: 3, age: 3, sight: 7, trains: ["catapult"] },
+  workshop: { name: "Werkstatt", info: "Baut Katapulte", cost: { wood: 200, gold: 60 }, time: 28, hp: 800, size: 3, age: 3, sight: 7, trains: ["catapult"] },
   smithy: { name: "Schmiede", info: "Bessere Waffen, Rüstung und Werkzeuge", cost: { wood: 120 }, time: 20, hp: 700, size: 2, age: 1, sight: 6 },
   tower: { name: "Wachturm", info: "Schießt auf Feinde", cost: { wood: 90, gold: 60 }, time: 26, hp: 700, size: 1, age: 2, sight: 11, atk: 9, range: 7.5 },
   wonder: { name: "Weihnachtsbaum", info: "Steht er 2½ Minuten, hast du gewonnen!", cost: { food: 600, wood: 700, gold: 600 }, time: 90, hp: 2200, size: 4, age: 3, sight: 12 },
@@ -76,7 +76,7 @@ export const GIFT_LIFE = 90;
 
 export const TEAM_COLORS = ["#d8313f", "#2f6fe0", "#f2b01e", "#8b45c9", "#19a08a", "#f07a24"];
 export const TEAM_NAMES = ["Rot", "Blau", "Gelb", "Lila", "Türkis", "Orange"];
-export const SHOUTS = ["Ho ho ho!", "Hilfe, ich werde angegriffen!", "Angriff!", "Wer will Frieden?", "Das Geschenk gehört mir!", "Gleich gibt's Schneebälle!"];
+export const SHOUTS = ["Ho ho ho!", "Hilfe, ich werde angegriffen!", "Angriff!", "Wer will Frieden?", "Das Geschenk gehört mir!", "Gleich fliegen Steine!"];
 
 export type BotLevel = 1 | 2 | 3;
 export const BOT_LEVELS = ["", "Leicht", "Mittel", "Schwer"];

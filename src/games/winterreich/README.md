@@ -21,7 +21,16 @@ Fernseher: im Browser `http://<handy-ip>:3000/g/winterreich/?room=CODE&watch=1`.
 | `ai.ts` | Computergegner, nutzt dieselben Befehle wie Menschen |
 | `host.ts` | Lobby, Wiederverbinden, schickt jedem nur, was er sehen darf |
 | `server.ts` | Anschluss an den gemeinsamen Server |
-| `client/` | `main.ts` Steuerung und Oberfläche, `scene.ts` Darstellung, `models.ts` Figuren, `audio.ts` Töne |
+| `client/` | `main.ts` Steuerung und Oberfläche, `scene.ts` Darstellung, `assets.ts` lädt Modelle, `models.ts` Zusatzteile, `audio.ts` Töne |
+| `tools/` | wandelt Modelle aus 0 A.D. um, nur bei Änderungen nötig |
 
 Im Solo-Modus läuft `host.ts` direkt im Browser, deshalb gibt es nur eine Spiellogik.
 Wer länger als 25 Sekunden weg ist, wird vom Computer vertreten und kann jederzeit zurückkommen.
+
+## Grafik und Lizenz
+
+Figuren, Gebäude, Natur und Bodentexturen stammen aus 0 A.D. von Wildfire Games und stehen unter CC BY-SA 3.0
+(siehe `public/games/winterreich/world/LIZENZ.txt`). Die Nennung auf der Startseite muss erhalten bleiben.
+
+Speerträger und Bogenschützen erscheinen als Trupp aus drei Leuten und schrumpfen mit ihrer Lebenskraft. Für die Regeln
+ist ein Trupp eine Einheit. Ruckelt ein Handy, schaltet das Spiel stufenweise Schatten und Trupps ab.
