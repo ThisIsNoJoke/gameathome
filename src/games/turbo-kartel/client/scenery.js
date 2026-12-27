@@ -95,9 +95,9 @@ export function buildCanyon({ scene, track, rnd, clock, shadows, scatter, neares
   }
   scatter(scene, cactus(), vertexColors({ flatShading: false }), cacti, shadows);
   spires.forEach((list, i) => scatter(scene, hoodoo(i * 2 + 1), rock, list, shadows));
-  scatter(scene, new THREE.DodecahedronGeometry(1, 0).scale(1.1, 0.75, 0.9), new THREE.MeshStandardMaterial({ roughness: 0.95, flatShading: true }), stones, shadows);
+  scatter(scene, new THREE.DodecahedronGeometry(1, 0).scale(1.1, 0.75, 0.9), new THREE.MeshStandardMaterial({ roughness: 0.95, flatShading: true }), stones, shadows, 300);
   const twigs = mergeGeometries(Array.from({ length: 9 }, (_, i) => new THREE.ConeGeometry(0.07, 1.3, 3).translate(0, 0.6, 0).rotateZ(0.35 + (i % 3) * 0.3).rotateY(i * 0.7)));
-  scatter(scene, twigs, new THREE.MeshStandardMaterial({ roughness: 1 }), scrub, false);
+  scatter(scene, twigs, new THREE.MeshStandardMaterial({ roughness: 1 }), scrub, false, 200);
 }
 
 // ---------- Perlengrund ----------

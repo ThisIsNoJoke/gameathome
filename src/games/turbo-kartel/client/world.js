@@ -15,6 +15,9 @@ function nearest(t, x, z) {
   return { dist: Math.sqrt(best), y };
 }
 
+/** Feinheit aller Rauschmuster (1 bis 5), gemeinsam für alle Materialien */
+const octaves = { value: 5 };
+
 /** Fester Zufall: die Kulisse sieht auf jedem Bildschirm gleich aus */
 function seeded(seed) {
   let s = seed;
@@ -25,7 +28,8 @@ const NOISE = /* glsl */ `
   float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
   float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
     return mix(mix(hash(i), hash(i+vec2(1,0)), f.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y); }
-  float fbm(vec2 p){ float a = .5, s = 0.; for(int i=0;i<5;i++){ s += a*noise(p); p = p*2.03 + 17.; a *= .5; } return s; }
+  uniform int octaves; // weniger Stufen = schneller; was fehlt, ersetzt der Mittelwert
+  float fbm(vec2 p){ float a = .5, s = 0.; for(int i=0;i<5;i++){ if (i >= octaves) break; s += a*noise(p); p = p*2.03 + 17.; a *= .5; } return s + a - .03125; }
 `;
 
 export const THEMES = {
@@ -89,13 +93,13 @@ export const glow = (c, power = 2) => new THREE.MeshBasicMaterial({ color: col(c
 
 function makeSky(th) {
   const mat = new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false,
+    side: THREE.BackSide, depthWrite: false, fog: false,
     uniforms: {
-      time: { value: 0 }, top: { value: col(th.top) }, mid: { value: col(th.mid) }, low: { value: col(th.low) },
+      octaves, time: { value: 0 }, top: { value: col(th.top) }, mid: { value: col(th.mid) }, low: { value: col(th.low) },
       sun: { value: new THREE.Vector3(...th.sun).normalize() }, sunColor: { value: col(th.sunColor) },
       stars: { value: th.stars }, aurora: { value: th.aurora }, clouds: { value: th.clouds },
     },
-    vertexShader: `varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
+    vertexShader: `varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); gl_Position.z = gl_Position.w * .999999; }`,
     fragmentShader: NOISE + /* glsl */ `
       varying vec3 vDir; uniform float time, stars, aurora, clouds; uniform vec3 top, mid, low, sun, sunColor;
       void main(){
@@ -120,7 +124,7 @@ function makeSky(th) {
   });
   const mesh = new THREE.Mesh(new THREE.SphereGeometry(1000, 48, 24), mat);
   mesh.frustumCulled = false;
-  mesh.renderOrder = -10;
+  mesh.renderOrder = 10; // zuletzt und ganz hinten: nur rechnen, wo wirklich Himmel zu sehen ist
   return mesh;
 }
 
@@ -128,7 +132,7 @@ function makeSea(th, cx, cz) {
   const mat = new THREE.ShaderMaterial({
     fog: false,
     uniforms: {
-      time: { value: 0 }, a: { value: col(th.seaA) }, b: { value: col(th.seaB) }, fogC: { value: col(th.fog) },
+      octaves, time: { value: 0 }, a: { value: col(th.seaA) }, b: { value: col(th.seaB) }, fogC: { value: col(th.fog) },
       dens: { value: th.fogDensity }, sun: { value: new THREE.Vector3(...th.sun).normalize() }, sunColor: { value: col(th.sunColor) },
     },
     vertexShader: `varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
@@ -164,6 +168,7 @@ function makeSea(th, cx, cz) {
   });
   const mesh = new THREE.Mesh(new THREE.CircleGeometry(1500, 48), mat);
   mesh.rotation.x = -Math.PI / 2;
+  mesh.renderOrder = 5;
   mesh.position.set(cx, th.seaY ?? -36, cz);
   return mesh;
 }
@@ -199,7 +204,7 @@ function roadMaterial(th, t, clock, country) {
   const mat = new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.55, metalness: 0.25 });
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, {
-      time: clock, cA: { value: col(th.road) }, cB: { value: col(th.roadAlt) },
+      octaves, time: clock, cA: { value: col(th.road) }, cB: { value: col(th.roadAlt) },
       nL: { value: col(th.neonL) }, nR: { value: col(th.neonR) }, hw: { value: t.halfWidth }, edge: { value: t.edge },
     });
     sh.vertexShader = sh.vertexShader
@@ -272,8 +277,8 @@ function noise3(x, y, z) {
 }
 
 /** Schwebende Insel: flache Oberseite bei y = 0, zerklüftete Spitze nach unten. Radius 1. */
-function islandGeometry(seed, topColor, rockA, rockB) {
-  let g = new THREE.IcosahedronGeometry(1, 7);
+function islandGeometry(seed, detail, topColor, rockA, rockB) {
+  let g = new THREE.IcosahedronGeometry(1, detail);
   const p = g.attributes.position, colors = [];
   const [a, b, c] = [col(topColor), col(rockA), col(rockB)];
   for (let i = 0; i < p.count; i++) {
@@ -315,8 +320,8 @@ function painted(g, c, fn) {
 }
 
 const TREES = {
-  daemmerung: () => {
-    const blob = (x, y, z, r, c) => painted(new THREE.IcosahedronGeometry(r, 1).translate(x, y, z), c);
+  daemmerung: (far) => {
+    const blob = (x, y, z, r, c) => painted(new THREE.IcosahedronGeometry(far ? r * 1.12 : r, far ? 0 : 1).translate(x, y, z), c);
     return mergeGeometries([
       painted(new THREE.CylinderGeometry(0.16, 0.3, 2.6, 6).translate(0, 1.3, 0), "#5b3a4a"),
       blob(0, 3.4, 0, 1.4, "#ff7f6b"), blob(0.9, 2.8, 0.3, 0.9, "#ffa36c"), blob(-0.7, 2.9, -0.5, 1, "#e85d75"),
@@ -334,8 +339,19 @@ function crystalGeometry() {
     new THREE.ConeGeometry(0.42 * s, 3.4 * s, 6).translate(0, 1.4 * s, 0).rotateZ(-tilt).translate(x, 0, z).toNonIndexed()));
 }
 
-function scatter(group, geo, mat, list, shadows) {
-  if (!list.length) return null;
+const CHUNK = 150;
+/** Streut Kopien, nach Gegend gebündelt: Was hinter der Kamera oder weiter als far liegt, wird nicht gezeichnet.
+ *  lite = einfachere Form für die Ferne */
+function scatter(group, geo, mat, list, shadows, far = Infinity, lite = null) {
+  const parts = new Map();
+  for (const e of list) {
+    const key = list.length < 40 ? "" : `${Math.floor(e.x / CHUNK)},${Math.floor(e.z / CHUNK)}`;
+    if (!parts.has(key)) parts.set(key, []);
+    parts.get(key).push(e);
+  }
+  for (const part of parts.values()) scatterChunk(group, geo, mat, part, shadows, far, lite);
+}
+function scatterChunk(group, geo, mat, list, shadows, far, lite) {
   const m = new THREE.InstancedMesh(geo, mat, list.length);
   const o = new THREE.Object3D();
   list.forEach((e, i) => {
@@ -348,8 +364,8 @@ function scatter(group, geo, mat, list, shadows) {
   });
   m.castShadow = m.receiveShadow = shadows;
   m.computeBoundingSphere();
+  Object.assign(m.userData, { far, full: geo, lite });
   group.add(m);
-  return m;
 }
 
 function bannerTexture(text, a, b) {
@@ -389,7 +405,8 @@ function towerMaterial(clock) {
   return m;
 }
 
-export function buildWorld(track, { shadows }) {
+export function buildWorld(track) {
+  const shadows = true; // was Schatten wirft; ob welche berechnet werden, regelt setShadows
   const th = THEMES[track.theme];
   const clock = { value: 0 };
   const scene = new THREE.Scene();
@@ -406,7 +423,8 @@ export function buildWorld(track, { shadows }) {
 
   // Licht
   const [skyC, groundC, power] = th.ambient;
-  scene.add(new THREE.HemisphereLight(skyC, groundC, power));
+  const ambient = new THREE.HemisphereLight(skyC, groundC, power);
+  scene.add(ambient);
   const sun = new THREE.DirectionalLight(th.sunColor, th.sunPower);
   const sunDir = new THREE.Vector3(...th.sun).normalize();
   sunDir.y = Math.max(sunDir.y, 0.55); // Schatten nicht endlos lang
@@ -425,6 +443,7 @@ export function buildWorld(track, { shadows }) {
   const cols = [-E, -track.halfWidth, -track.halfWidth / 3, track.halfWidth / 3, track.halfWidth, E].map((d) => [d, 0]);
   const road = new THREE.Mesh(ribbon(track, cols, { skip: inGap }), roadMaterial(th, track, clock, country));
   road.receiveShadow = true;
+  road.renderOrder = 2; // nach den Fahrzeugen, vor Boden und Meer
   scene.add(road);
   const slab = new THREE.Mesh(
     ribbon(track, [[E, 0], [E + 0.5, -0.5], [E - 1.5, -1.7], [-E + 1.5, -1.7], [-E - 0.5, -0.5], [-E, 0]], { skip: inGap }),
@@ -538,7 +557,8 @@ export function buildWorld(track, { shadows }) {
     });
   } else {
     const polar = track.theme === "polar";
-    const geos = [1, 2, 3].map((i) => polar ? islandGeometry(i * 3.3, "#e6f6ff", "#4b6f8f", "#8fc1d8") : islandGeometry(i * 3.3, "#4fae8d", "#6b4257", "#a8606a"));
+    const shapes = (detail) => [1, 2, 3].map((i) => polar ? islandGeometry(i * 3.3, detail, "#e6f6ff", "#4b6f8f", "#8fc1d8") : islandGeometry(i * 3.3, detail, "#4fae8d", "#6b4257", "#a8606a"));
+    const geos = shapes(7), plain = shapes(4);
     const lists = [[], [], []], trees = [], crystals = [], mills = [];
     for (let i = 0; i < 900 && lists.flat().length < 95; i++) {
       const p = spot(230), r = 9 + rnd() * rnd() * 46;
@@ -559,8 +579,8 @@ export function buildWorld(track, { shadows }) {
       if (!polar && r > 20 && !under && mills.length < 7) mills.push({ x: p.x, y, z: p.z });
     }
     const rock = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, flatShading: true });
-    geos.forEach((g, i) => scatter(scene, g, rock, lists[i], shadows));
-    scatter(scene, TREES[track.theme](), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, flatShading: true }), trees, shadows);
+    geos.forEach((g, i) => scatter(scene, g, rock, lists[i], shadows, Infinity, plain[i]));
+    scatter(scene, TREES[track.theme](), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, flatShading: true }), trees, shadows, Infinity, polar ? null : TREES[track.theme](true));
     scatter(scene, crystalGeometry(), new THREE.MeshPhysicalMaterial({ color: "#ffffff", emissive: polar ? "#2a86a8" : "#7a2f6a", emissiveIntensity: 0.7, roughness: 0.12, metalness: 0.1, clearcoat: 1, flatShading: true }), crystals, shadows);
     if (polar) {
       const spires = [];
@@ -599,6 +619,8 @@ export function buildWorld(track, { shadows }) {
   const sparkScale = track.sparks.map(() => 1);
   scene.add(sparks);
   const o = new THREE.Object3D();
+  const chunks = scene.children.filter((m) => m.userData.far);
+  let reach = 1000, near = 120;
 
   return {
     scene, theme: th, sparkPos,
@@ -608,7 +630,22 @@ export function buildWorld(track, { shadows }) {
     },
     setPointScale(v) { if (flakes) flakes.material.uniforms.scale.value = v; },
     setShadows(on) { sun.castShadow = on; },
-    followCamera(p) { sky.position.copy(p); },
+    /** Feinheit der Muster, Sichtweite (1 = bis der Nebel alles schluckt) und Spiegelungen */
+    setDetail({ noise, view, reflections }, split) {
+      octaves.value = noise;
+      reach = (2.1 / th.fogDensity) * view * (split ? 0.7 : 1);
+      near = split ? 70 : 120;
+      scene.environment = reflections ? this.envTarget.texture : null;
+      ambient.intensity = power * (reflections ? 1 : 1.3);
+    },
+    followCamera(p) {
+      sky.position.copy(p);
+      for (const m of chunks) {
+        const gap = m.boundingSphere.center.distanceTo(p) - m.boundingSphere.radius;
+        m.visible = gap < Math.min(reach, m.userData.far);
+        if (m.userData.lite) m.geometry = gap > near ? m.userData.lite : m.userData.full;
+      }
+    },
     update(time, dt, taken) {
       clock.value = time;
       sky.material.uniforms.time.value = time;
@@ -634,11 +671,15 @@ export function buildWorld(track, { shadows }) {
       scene.environmentIntensity = 0.4;
       pm.dispose();
       this.envTarget = rt;
+      // Glänzendes spiegelt immer; auf matten Flächen fällt es kaum auf, kostet aber viel (siehe setDetail)
+      scene.traverse((m) => { if (m.material?.isMeshPhysicalMaterial || m.material?.metalness >= 0.3) Object.assign(m.material, { envMap: rt.texture, envMapIntensity: 0.4 }); });
     },
     dispose() {
       this.envTarget?.dispose();
       scene.traverse((m) => {
         m.geometry?.dispose();
+        m.userData.full?.dispose();
+        m.userData.lite?.dispose();
         for (const x of [m.material].flat()) { x?.map?.dispose(); x?.dispose(); }
         if (m.isInstancedMesh || m.isLight) m.dispose?.();
       });

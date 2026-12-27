@@ -11,6 +11,33 @@ const shared = (key, make) => cache.get(key) ?? cache.set(key, make()).get(key);
 const glow = (c, power) => shared(`glow${c}${power}`, () => makeGlow(c, power));
 const std = (color, o = {}) => shared(`std${color}${JSON.stringify(o)}`, () => new THREE.MeshStandardMaterial({ color, roughness: 0.5, ...o }));
 
+let env = null;
+const shiny = (m) => Object.assign(m, { envMap: env, envMapIntensity: 0.4 });
+/** Spiegelungen der aktuellen Welt; vor dem Bau der Fahrzeuge aufrufen */
+export function setReflections(texture) {
+  env = texture;
+  for (const m of cache.values()) if (m.isMeshStandardMaterial) shiny(m);
+}
+
+/** Alles Undurchsichtige als ein einziges Netz mit Farben je Ecke: für Fahrzeuge in der Ferne */
+const FAR = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 });
+function farCopy(body) {
+  const parts = [];
+  body.updateMatrixWorld(true);
+  const inverse = body.matrixWorld.clone().invert();
+  body.traverse((o) => {
+    if (!o.isMesh || o.material.transparent) return;
+    let g = o.geometry.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inverse, o.matrixWorld));
+    if (g.index) g = g.toNonIndexed();
+    for (const name of Object.keys(g.attributes)) if (!["position", "normal"].includes(name) && !(name === "color" && o.material.vertexColors)) g.deleteAttribute(name);
+    const { r, g: gr, b } = o.material.color, old = g.attributes.color, c = new Float32Array(g.attributes.position.count * 3);
+    for (let i = 0; i < c.length; i += 3) c.set([r * (old?.getX(i / 3) ?? 1), gr * (old?.getY(i / 3) ?? 1), b * (old?.getZ(i / 3) ?? 1)], i);
+    g.setAttribute("color", new THREE.BufferAttribute(c, 3));
+    parts.push(g);
+  });
+  return new THREE.Mesh(mergeGeometries(parts), FAR);
+}
+
 /** Verschmilzt alle unbeweglichen Teile einer Gruppe je Material */
 function bake(group) {
   const parts = new Map();
@@ -213,7 +240,7 @@ export function makeSled(k, shadows, car = false) {
   const body = new THREE.Group(); // Lehnen, Driften, Schleudern
   body.rotation.order = "YXZ";
   root.add(body);
-  const paint = new THREE.MeshPhysicalMaterial({ color: k.color, roughness: 0.4, metalness: 0.1, clearcoat: 0.8, clearcoatRoughness: 0.08 });
+  const paint = shiny(new THREE.MeshPhysicalMaterial({ color: k.color, roughness: 0.4, metalness: 0.1, clearcoat: 0.8, clearcoatRoughness: 0.08 }));
   const lit = glow(k.color, 1.7);
 
   let wheels = [];
@@ -231,6 +258,9 @@ export function makeSled(k, shadows, car = false) {
   pilot.position.set(0, car ? 0.72 : 0.86, car ? -0.36 : -0.35);
   pilot.scale.setScalar(car ? 0.8 : 1.05);
   body.add(pilot);
+  const near = body.children.filter((o) => !flames.includes(o)), far = farCopy(body);
+  far.visible = false;
+  body.add(far);
   body.traverse((o) => (o.castShadow = shadows && !o.material?.transparent));
 
   const shield = mesh(new THREE.SphereGeometry(2.35, 32, 20), SHIELD(k.color), 0, 0.7, 0);
@@ -244,6 +274,11 @@ export function makeSled(k, shadows, car = false) {
   return {
     root, body, pilot, wheels, car, flames, shield, under, label,
     key: sledKey(k),
+    setFar(on) {
+      if (far.visible === on) return;
+      far.visible = on;
+      for (const o of near) o.visible = !on;
+    },
     dispose() {
       root.traverse((o) => { if (o.isMesh) o.geometry.dispose(); if (o.isSprite) { o.material.map.dispose(); o.material.dispose(); } });
       root.removeFromParent();

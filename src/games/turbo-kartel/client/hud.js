@@ -96,7 +96,17 @@ export class Hud {
     const f = (w - pad * 2) / Math.max(x1 - x0, z1 - z0);
     // gespiegelt, damit rechts auf der Karte auch rechts im Rennen ist
     this.proj = (x, z) => [w / 2 - (x - (x0 + x1) / 2) * f, w / 2 - (z - (z0 + z1) / 2) * f];
-    this.track = t;
+    // Streckenverlauf nur einmal zeichnen
+    this.trackMap = Object.assign(document.createElement("canvas"), { width: w, height: w });
+    const g = this.trackMap.getContext("2d");
+    g.beginPath();
+    t.x.forEach((x, i) => g.lineTo(...this.proj(x, t.z[i])));
+    g.closePath();
+    g.lineJoin = "round";
+    g.lineWidth = 17; g.strokeStyle = "#0c0a1ad0"; g.stroke();
+    g.lineWidth = 8; g.strokeStyle = "#ffffffcc"; g.stroke();
+    const [sx, sz] = this.proj(t.x[0], t.z[0]);
+    g.fillStyle = "#ff7a3d"; g.fillRect(sx - 12, sz - 3, 24, 6);
   }
 
   /** Einmal zeichnen, dann in jede Spieleransicht kopieren */
@@ -105,14 +115,7 @@ export class Hud {
     if (!minis.length) return;
     const g = (this.mapSource ??= Object.assign(document.createElement("canvas"), { width: 360, height: 360 })).getContext("2d");
     g.clearRect(0, 0, 360, 360);
-    g.beginPath();
-    this.track.x.forEach((x, i) => g.lineTo(...this.proj(x, this.track.z[i])));
-    g.closePath();
-    g.lineJoin = "round";
-    g.lineWidth = 17; g.strokeStyle = "#0c0a1ad0"; g.stroke();
-    g.lineWidth = 8; g.strokeStyle = "#ffffffcc"; g.stroke();
-    const [sx, sz] = this.proj(this.track.x[0], this.track.z[0]);
-    g.fillStyle = "#ff7a3d"; g.fillRect(sx - 12, sz - 3, 24, 6);
+    g.drawImage(this.trackMap, 0, 0);
     for (const k of [...karts].sort((a, b) => Number(b.bot) - Number(a.bot))) {
       const [x, y] = this.proj(k.x, k.z);
       g.beginPath(); g.arc(x, y, k.bot ? 8 : 12, 0, 7);
