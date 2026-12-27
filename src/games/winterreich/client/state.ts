@@ -13,6 +13,8 @@ export type OwnInfo = { queue: [string, number][]; rally: [number, number] | 0; 
 export class State {
   you = -1;
   size = 0;
+  mv = 1;
+  peace = 0;
   terrain = "";
   players: StartMsg["players"] = [];
   starts: StartMsg["starts"] = [];
@@ -30,7 +32,7 @@ export class State {
   wonder: { o: number; x: number; y: number; tick: number } | null = null;
 
   start(m: StartMsg): void {
-    this.you = m.you; this.size = m.size; this.terrain = m.terrain; this.players = m.players; this.starts = m.starts;
+    this.you = m.you; this.mv = m.mv; this.peace = m.peace; this.size = m.size; this.terrain = m.terrain; this.players = m.players; this.starts = m.starts;
     this.units.clear(); this.buildings.clear(); this.gifts.clear(); this.own.clear(); this.nodeAt.clear();
     for (const [id, t, x, y] of m.nodes) this.nodeAt.set(y * m.size + x, { id, t });
     this.vis = new Uint8Array(m.size * m.size);

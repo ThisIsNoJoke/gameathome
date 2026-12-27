@@ -1,11 +1,11 @@
 // src/games/winterreich/ai.ts — Computergegner. Spielt mit denselben Befehlen wie Menschen und schummelt nicht.
-import { BUILDINGS, NODES, POP_CAP, TECHS, UNITS, type BotLevel, type BuildingType, type ResKind, type UnitType } from "./defs";
+import { BUILDINGS, MAX_AGE, NODES, POP_CAP, TECHS, UNITS, type BotLevel, type BuildingType, type ResKind, type UnitType } from "./defs";
 import type { Building, Game, Player, Unit } from "./sim";
 
 const LEVEL = {
-  1: { every: 30, vils: 20, firstRaid: 420, army: 8, grow: 3, wonder: false, idle: 0.55 },
-  2: { every: 14, vils: 30, firstRaid: 330, army: 10, grow: 6, wonder: true, idle: 0.1 },
-  3: { every: 6, vils: 42, firstRaid: 260, army: 11, grow: 9, wonder: true, idle: 0 },
+  1: { every: 30, vils: 24, firstRaid: 640, army: 8, grow: 3, wonder: false, idle: 0.55 },
+  2: { every: 14, vils: 34, firstRaid: 520, army: 10, grow: 5, wonder: true, idle: 0.1 },
+  3: { every: 6, vils: 42, firstRaid: 400, army: 11, grow: 8, wonder: true, idle: 0 },
 } as const;
 
 export class Bot {
@@ -42,7 +42,7 @@ export class Bot {
     const n = { food: 0, wood: 0, gold: 0 };
     for (const v of vils) if (v.order === "gather" && v.job) n[v.job]++;
     // Zielverteilung je nach Zeitalter
-    const base = p.age === 1 ? { food: 0.52, wood: 0.38, gold: 0.1 } : p.age === 2 ? { food: 0.45, wood: 0.27, gold: 0.28 } : { food: 0.4, wood: 0.27, gold: 0.33 };
+    const base = p.age === 1 ? { food: 0.58, wood: 0.38, gold: 0.04 } : p.age === 2 ? { food: 0.48, wood: 0.3, gold: 0.22 } : { food: 0.4, wood: 0.27, gold: 0.33 };
     // Wovon genug da ist, wird weniger gesammelt
     const share = { ...base };
     for (const r of ["food", "wood", "gold"] as ResKind[]) if (p[r] > 550) share[r] *= 0.45;
@@ -128,18 +128,18 @@ export class Bot {
     if (berries < 700 && farms < Math.min(16, farmers + 1) && open.filter((b) => b.t === "farm").length < 2) { if (this.place("farm", tc, vils, 3, 9)) return; }
 
     if (p.pop >= 12 && !has("barracks")) { this.place("barracks", tc, vils, 6, 14, 2); return; }
-    if (p.pop >= 18 && !has("range")) { this.place("range", tc, vils, 6, 15, 2); return; }
-    if (p.pop >= 22 && !has("smithy")) { this.place("smithy", tc, vils, 6, 15); return; }
+    if (p.age >= 2 && p.pop >= 18 && !has("range")) { this.place("range", tc, vils, 6, 15, 2); return; }
+    if (p.age >= 2 && p.pop >= 20 && !has("smithy")) { this.place("smithy", tc, vils, 6, 15); return; }
     if (p.age >= 2) {
-      if (!has("stable")) { this.place("stable", tc, vils, 6, 16, 2); return; }
+      if (p.age >= 3 && !has("stable")) { this.place("stable", tc, vils, 6, 16, 2); return; }
       const c = g.map.size / 2, a = Math.atan2(c - tc.y, c - tc.x);
       if (this.count(blds, "tower") < (this.level === 1 ? 1 : 2) && p.wood > 200) { if (this.place("tower", { x: tc.x + Math.cos(a) * 9, y: tc.y + Math.sin(a) * 9 }, vils, 0, 5)) return; }
       if (p.wood > 450 && this.count(blds, "barracks") < 2) { if (this.place("barracks", tc, vils, 6, 17, 2)) return; }
-      if (p.wood > 450 && this.count(blds, "stable") < 2 && this.level > 1) { if (this.place("stable", tc, vils, 6, 17, 2)) return; }
+      if (p.age >= 3 && p.wood > 450 && this.count(blds, "stable") < 2 && this.level > 1) { if (this.place("stable", tc, vils, 6, 17, 2)) return; }
     }
-    if (p.age >= 3) {
+    if (p.age >= 4) {
       if (!has("workshop")) { this.place("workshop", tc, vils, 6, 17, 2); return; }
-      if (LEVEL[this.level].wonder && !has("wonder") && g.time > 960) this.place("wonder", tc, vils, 6, 16, 6);
+      if (LEVEL[this.level].wonder && p.age >= MAX_AGE && !has("wonder") && g.time * g.eco > 1150) this.place("wonder", tc, vils, 6, 16, 6);
     }
   }
 
@@ -148,13 +148,13 @@ export class Bot {
     if (LEVEL[this.level].idle && (g.tick * 7 + this.i * 13) % 100 < LEVEL[this.level].idle * 100) return;
     const total = g.units.filter((u) => u.o === this.i && u.t === "villager").length;
     // Fürs nächste Zeitalter sparen
-    const ageAt = p.age === 1 ? (this.level === 3 ? 20 : 17) : 26;
-    const saving = p.age < 3 && total >= ageAt && !g.researching(this.i, "age") && (army.length >= 4 || p.age === 1);
+    const ageAt = [0, this.level === 3 ? 19 : 16, 22, 25, 28][p.age] ?? 99, want2 = Math.min(ageAt, want - 1);
+    const saving = p.age < MAX_AGE && total >= want2 && !g.researching(this.i, "age") && (army.length >= 4 || p.age === 1);
     for (const b of blds) {
       if (b.prog < 1) continue;
       if (b.t === "tc") {
         if (saving) g.command(this.i, { c: "tech", id: b.id, k: "age" });
-        if (b.queue.length < 1 && total < want && p.food >= 50 && !(saving && total > ageAt + 3)) g.command(this.i, { c: "train", id: b.id, u: "villager" });
+        if (b.queue.length < 1 && total < want && p.food >= 50 && !(saving && total > want2 + 3)) g.command(this.i, { c: "train", id: b.id, u: "villager" });
       }
       if (b.t === "smithy" && !b.queue.length && (!saving || p.food > 600)) {
         for (const k of ["tools", "weapons", "armor"] as const) {
@@ -197,7 +197,7 @@ export class Bot {
     }
 
     const size = Math.min(34, L.army + this.wave * L.grow);
-    if (!this.raiding && g.time > L.firstRaid && army.length >= size && !intruder) {
+    if (!this.raiding && g.time * g.eco > L.firstRaid && army.length >= size && !intruder) {
       const foes = g.buildings.filter((b) => b.t === "tc" && g.enemy(this.i, b.o));
       if (!foes.length) return;
       // Nächster Gegner, aber mit etwas Abwechslung
@@ -212,7 +212,7 @@ export class Bot {
         t = foes[0];
         this.target = t?.id ?? -1;
       }
-      if (!t || army.length < size * 0.3 || g.time - this.raidStart > 170) {
+      if (!t || army.length < size * 0.3 || g.time - this.raidStart > 170 / g.mv) {
         this.raiding = false;
         if (army.length) g.command(this.i, { c: "retreat", ids: army.map((u) => u.id) });
         return;

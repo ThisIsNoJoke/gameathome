@@ -197,3 +197,8 @@ body.watch #view { visibility: hidden; }
   #tv .age { font-size: 1.8rem; }
   #tv.found .map { grid-row: auto; order: 1; width: 100%; max-width: none; } #tv.found .people { order: 2; } #tv .news { order: 3; }
 }
+.acts small { display: block; font-weight: 500; font-size: .85rem; color: #b5a98d; }
+#goal small { display: block; font-weight: 800; color: #39442c; font-size: .9rem; }
+.card { grid-template-columns: minmax(0, 1fr) 230px; } .card.one { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 700px) { .card { grid-template-columns: minmax(0, 1fr); } }
+@media (orientation: landscape) and (max-height: 480px) { .card { grid-template-columns: minmax(0, 1fr) 180px; } .card.one { grid-template-columns: minmax(0, 1fr); } }

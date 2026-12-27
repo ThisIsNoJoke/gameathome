@@ -1,7 +1,7 @@
 // client/tv.ts — Ansicht für Fernseher und Zuschauer.
 // Erst nur Eckdaten je Spieler. Haben sich alle gefunden, kommt eine gezeichnete Karte der Dörfer dazu.
 // Was hier ankommt, hat der Server schon gefiltert (siehe GameHost.screen).
-import { AGE_NAMES, BUILDINGS, TEAM_COLORS, TICK_RATE } from "../defs";
+import { AGE_NAMES, BUILDINGS, MAX_AGE, TEAM_COLORS, TICK_RATE } from "../defs";
 import { BUILDING_KEYS, type TvMsg } from "../host";
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -67,7 +67,7 @@ export class Television {
       return `<section class="${alive ? "" : "dead"}" style="--c:${TEAM_COLORS[p.color]}">
         <h3>${esc(p.name)}</h3>
         <p class="age">${alive ? AGE_NAMES[age] : "Besiegt"}</p>
-        <div class="steps" aria-label="Zeitalter ${age} von 3">${[1, 2, 3].map((k) => `<i class="${k <= age ? "on" : ""}"></i>`).join("")}</div>
+        <div class="steps" aria-label="Zeitalter ${age} von ${MAX_AGE}">${Array.from({ length: MAX_AGE }, (_, k) => k + 1).map((k) => `<i class="${k <= age ? "on" : ""}"></i>`).join("")}</div>
         <dl><div><dt>Einwohner</dt><dd>${pop}</dd></div><div><dt>Gesammelt</dt><dd>${gathered}</dd></div><div><dt>Besiegt</dt><dd>${kills}</dd></div></dl>
         ${m.open || !met || !alive ? "" : `<div class="met"><span>Gefunden</span>${foes.map(({ q, j }) => met.includes(j)
           ? `<i class="on" style="background:${TEAM_COLORS[q.color]}" title="${esc(q.name)}"></i>` : `<i title="${esc(q.name)}">?</i>`).join("")}</div>`}

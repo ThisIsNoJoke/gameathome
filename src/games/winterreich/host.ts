@@ -1,7 +1,7 @@
 // src/games/winterreich/host.ts — Lobby + laufende Partie, unabhängig vom Transport.
 // Auf dem Server hängt ein WebSocket dran, im Solo-Modus ein direkter Funktionsaufruf.
 import { Bot } from "./ai";
-import { BUILDINGS, MAX_PLAYERS, SHOUTS, TICK_RATE, UNITS, WONDER_SECONDS, type BotLevel, type BuildingType, type UnitType } from "./defs";
+import { BUILDINGS, DEFAULT_PACE, MAX_PLAYERS, PACES, SHOUTS, TICK_RATE, UNITS, WONDER_SECONDS, type BotLevel, type BuildingType, type UnitType } from "./defs";
 import { Game, type Building, type Command, type GameEvent, type Unit } from "./sim";
 
 export const UNIT_KEYS = Object.keys(UNITS) as UnitType[];
@@ -10,8 +10,9 @@ export const BUILDING_KEYS = Object.keys(BUILDINGS) as BuildingType[];
 export type Seat = { pid: string | null; name: string; color: number; team: number; bot: BotLevel | 0; on: boolean; offAt: number };
 export type Client = { pid: string; send: (msg: string) => void; watch: boolean; known: Map<string, string>; synced: boolean };
 
-export type LobbyMsg = { t: "lobby"; code: string; you: number; boss: boolean; phase: "lobby" | "game"; seats: { name: string; color: number; team: number; bot: number; on: boolean }[]; watchers: number };
+export type LobbyMsg = { t: "lobby"; code: string; you: number; boss: boolean; phase: "lobby" | "game"; seats: { name: string; color: number; team: number; bot: number; on: boolean }[]; watchers: number; pace: number };
 export type StartMsg = {
+  mv: number; peace: number;
   t: "start"; you: number; size: number; terrain: string; nodes: number[][]; starts: { x: number; y: number }[];
   players: { name: string; color: number; team: number; bot: number }[]; explored: string; seed: number;
 };
@@ -41,7 +42,7 @@ const NODE_KEYS = ["tree", "bush", "mine"];
 const OFFLINE_BOT_MS = 25_000;
 const TV_EVERY = 5; // Takte
 /** Ereignisse ohne Ortsangabe bzw. mit einem Ort, den ohnehin alle erfahren */
-const PUBLIC_EVENTS = new Set<string | number>(["chat", "news", "age", "sleigh", "wonder", "win"]);
+const PUBLIC_EVENTS = new Set<string | number>(["chat", "news", "peace", "age", "sleigh", "wonder", "win"]);
 /** So weit um ein entdecktes Gebäude herum gilt das Dorf als bekannt */
 const VILLAGE = 16;
 /** Kämpfer in diesem Abstand zählen als eine Truppe */
@@ -53,6 +54,7 @@ export class GameHost {
   game: Game | null = null;
   bots: Bot[] = [];
   paused = false;
+  pace = DEFAULT_PACE;
   emptySince: number | null = Date.now();
   /** Lebende Kulisse der Startseite: darf alles sehen */
   scenery = false;
@@ -107,7 +109,7 @@ export class GameHost {
     const boss = this.boss();
     for (const c of this.clients.values()) {
       const msg: LobbyMsg = {
-        t: "lobby", code: this.code, you: this.seats.findIndex((s) => s.pid === c.pid), boss: c.pid === boss, phase: this.game ? "game" : "lobby",
+        t: "lobby", pace: this.pace, code: this.code, you: this.seats.findIndex((s) => s.pid === c.pid), boss: c.pid === boss, phase: this.game ? "game" : "lobby",
         seats: this.seats.map(({ name, color, team, bot, on }) => ({ name, color, team, bot, on: on || bot > 0 })),
         watchers: [...this.clients.values()].filter((q) => q.watch).length,
       };
@@ -150,6 +152,7 @@ export class GameHost {
     }
     if (boss) {
       const i = Number(m.i), s = this.seats[i];
+      if (m.t === "pace") this.pace = (this.pace + 1) % PACES.length;
       if (m.t === "bot+" && this.seats.length < MAX_PLAYERS) {
         const names = ["Schneekönigin", "Knecht Ruprecht", "Nussknacker", "Frau Holle", "Krampus", "Zimtstern"].filter((n) => !this.seats.some((q) => q.name === n));
         this.seats.push({ pid: null, name: names[0] ?? "Computer", color: this.freeColor(), team: this.freeTeam(), bot: 1, on: true, offAt: 0 });
@@ -166,7 +169,7 @@ export class GameHost {
     this.seats = this.seats.filter((s) => s.bot || s.on);
     if (this.seats.length < 2) return "Es fehlt ein Gegner. Füge einen Computer hinzu oder warte auf Mitspieler.";
     if (new Set(this.seats.map((s) => s.team)).size < 2) return "Alle sind im selben Team. Ändere mindestens ein Team.";
-    this.game = new Game(this.seats.map((s) => ({ name: s.name, team: s.team, color: s.color, bot: s.bot })), seed);
+    this.game = new Game(this.seats.map((s) => ({ name: s.name, team: s.team, color: s.color, bot: s.bot })), seed, this.pace);
     this.bots = this.seats.flatMap((s, i) => (s.bot ? [new Bot(this.game!, i, s.bot)] : []));
     this.standIns.clear();
     this.paused = false;
@@ -199,7 +202,7 @@ export class GameHost {
     const you = this.seats.findIndex((s) => s.pid === c.pid);
     if (you < 0 && !this.scenery) return this.screen(c, []);
     const msg: StartMsg = {
-      t: "start", you, size: g.map.size, seed: g.map.seed, terrain: g.map.terrain.join(""), starts: g.map.starts,
+      t: "start", mv: g.mv, peace: g.peace, you, size: g.map.size, seed: g.map.seed, terrain: g.map.terrain.join(""), starts: g.map.starts,
       nodes: g.nodes.map((n) => [n.id, NODE_KEYS.indexOf(n.t), n.tx, n.ty]),
       players: g.players.map(({ name, color, team, bot }) => ({ name, color, team, bot })),
       explored: you >= 0 ? g.explored[you].join("") : "",
