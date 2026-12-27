@@ -1,0 +1,980 @@
+// src/games/winterreich/sim.ts — komplette Spiellogik. Läuft auf dem Server (Mehrspieler) und im Browser (Solo).
+import {
+  AGE_NAMES, BUILDINGS, CARRY, DT, GATHER_RATE, GIFT_EVERY, GIFT_FIRST, GIFT_LIFE, NODES, POP_CAP,
+  TECHS, TICK_RATE, UNITS, WONDER_SECONDS,
+  type BotLevel, type BuildingType, type Cost, type NodeType, type ResKind, type TechType, type UnitType,
+} from "./defs";
+import { generateMap, rng, type GameMap } from "./map";
+import { PathFinder, type Rect } from "./path";
+
+export type Order = "idle" | "move" | "amove" | "attack" | "gather" | "build" | "shelter";
+export const enum Anim { Idle, Walk, Chop, Pick, Mine, Build, Attack }
+
+export type Unit = {
+  k: 0; id: number; t: UnitType; o: number; x: number; y: number; hp: number; mhp: number;
+  order: Order; target: number; gx: number; gy: number; path: { x: number; y: number }[] | null;
+  px: number; py: number; cd: number; dir: number; anim: Anim;
+  carry: number; ck: ResKind; job: ResKind | null; back: boolean; inside: number;
+  hx: number; hy: number; lx: number; ly: number; stuck: number; tries: number; saved: number; savedJob: ResKind | null;
+};
+export type QueueItem = { u?: UnitType; tech?: TechType; left: number; total: number };
+export type Building = {
+  k: 1; id: number; t: BuildingType; o: number; x: number; y: number; tx: number; ty: number; size: number;
+  hp: number; mhp: number; prog: number; queue: QueueItem[]; rally: { x: number; y: number; n: number } | null;
+  rallyRes: ResKind | null; auto: UnitType | null; cd: number; builders: number; workers: number; since: number; held: number;
+};
+export type Node = { k: 2; id: number; t: NodeType; o: -1; x: number; y: number; tx: number; ty: number; amt: number; workers: number; hp: number };
+export type Gift = { k: 3; id: number; o: -1; x: number; y: number; until: number; hp: number };
+export type Ent = Unit | Building | Node | Gift;
+
+export type Player = {
+  i: number; name: string; team: number; color: number; bot: BotLevel | 0;
+  food: number; wood: number; gold: number; age: number; tools: number; weapons: number; armor: number;
+  pop: number; cap: number; alive: boolean; bell: boolean; hurtAt: number;
+  stats: { gathered: number; kills: number; lost: number; gifts: number };
+};
+export type PlayerSetup = { name: string; team: number; color: number; bot: BotLevel | 0 };
+
+/** to: Spielerindex oder -1 (alle); x/y gesetzt = nur wer die Stelle sieht */
+export type GameEvent = { to: number; see?: boolean; d: (string | number)[] };
+
+export type Command =
+  | { c: "move"; ids: number[]; x: number; y: number; force?: boolean }
+  | { c: "target"; ids: number[]; id: number }
+  | { c: "retreat"; ids: number[] }
+  | { c: "place"; ids: number[]; b: BuildingType; x: number; y: number }
+  | { c: "train"; id: number; u: UnitType }
+  | { c: "tech"; id: number; k: TechType }
+  | { c: "cancel"; id: number; i: number }
+  | { c: "rally"; id: number; x: number; y: number; n: number }
+  | { c: "rallyRes"; id: number; r: ResKind | null }
+  | { c: "auto"; id: number; u: UnitType | null }
+  | { c: "job"; ids: number[]; r: ResKind }
+  | { c: "bell" }
+  | { c: "del"; id: number }
+  | { c: "resign" };
+
+const CELL = 4;
+/** Armlänge: so nah muss man an Gebäude und Rohstoffe heran */
+const REACH = 0.95;
+
+export class Game {
+  tick = 0;
+  map: GameMap;
+  players: Player[];
+  ents = new Map<number, Ent>();
+  units: Unit[] = [];
+  buildings: Building[] = [];
+  nodes: Node[] = [];
+  gifts: Gift[] = [];
+  /** Belegung durch Gebäude/Rohstoffe (Id) bzw. Begehbarkeit */
+  occ: Int32Array;
+  block: Uint8Array;
+  vis: Uint8Array[];
+  explored: Uint8Array[];
+  events: GameEvent[] = [];
+  gone: number[] = [];
+  winner = -1;
+  winReason = "";
+  finder: PathFinder;
+  private nextId = 1;
+  private rand: () => number;
+  private cells: Unit[][];
+  private cw: number;
+  private pathBudget = 0;
+  private shots: { at: number; from: number; o: number; ut: UnitType | "building"; target: number; x: number; y: number; dmg: number; splash: number }[] = [];
+  private nextGift = GIFT_FIRST;
+
+  constructor(setups: PlayerSetup[], seed: number) {
+    this.map = generateMap(setups.length, seed);
+    this.rand = rng(seed ^ 0x5bd1e995);
+    const n = this.map.size * this.map.size;
+    this.occ = new Int32Array(n);
+    this.block = new Uint8Array(n);
+    this.vis = setups.map(() => new Uint8Array(n));
+    this.explored = setups.map(() => new Uint8Array(n));
+    this.finder = new PathFinder(this.map.size, this.block);
+    this.cw = Math.ceil(this.map.size / CELL);
+    this.cells = Array.from({ length: this.cw * this.cw }, () => []);
+    const s = this.map.size;
+    for (let i = 0; i < n; i++) {
+      const x = i % s, y = (i / s) | 0;
+      if (this.map.terrain[i] || x === 0 || y === 0 || x === s - 1 || y === s - 1) this.block[i] = 1;
+    }
+    for (const m of this.map.nodes) {
+      const node: Node = { k: 2, id: this.nextId++, t: m.t, o: -1, x: m.x + 0.5, y: m.y + 0.5, tx: m.x, ty: m.y, amt: NODES[m.t].amount, workers: 0, hp: 1 };
+      this.ents.set(node.id, node);
+      this.nodes.push(node);
+      this.occ[m.y * s + m.x] = node.id;
+      this.block[m.y * s + m.x] = 1;
+    }
+    this.players = setups.map((p, i) => ({
+      ...p, i, food: 200, wood: 200, gold: 100, age: 1, tools: 0, weapons: 0, armor: 0, pop: 0, cap: 0,
+      alive: true, bell: false, hurtAt: -999, stats: { gathered: 0, kills: 0, lost: 0, gifts: 0 },
+    }));
+    this.players.forEach((_, i) => {
+      const st = this.map.starts[i];
+      const tc = this.addBuilding("tc", i, st.x - 2, st.y - 2, 1);
+      const c = s / 2;
+      const a = Math.atan2(c - st.y, c - st.x);
+      for (let v = 0; v < 5; v++) {
+        const aa = a + (v - 2) * 0.35;
+        this.addUnit("villager", i, st.x + Math.cos(aa) * 3.6, st.y + Math.sin(aa) * 3.6);
+      }
+      this.addUnit("scout", i, st.x + Math.cos(a) * 5, st.y + Math.sin(a) * 5);
+      void tc;
+    });
+    this.rebucket();
+    this.countPop();
+    this.vision();
+  }
+
+  // ---------- Hilfen ----------
+  get time(): number { return this.tick / TICK_RATE; }
+  ally(a: number, b: number): boolean { return a >= 0 && b >= 0 && this.players[a].team === this.players[b].team; }
+  enemy(a: number, b: number): boolean { return a >= 0 && b >= 0 && this.players[a].team !== this.players[b].team; }
+  unit(id: number): Unit | undefined { const e = this.ents.get(id); return e?.k === 0 ? e : undefined; }
+  building(id: number): Building | undefined { const e = this.ents.get(id); return e?.k === 1 ? e : undefined; }
+  node(id: number): Node | undefined { const e = this.ents.get(id); return e?.k === 2 ? e : undefined; }
+  canPay(p: Player, c: Cost): boolean { return p.food >= (c.food ?? 0) && p.wood >= (c.wood ?? 0) && p.gold >= (c.gold ?? 0); }
+  private pay(p: Player, c: Cost, f = 1): void { p.food -= (c.food ?? 0) * f; p.wood -= (c.wood ?? 0) * f; p.gold -= (c.gold ?? 0) * f; }
+  private say(to: number, ...d: (string | number)[]): void { this.events.push({ to, d }); }
+  private free(x: number, y: number): boolean {
+    const s = this.map.size;
+    return x >= 0 && y >= 0 && x < s && y < s && !this.block[y * s + x];
+  }
+
+  /** Abstand zum Rand eines Ziels */
+  private gap(u: { x: number; y: number }, e: Ent): number {
+    if (e.k === 1 || e.k === 2) {
+      const size = e.k === 1 ? e.size : 1;
+      const dx = Math.max(e.tx - u.x, 0, u.x - e.tx - size);
+      const dy = Math.max(e.ty - u.y, 0, u.y - e.ty - size);
+      return Math.hypot(dx, dy);
+    }
+    return Math.max(0, Math.hypot(e.x - u.x, e.y - u.y) - 0.35);
+  }
+
+  nearestFree(x: number, y: number): { x: number; y: number } {
+    const cx = Math.floor(x), cy = Math.floor(y);
+    if (this.free(cx, cy)) return { x, y };
+    for (let r = 1; r < 14; r++) {
+      let best: { x: number; y: number } | null = null, bd = 1e9;
+      for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r || !this.free(cx + dx, cy + dy)) continue;
+        const d = Math.hypot(cx + dx + 0.5 - x, cy + dy + 0.5 - y);
+        if (d < bd) { bd = d; best = { x: cx + dx + 0.5, y: cy + dy + 0.5 }; }
+      }
+      if (best) return best;
+    }
+    return { x, y };
+  }
+
+  addUnit(t: UnitType, o: number, x: number, y: number): Unit {
+    const p = this.nearestFree(x, y);
+    const d = UNITS[t];
+    const u: Unit = {
+      k: 0, id: this.nextId++, t, o, x: p.x, y: p.y, hp: d.hp, mhp: d.hp, order: "idle", target: 0, gx: p.x, gy: p.y,
+      path: null, px: -1, py: -1, cd: 0, dir: this.rand() * 6.28, anim: Anim.Idle, carry: 0, ck: "food", job: null, back: false,
+      inside: 0, hx: p.x, hy: p.y, lx: p.x, ly: p.y, stuck: 0, tries: 0, saved: 0, savedJob: null,
+    };
+    this.ents.set(u.id, u);
+    this.units.push(u);
+    return u;
+  }
+
+  addBuilding(t: BuildingType, o: number, tx: number, ty: number, prog: number): Building {
+    const d = BUILDINGS[t];
+    const b: Building = {
+      k: 1, id: this.nextId++, t, o, tx, ty, size: d.size, x: tx + d.size / 2, y: ty + d.size / 2, hp: prog >= 1 ? d.hp : d.hp * 0.1, mhp: d.hp, prog,
+      queue: [], rally: null, rallyRes: null, auto: null, cd: 0, builders: 0, workers: 0, since: this.time, held: 0,
+    };
+    this.ents.set(b.id, b);
+    this.buildings.push(b);
+    const s = this.map.size;
+    for (let y = ty; y < ty + d.size; y++) for (let x = tx; x < tx + d.size; x++) {
+      this.occ[y * s + x] = b.id;
+      if (!d.walkable) this.block[y * s + x] = 1;
+    }
+    if (!d.walkable) for (const u of this.units) {
+      if (!u.inside && !this.free(Math.floor(u.x), Math.floor(u.y))) {
+        const p = this.nearestFree(u.x, u.y);
+        u.x = p.x; u.y = p.y; u.path = null; u.px = -1;
+      }
+    }
+    return b;
+  }
+
+  canPlace(i: number, t: BuildingType, tx: number, ty: number): boolean {
+    const n = BUILDINGS[t].size, s = this.map.size;
+    for (let y = ty; y < ty + n; y++) for (let x = tx; x < tx + n; x++) {
+      if (x < 1 || y < 1 || x >= s - 1 || y >= s - 1) return false;
+      const k = y * s + x;
+      if (this.occ[k] || this.map.terrain[k] || !this.explored[i][k]) return false;
+    }
+    return true;
+  }
+
+  // ---------- Befehle ----------
+  command(i: number, cmd: Command): void {
+    const p = this.players[i];
+    if (!p || !p.alive || this.winner >= 0) return;
+    const mine = (ids: unknown): Unit[] => {
+      if (!Array.isArray(ids)) return [];
+      const out: Unit[] = [];
+      for (const id of ids.slice(0, 120)) { const u = this.unit(Number(id)); if (u && u.o === i && !u.inside && !out.includes(u)) out.push(u); }
+      return out;
+    };
+    const own = (id: unknown): Building | undefined => { const b = this.building(Number(id)); return b && b.o === i ? b : undefined; };
+    const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.max(1, Math.min(this.map.size - 1.01, v)) : this.map.size / 2);
+
+    switch (cmd.c) {
+      case "move": this.groupMove(mine(cmd.ids), num(cmd.x), num(cmd.y), !cmd.force); break;
+      case "retreat": {
+        const us = mine(cmd.ids);
+        if (!us.length) break;
+        const tc = this.nearestOwn(i, us[0].x, us[0].y, (b) => b.t === "tc");
+        if (tc) {
+          const a = Math.atan2(this.map.size / 2 - tc.y, this.map.size / 2 - tc.x);
+          this.groupMove(us, tc.x + Math.cos(a) * 4.5, tc.y + Math.sin(a) * 4.5, false);
+        }
+        break;
+      }
+      case "target": this.orderTarget(i, mine(cmd.ids), Number(cmd.id)); break;
+      case "job": {
+        if (!["food", "wood", "gold"].includes(cmd.r)) break;
+        this.countWorkers();
+        for (const u of mine(cmd.ids)) if (u.t === "villager") this.assignJob(u, cmd.r);
+        break;
+      }
+      case "place": {
+        const d = Object.hasOwn(BUILDINGS, cmd.b) ? BUILDINGS[cmd.b] : null;
+        const vs = mine(cmd.ids).filter((u) => u.t === "villager");
+        const tx = Math.floor(Number(cmd.x)), ty = Math.floor(Number(cmd.y));
+        if (!d || !vs.length || p.age < d.age || !Number.isFinite(tx + ty)) break;
+        if (!this.canPlace(i, cmd.b, tx, ty)) { this.say(i, "warn", "Hier ist kein Platz"); break; }
+        if (!this.canPay(p, d.cost)) { this.say(i, "warn", "Nicht genug Rohstoffe"); break; }
+        this.pay(p, d.cost);
+        const b = this.addBuilding(cmd.b, i, tx, ty, 0);
+        for (const u of vs) this.startBuild(u, b);
+        break;
+      }
+      case "train": {
+        const b = own(cmd.id), d = Object.hasOwn(UNITS, cmd.u) ? UNITS[cmd.u] : null;
+        if (!b || !d || b.prog < 1 || !BUILDINGS[b.t].trains?.includes(cmd.u) || p.age < d.age || b.queue.length >= 10) break;
+        if (!this.canPay(p, d.cost)) { this.say(i, "warn", "Nicht genug Rohstoffe"); break; }
+        this.pay(p, d.cost);
+        b.queue.push({ u: cmd.u, left: d.time, total: d.time });
+        break;
+      }
+      case "tech": {
+        const b = own(cmd.id), t = Object.hasOwn(TECHS, cmd.k) ? TECHS[cmd.k] : null;
+        if (!b || !t || b.prog < 1 || t.at !== b.t) break;
+        const lvl = t.levels[this.techLevel(p, cmd.k)];
+        if (!lvl || p.age < lvl.age || this.researching(i, cmd.k)) break;
+        if (!this.canPay(p, lvl.cost)) { this.say(i, "warn", "Nicht genug Rohstoffe"); break; }
+        this.pay(p, lvl.cost);
+        b.queue.push({ tech: cmd.k, left: lvl.time, total: lvl.time });
+        break;
+      }
+      case "cancel": {
+        const b = own(cmd.id);
+        const q = b?.queue[Number(cmd.i)];
+        if (!b || !q) break;
+        b.queue.splice(Number(cmd.i), 1);
+        this.pay(p, q.u ? UNITS[q.u].cost : TECHS[q.tech!].levels[this.techLevel(p, q.tech!)].cost, -1);
+        break;
+      }
+      case "rally": {
+        const b = own(cmd.id);
+        if (!b || !BUILDINGS[b.t].trains) break;
+        b.rally = { x: num(cmd.x), y: num(cmd.y), n: Number(cmd.n) || 0 };
+        b.rallyRes = null;
+        break;
+      }
+      case "rallyRes": {
+        const b = own(cmd.id);
+        if (b && b.t === "tc") { b.rallyRes = ["food", "wood", "gold"].includes(cmd.r as string) ? cmd.r : null; b.rally = null; }
+        break;
+      }
+      case "auto": {
+        const b = own(cmd.id);
+        if (b) b.auto = cmd.u && BUILDINGS[b.t].trains?.includes(cmd.u) ? cmd.u : null;
+        break;
+      }
+      case "bell": this.ringBell(p); break;
+      case "del": {
+        const b = own(cmd.id);
+        if (!b) break;
+        if (b.prog < 1) this.pay(p, BUILDINGS[b.t].cost, -1);
+        else if (b.t === "tc" && this.buildings.filter((q) => q.o === i && q.t === "tc").length < 2) break;
+        this.kill(b, -1);
+        break;
+      }
+      case "resign": this.defeat(p); break;
+    }
+  }
+
+  techLevel(p: Player, k: TechType): number { return k === "age" ? p.age - 1 : p[k]; }
+  researching(i: number, k: TechType): boolean { return this.buildings.some((b) => b.o === i && b.queue.some((q) => q.tech === k)); }
+
+  private setOrder(u: Unit, order: Order, target = 0): void {
+    u.order = order; u.target = target; u.path = null; u.px = -1; u.stuck = 0; u.tries = 0; u.back = false;
+    if (order !== "gather") u.job = null;
+  }
+
+  private groupMove(us: Unit[], x: number, y: number, attack: boolean): void {
+    const spots: { x: number; y: number }[] = [];
+    const base = this.nearestFree(x, y);
+    for (let k = 0; spots.length < us.length && k < us.length * 6 + 6; k++) {
+      const r = Math.sqrt(k) * 0.62, a = k * 2.39996;
+      const sx = base.x + Math.cos(a) * r, sy = base.y + Math.sin(a) * r;
+      if (this.free(Math.floor(sx), Math.floor(sy))) spots.push({ x: sx, y: sy });
+    }
+    // Nahkämpfer stehen vorn: der Gruppe am nächsten am Ziel zuerst
+    us.sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y));
+    us.forEach((u, n) => {
+      const s = spots[n] ?? base;
+      this.setOrder(u, attack && UNITS[u.t].military && u.t !== "scout" ? "amove" : "move");
+      u.gx = u.hx = s.x; u.gy = u.hy = s.y;
+    });
+  }
+
+  private orderTarget(i: number, us: Unit[], id: number): void {
+    const e = this.ents.get(id);
+    if (!e) return;
+    if (e.k === 3) { this.groupMove(us, e.x, e.y, false); return; }
+    if (e.k === 2) {
+      const kind = NODES[e.t].kind;
+      this.countWorkers();
+      for (const u of us) {
+        if (u.t !== "villager") continue;
+        const n = this.slots(e) > e.workers ? e : this.findNode(kind, e.x, e.y, 9, i) ?? e;
+        n.workers++;
+        this.setOrder(u, "gather", n.id);
+        u.job = kind;
+      }
+      const rest = us.filter((u) => u.t !== "villager");
+      if (rest.length) this.groupMove(rest, e.x, e.y, true);
+      return;
+    }
+    if (this.enemy(i, e.o)) {
+      for (const u of us) this.setOrder(u, "attack", id);
+      return;
+    }
+    if (e.k === 1 && e.o === i) {
+      const rest: Unit[] = [];
+      for (const u of us) {
+        if (u.t !== "villager") { rest.push(u); continue; }
+        if (e.prog < 1 || e.hp < e.mhp) this.startBuild(u, e);
+        else if (e.t === "farm") { this.setOrder(u, "gather", e.workers ? (this.findFarm(u)?.id ?? e.id) : e.id); u.job = "food"; e.workers++; }
+        else if (BUILDINGS[e.t].drop && u.carry > 0) { const job = u.job ?? u.ck; const t = u.target; this.setOrder(u, "gather", t); u.job = job; u.back = true; }
+        else rest.push(u);
+      }
+      if (rest.length) this.groupMove(rest, e.x, e.y, true);
+      return;
+    }
+    this.groupMove(us, e.x, e.y, true);
+  }
+
+  private startBuild(u: Unit, b: Building): void {
+    const job = u.job ?? u.savedJob, t = u.order === "gather" ? u.target : u.saved;
+    this.setOrder(u, "build", b.id);
+    u.savedJob = job; u.saved = t;
+  }
+
+  private ringBell(p: Player): void {
+    p.bell = !p.bell;
+    if (p.bell) {
+      for (const u of this.units) if (u.o === p.i && u.t === "villager" && !u.inside) {
+        u.saved = u.order === "gather" ? u.target : 0; u.savedJob = u.job ?? (u.order === "build" ? u.savedJob : null);
+        const tc = this.nearestOwn(p.i, u.x, u.y, (b) => b.t === "tc" && b.prog >= 1);
+        if (tc) { const { saved, savedJob } = u; this.setOrder(u, "shelter", tc.id); u.saved = saved; u.savedJob = savedJob; }
+      }
+    } else {
+      for (const u of this.units) if (u.o === p.i && (u.inside || u.order === "shelter")) this.release(u);
+    }
+    this.say(p.i, "bell", p.bell ? 1 : 0);
+  }
+
+  private release(u: Unit): void {
+    const b = this.building(u.inside);
+    if (u.inside) {
+      u.inside = 0;
+      const a = this.rand() * 6.28;
+      const q = this.nearestFree((b?.x ?? u.x) + Math.cos(a) * 2.8, (b?.y ?? u.y) + Math.sin(a) * 2.8);
+      u.x = q.x; u.y = q.y;
+    }
+    const saved = u.saved, job = u.savedJob;
+    this.setOrder(u, "idle");
+    u.hx = u.x; u.hy = u.y;
+    if (job) { u.order = "gather"; u.job = job; u.target = saved; u.back = u.carry > 0; }
+  }
+
+  // ---------- Suche ----------
+  slots(e: Node | Building): number { return e.k === 1 ? 1 : e.t === "tree" ? 2 : e.t === "bush" ? 4 : 5; }
+
+  countWorkers(): void {
+    for (const n of this.nodes) n.workers = 0;
+    for (const b of this.buildings) { b.workers = 0; b.held = 0; }
+    for (const u of this.units) {
+      if (u.inside) { const b = this.building(u.inside); if (b) b.held++; continue; }
+      if (u.order !== "gather" || !u.target) continue;
+      const e = this.ents.get(u.target);
+      if (e && (e.k === 1 || e.k === 2)) e.workers++;
+    }
+  }
+
+  findNode(kind: ResKind, x: number, y: number, max: number, i: number): Node | null {
+    let best: Node | null = null, bd = max;
+    const s = this.map.size, ex = this.explored[i];
+    for (const n of this.nodes) {
+      if (NODES[n.t].kind !== kind || n.workers >= this.slots(n)) continue;
+      const d = Math.hypot(n.x - x, n.y - y);
+      if (d >= bd || !ex[n.ty * s + n.tx]) continue;
+      // nur erreichbare Kacheln
+      if (!this.free(n.tx + 1, n.ty) && !this.free(n.tx - 1, n.ty) && !this.free(n.tx, n.ty + 1) && !this.free(n.tx, n.ty - 1)) continue;
+      bd = d; best = n;
+    }
+    return best;
+  }
+
+  private findFarm(u: Unit): Building | null {
+    let best: Building | null = null, bd = 30;
+    for (const b of this.buildings) {
+      if (b.o !== u.o || b.t !== "farm" || b.prog < 1 || b.workers > 0) continue;
+      const d = Math.hypot(b.x - u.x, b.y - u.y);
+      if (d < bd) { bd = d; best = b; }
+    }
+    return best;
+  }
+
+  nearestOwn(i: number, x: number, y: number, ok: (b: Building) => boolean): Building | null {
+    let best: Building | null = null, bd = 1e9;
+    for (const b of this.buildings) {
+      if (b.o !== i || !ok(b)) continue;
+      const d = Math.hypot(b.x - x, b.y - y) - b.size / 2;
+      if (d < bd) { bd = d; best = b; }
+    }
+    return best;
+  }
+
+  /** Schickt einen Dorfbewohner zum besten Ort für einen Rohstoff */
+  assignJob(u: Unit, r: ResKind): boolean {
+    const drop = this.nearestOwn(u.o, u.x, u.y, (b) => !!BUILDINGS[b.t].drop && b.prog >= 1);
+    let target: Node | Building | null = null, best = 1e9;
+    for (const b of this.buildings) {
+      if (b.o !== u.o || !BUILDINGS[b.t].drop || b.prog < 1) continue;
+      const n = this.findNode(r, b.x, b.y, 16, u.o);
+      if (!n) continue;
+      const d = Math.hypot(n.x - b.x, n.y - b.y) * 2 + Math.hypot(n.x - u.x, n.y - u.y) * 0.5;
+      if (d < best) { best = d; target = n; }
+    }
+    if (r === "food") {
+      const farm = this.findFarm(u);
+      if (farm && (!target || best > 26)) target = farm;
+    }
+    target ??= this.findNode(r, drop?.x ?? u.x, drop?.y ?? u.y, 60, u.o);
+    if (!target) return false;
+    const { carry, ck } = u;
+    this.setOrder(u, "gather", target.id);
+    u.job = r;
+    u.back = carry >= CARRY * 0.5 && ck !== r;
+    target.workers++;
+    return true;
+  }
+
+  private rebucket(): void {
+    for (const c of this.cells) c.length = 0;
+    for (const u of this.units) if (!u.inside) this.cells[((u.y / CELL) | 0) * this.cw + ((u.x / CELL) | 0)].push(u);
+  }
+
+  private near(x: number, y: number, r: number, fn: (u: Unit) => void): void {
+    const x0 = Math.max(0, ((x - r) / CELL) | 0), x1 = Math.min(this.cw - 1, ((x + r) / CELL) | 0);
+    const y0 = Math.max(0, ((y - r) / CELL) | 0), y1 = Math.min(this.cw - 1, ((y + r) / CELL) | 0);
+    for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) for (const u of this.cells[cy * this.cw + cx]) fn(u);
+  }
+
+  private acquire(u: Unit, r: number): Ent | null {
+    let best: Ent | null = null, bs = 1e9;
+    const siege = u.t === "catapult";
+    const vis = this.vis[u.o], s = this.map.size;
+    this.near(u.x, u.y, r, (e) => {
+      if (!this.enemy(u.o, e.o) || e.hp <= 0) return;
+      const d = Math.hypot(e.x - u.x, e.y - u.y);
+      if (d > r || !vis[(e.y | 0) * s + (e.x | 0)]) return;
+      const sc = d + (UNITS[e.t].military ? 0 : 1.5) + (siege ? 5 : 0) - (UNITS[u.t].bonus[e.t] ?? 1) * 0.6;
+      if (sc < bs) { bs = sc; best = e; }
+    });
+    for (const b of this.buildings) {
+      if (!this.enemy(u.o, b.o)) continue;
+      const d = this.gap(u, b);
+      if (d > r) continue;
+      const sc = d + (siege ? 0 : 7) + (b.t === "farm" ? 5 : b.t === "tower" || b.t === "tc" || b.t === "wonder" ? -1 : 0);
+      if (sc < bs) { bs = sc; best = b; }
+    }
+    return best;
+  }
+
+  // ---------- Bewegung ----------
+  /** Läuft auf eine Zielzone zu. true = Weg zu Ende */
+  private walk(u: Unit, goal: Rect, gx: number, gy: number, exact: boolean): boolean {
+    u.anim = Anim.Walk;
+    if (!u.path || Math.abs(u.px - gx) > 0.9 || Math.abs(u.py - gy) > 0.9) {
+      if (this.pathBudget <= 0) { if (!u.path) return false; }
+      else {
+        this.pathBudget--;
+        u.px = gx; u.py = gy;
+        if (exact && this.finder.clear(u.x, u.y, gx, gy)) u.path = [{ x: gx, y: gy }];
+        else {
+          u.path = this.finder.find(Math.floor(u.x), Math.floor(u.y), goal);
+          if (exact && u.path.length) {
+            const l = u.path[u.path.length - 1];
+            if (Math.floor(l.x) === Math.floor(gx) && Math.floor(l.y) === Math.floor(gy)) { l.x = gx; l.y = gy; }
+          }
+        }
+      }
+    }
+    if (!u.path) return false;
+    let step = UNITS[u.t].speed * DT * (u.t === "villager" ? 1 + this.players[u.o].tools * 0.06 : 1);
+    while (step > 0 && u.path.length) {
+      const w = u.path[0], dx = w.x - u.x, dy = w.y - u.y, d = Math.hypot(dx, dy);
+      if (d > 0.02) u.dir = Math.atan2(dy, dx);
+      if (d <= step) { u.x = w.x; u.y = w.y; step -= d; u.path.shift(); }
+      else { u.x += (dx / d) * step; u.y += (dy / d) * step; step = 0; }
+    }
+    // Festgefahren?
+    if (++u.stuck >= 12) {
+      const moved = Math.hypot(u.x - u.lx, u.y - u.ly);
+      u.lx = u.x; u.ly = u.y; u.stuck = 0;
+      if (moved < 0.25 && u.path.length) { u.path = null; if (++u.tries > 3) { u.tries = 0; return true; } }
+      else u.tries = 0;
+    }
+    if (u.path && u.path.length === 0) { u.path = null; return true; }
+    return false;
+  }
+
+  private walkTo(u: Unit, e: Ent): boolean {
+    if (e.k === 1 || e.k === 2) {
+      const n = e.k === 1 ? e.size : 1;
+      const pad = e.k === 1 && BUILDINGS[e.t].walkable ? 0 : 1;
+      return this.walk(u, { x0: e.tx - pad, y0: e.ty - pad, x1: e.tx + n - 1 + pad, y1: e.ty + n - 1 + pad }, e.x, e.y, false);
+    }
+    const tx = Math.floor(e.x), ty = Math.floor(e.y);
+    return this.walk(u, { x0: tx, y0: ty, x1: tx, y1: ty }, e.x, e.y, true);
+  }
+
+  private separate(): void {
+    for (const u of this.units) {
+      if (u.inside || (u.anim !== Anim.Walk && u.anim !== Anim.Idle && u.t === "villager")) continue;
+      let px = 0, py = 0;
+      const r = u.t === "catapult" ? 0.95 : u.t === "knight" || u.t === "scout" ? 0.75 : 0.58;
+      this.near(u.x, u.y, 1, (o) => {
+        if (o === u || (u.order === "gather" && o.order === "gather")) return;
+        let dx = u.x - o.x, dy = u.y - o.y, d = Math.hypot(dx, dy);
+        if (d >= r) return;
+        if (d < 0.01) { dx = ((u.id * 7) % 5) - 2.1; dy = ((u.id * 3) % 5) - 2.1; d = Math.hypot(dx, dy); }
+        const f = (r - d) * 0.28;
+        px += (dx / d) * f; py += (dy / d) * f;
+      });
+      if (!px && !py) continue;
+      const l = Math.hypot(px, py), m = Math.min(l, 0.16) / l;
+      const nx = u.x + px * m, ny = u.y + py * m;
+      if (this.free(Math.floor(nx), Math.floor(ny))) { u.x = nx; u.y = ny; }
+    }
+  }
+
+  // ---------- Kampf ----------
+  private hurt(e: Ent, dmg: number, by: number): void {
+    if (e.k === 2 || e.k === 3 || e.hp <= 0) return;
+    const p = this.players[e.o];
+    e.hp -= dmg;
+    if (this.time - p.hurtAt > 14 && by >= 0) this.say(e.o, "alarm", Math.round(e.x), Math.round(e.y), e.k === 0 && UNITS[e.t].military ? 1 : 0);
+    if (by >= 0) p.hurtAt = this.time;
+    if (e.hp <= 0) this.kill(e, by);
+  }
+
+  private strike(ut: UnitType | "building", o: number, atk: number, e: Ent): number {
+    const p = this.players[o];
+    let d = atk;
+    if (ut !== "building") d *= (1 + 0.18 * p.weapons) * (e.k === 1 ? UNITS[ut].bonus.building ?? 1 : e.k === 0 ? UNITS[ut].bonus[e.t] ?? 1 : 1);
+    if (e.k === 0) {
+      const def = UNITS[e.t];
+      d -= ut === "building" || UNITS[ut].projectile === "arrow" ? def.pierce : def.armor;
+      if (def.military) d *= 1 - 0.13 * this.players[e.o].armor;
+    }
+    return Math.max(1, d);
+  }
+
+  private shoot(ut: UnitType | "building", from: { id: number; x: number; y: number; o: number }, e: Ent, atk: number, splash: number, kind: number): void {
+    const d = Math.hypot(e.x - from.x, e.y - from.y);
+    const t = kind === 1 ? 0.5 + d * 0.11 : 0.12 + d * 0.055;
+    this.shots.push({ at: this.time + t, from: from.id, o: from.o, ut, target: e.id, x: e.x, y: e.y, dmg: atk, splash });
+    this.events.push({ to: -1, see: true, d: ["shot", from.x, from.y, e.x, e.y, kind, t] });
+  }
+
+  private fight(u: Unit, e: Ent): void {
+    const d = UNITS[u.t];
+    const g = this.gap(u, e);
+    const reach = d.projectile ? d.range : 0.85 + d.range;
+    if (g <= reach) {
+      u.path = null; u.px = -1;
+      u.dir = Math.atan2(e.y - u.y, e.x - u.x);
+      u.anim = Anim.Attack;
+      if (u.cd <= 0) {
+        u.cd = d.cd;
+        if (d.projectile) this.shoot(u.t, u, e, d.atk, d.splash ?? 0, d.projectile === "boulder" ? 1 : 0);
+        else this.hurt(e, this.strike(u.t, u.o, d.atk, e), u.o);
+      }
+    } else if (this.walkTo(u, e) && this.gap(u, e) > reach + 0.6) {
+      // Unerreichbar: Ziel aufgeben
+      if (u.order === "attack") { this.setOrder(u, "idle"); u.hx = u.x; u.hy = u.y; } else u.target = 0;
+    }
+  }
+
+  private kill(e: Unit | Building, by: number): void {
+    if (!this.ents.has(e.id)) return;
+    e.hp = 0;
+    this.ents.delete(e.id);
+    const p = this.players[e.o];
+    if (by >= 0 && by !== e.o) { this.players[by].stats.kills++; p.stats.lost++; }
+    if (e.k === 0) {
+      this.units.splice(this.units.indexOf(e), 1);
+      this.events.push({ to: -1, see: true, d: ["die", e.t, e.x, e.y, e.o] });
+      return;
+    }
+    this.buildings.splice(this.buildings.indexOf(e), 1);
+    const s = this.map.size;
+    for (let y = e.ty; y < e.ty + e.size; y++) for (let x = e.tx; x < e.tx + e.size; x++) {
+      if (this.occ[y * s + x] === e.id) { this.occ[y * s + x] = 0; this.block[y * s + x] = 0; }
+    }
+    for (const q of e.queue) this.pay(p, q.u ? UNITS[q.u].cost : TECHS[q.tech!].levels[this.techLevel(p, q.tech!)].cost, -1);
+    for (const u of this.units) if (u.inside === e.id) { u.x = e.x; u.y = e.y; this.release(u); }
+    this.events.push({ to: -1, see: true, d: ["fall", e.t, e.x, e.y, e.size] });
+    if (e.t === "wonder" && e.prog >= 1) this.say(-1, "news", `Der Weihnachtsbaum von ${p.name} ist gefallen!`);
+    if (e.t === "tc" && p.alive && !this.buildings.some((b) => b.o === e.o && b.t === "tc" && b.prog >= 1)) this.defeat(p, by);
+  }
+
+  private defeat(p: Player, by = -1): void {
+    if (!p.alive) return;
+    p.alive = false;
+    this.say(-1, "news", by >= 0 ? `${this.players[by].name} hat ${p.name} besiegt!` : `${p.name} hat aufgegeben`);
+    this.say(p.i, "lost", 0);
+    for (const e of [...this.units, ...this.buildings]) if (e.o === p.i) this.kill(e, -1);
+    const teams = new Set(this.players.filter((q) => q.alive).map((q) => q.team));
+    if (teams.size <= 1) this.win([...teams][0] ?? p.team, "Alle gegnerischen Rathäuser sind gefallen");
+  }
+
+  private win(team: number, why: string): void {
+    if (this.winner >= 0) return;
+    this.winner = team; this.winReason = why;
+    this.say(-1, "win", team, why);
+  }
+
+  // ---------- Pro Takt ----------
+  private stepUnit(u: Unit): void {
+    if (u.cd > 0) u.cd -= DT;
+    if (u.inside) return;
+    const d = UNITS[u.t];
+    u.anim = Anim.Idle;
+    switch (u.order) {
+      case "move":
+        if (this.walk(u, this.spot(u), u.gx, u.gy, true)) { this.setOrder(u, "idle"); u.hx = u.x; u.hy = u.y; }
+        break;
+      case "amove": {
+        if ((this.tick + u.id) % 4 === 0 || (u.target && !this.ents.has(u.target))) u.target = this.acquire(u, d.sight - 1)?.id ?? 0;
+        const e = u.target ? this.ents.get(u.target) : undefined;
+        if (e) this.fight(u, e);
+        else if (this.walk(u, this.spot(u), u.gx, u.gy, true)) { this.setOrder(u, "idle"); u.hx = u.x; u.hy = u.y; }
+        break;
+      }
+      case "attack": {
+        const e = this.ents.get(u.target);
+        const seen = e && (e.k === 1 || this.vis[u.o][(e.y | 0) * this.map.size + (e.x | 0)]);
+        if (e && seen) this.fight(u, e);
+        else { this.setOrder(u, d.military ? "amove" : "idle"); u.gx = u.hx = u.x; u.gy = u.hy = u.y; }
+        break;
+      }
+      case "idle": {
+        if (!d.military || u.t === "scout") break;
+        if ((this.tick + u.id) % 5 === 0) u.target = this.acquire(u, d.sight - 1)?.id ?? 0;
+        const e = u.target ? this.ents.get(u.target) : undefined;
+        const away = Math.hypot(u.x - u.hx, u.y - u.hy);
+        if (e && away < 11) this.fight(u, e);
+        else if (away > 1.6) { const { hx, hy } = u; this.setOrder(u, away > 6 ? "move" : "amove"); u.gx = hx; u.gy = hy; }
+        break;
+      }
+      case "gather": this.stepGather(u); break;
+      case "build": this.stepBuild(u); break;
+      case "shelter": {
+        const b = this.building(u.target);
+        if (!b) { this.release(u); break; }
+        if (this.gap(u, b) < REACH) { if (b.held < 20) { b.held++; u.inside = b.id; } }
+        else this.walkTo(u, b);
+        break;
+      }
+    }
+  }
+
+  private spot(u: Unit): Rect {
+    const x = Math.floor(u.gx), y = Math.floor(u.gy);
+    return { x0: x, y0: y, x1: x, y1: y };
+  }
+
+  private stepGather(u: Unit): void {
+    const p = this.players[u.o];
+    if (u.back) {
+      const b = this.nearestOwn(u.o, u.x, u.y, (q) => !!BUILDINGS[q.t].drop && q.prog >= 1);
+      if (!b) { this.setOrder(u, "idle"); return; }
+      if (this.gap(u, b) <= REACH) {
+        p[u.ck] += u.carry; p.stats.gathered += u.carry;
+        u.carry = 0; u.back = false; u.path = null; u.px = -1;
+      } else { this.walkTo(u, b); return; }
+    }
+    let e = this.ents.get(u.target);
+    const bad = !e || (e.k === 1 && (e.t !== "farm" || e.o !== u.o)) || e.k === 0 || e.k === 3
+      || (e.workers > this.slots(e as Node) && this.gap(u, e) > 1.2);
+    if (bad) {
+      const job = u.job;
+      if (!job) { this.setOrder(u, "idle"); return; }
+      const n = this.findNode(job, u.x, u.y, 13, u.o) ?? (job === "food" ? this.findFarm(u) : null);
+      if (n) { u.target = n.id; n.workers++; u.path = null; u.px = -1; e = n; }
+      else if (u.carry > 0) { u.back = true; u.target = 0; return; }
+      else if (!this.assignJob(u, job)) {
+        this.setOrder(u, "idle"); u.hx = u.x; u.hy = u.y; return;
+      } else return;
+    }
+    const t = e as Node | Building;
+    const kind: ResKind = t.k === 2 ? NODES[t.t].kind : "food";
+    const g = t.k === 1 ? Math.max(Math.abs(u.x - t.x), Math.abs(u.y - t.y)) - 0.9 : this.gap(u, t) - REACH;
+    if (g > 0) {
+      if (this.walkTo(u, t) && this.gap(u, t) > 1.1) { u.target = 0; }
+      return;
+    }
+    u.path = null; u.px = -1;
+    if (u.ck !== kind) { u.ck = kind; u.carry = 0; }
+    u.dir = t.k === 1 ? u.dir + 0.012 : Math.atan2(t.y - u.y, t.x - u.x);
+    u.anim = t.k === 1 || t.t === "bush" ? Anim.Pick : t.t === "tree" ? Anim.Chop : Anim.Mine;
+    const rate = (t.k === 1 ? GATHER_RATE.farm : GATHER_RATE[kind]) * (1 + 0.2 * p.tools) * DT;
+    u.carry += rate;
+    if (t.k === 2) {
+      t.amt -= rate;
+      if (t.amt <= 0) this.removeNode(t);
+    }
+    if (u.carry >= CARRY) { u.carry = CARRY; u.back = true; }
+  }
+
+  private removeNode(n: Node): void {
+    this.ents.delete(n.id);
+    this.nodes.splice(this.nodes.indexOf(n), 1);
+    const k = n.ty * this.map.size + n.tx;
+    this.occ[k] = 0; this.block[k] = 0;
+    this.gone.push(n.id);
+  }
+
+  private stepBuild(u: Unit): void {
+    const b = this.building(u.target);
+    if (!b || (b.prog >= 1 && b.hp >= b.mhp)) { this.afterBuild(u, b); return; }
+    if (this.gap(u, b) > REACH) {
+      if (this.walkTo(u, b) && this.gap(u, b) > 1.1) this.afterBuild(u, undefined);
+      return;
+    }
+    u.path = null; u.px = -1;
+    u.dir = Math.atan2(b.y - u.y, b.x - u.x);
+    u.anim = Anim.Build;
+    b.builders++;
+    const f = (b.builders === 1 ? 1 : 0.6) * DT / BUILDINGS[b.t].time;
+    if (b.prog < 1) {
+      b.prog += f;
+      b.hp = Math.min(b.mhp, b.hp + b.mhp * 0.9 * f);
+      if (b.prog >= 1) this.complete(b);
+    } else b.hp = Math.min(b.mhp, b.hp + b.mhp * f * 0.7);
+  }
+
+  private complete(b: Building): void {
+    b.prog = 1; b.since = this.time;
+    this.say(b.o, "built", b.t, b.x, b.y);
+    if (b.t === "wonder") this.say(-1, "wonder", b.o, b.x, b.y);
+  }
+
+  private afterBuild(u: Unit, b: Building | undefined): void {
+    const { saved, savedJob } = u;
+    const x = b?.x ?? u.x, y = b?.y ?? u.y;
+    this.setOrder(u, "idle");
+    u.hx = u.x; u.hy = u.y; u.saved = 0; u.savedJob = null;
+    if (b?.t === "farm" && b.workers === 0) { b.workers++; u.order = "gather"; u.target = b.id; u.job = "food"; return; }
+    const next = this.nearestOwn(u.o, x, y, (q) => q.prog < 1 && Math.hypot(q.x - x, q.y - y) < 12);
+    if (next) { u.order = "build"; u.target = next.id; u.saved = saved; u.savedJob = savedJob; return; }
+    if (b && (b.t === "depot" || b.t === "tc")) {
+      let best: Node | null = null, bd = 8;
+      for (const k of ["gold", "wood", "food"] as ResKind[]) {
+        const n = this.findNode(k, b.x, b.y, bd, u.o);
+        if (n) { best = n; bd = Math.hypot(n.x - b.x, n.y - b.y); }
+      }
+      if (best) { best.workers++; u.order = "gather"; u.target = best.id; u.job = NODES[best.t].kind; return; }
+    }
+    if (savedJob) { u.order = "gather"; u.target = saved; u.job = savedJob; }
+  }
+
+  private stepBuilding(b: Building): void {
+    const d = BUILDINGS[b.t], p = this.players[b.o];
+    b.builders = 0;
+    if (b.prog < 1) return;
+    if (d.atk && d.range) {
+      b.cd -= DT;
+      if (b.cd <= 0) {
+        let best: Unit | null = null, bd = d.range + b.size / 2;
+        this.near(b.x, b.y, bd, (u) => {
+          if (!this.enemy(b.o, u.o)) return;
+          const q = Math.hypot(u.x - b.x, u.y - b.y);
+          if (q < bd) { bd = q; best = u; }
+        });
+        if (best) {
+          b.cd = 1.7;
+          const n = 1 + Math.min(6, Math.floor(b.held / 2));
+          for (let k = 0; k < n; k++) this.shoot("building", { id: b.id, x: b.x, y: b.y, o: b.o }, best, d.atk + p.age, 0, 0);
+        } else b.cd = 0.3;
+      }
+    }
+    if (!b.queue.length && b.auto && this.canPay(p, UNITS[b.auto].cost) && p.age >= UNITS[b.auto].age && p.pop < p.cap) {
+      const ud = UNITS[b.auto];
+      this.pay(p, ud.cost);
+      b.queue.push({ u: b.auto, left: ud.time, total: ud.time });
+    }
+    const q = b.queue[0];
+    if (!q) return;
+    if (q.left > 0) q.left -= DT;
+    if (q.left > 0) return;
+    if (q.u) {
+      if (p.pop + UNITS[q.u].pop > p.cap) { if (this.tick % 100 === 0) this.say(b.o, "warn", p.cap >= POP_CAP ? "Höchstgrenze erreicht" : "Kein Platz mehr: Baue Häuser!"); return; }
+      this.spawn(b, q.u);
+    } else if (q.tech) {
+      if (q.tech === "age") {
+        p.age++;
+        this.say(-1, "age", b.o, p.age, `${p.name} erreicht die ${AGE_NAMES[p.age]}`);
+      } else { p[q.tech]++; this.say(b.o, "tech", `${TECHS[q.tech].name} verbessert`); }
+    }
+    b.queue.shift();
+  }
+
+  private spawn(b: Building, t: UnitType): void {
+    const tx = b.rally?.x ?? this.map.size / 2, ty = b.rally?.y ?? this.map.size / 2;
+    const a = Math.atan2(ty - b.y, tx - b.x);
+    const u = this.addUnit(t, b.o, b.x + Math.cos(a) * (b.size * 0.72 + 0.4), b.y + Math.sin(a) * (b.size * 0.72 + 0.4));
+    this.players[b.o].pop += UNITS[t].pop;
+    if (t === "villager" && b.rallyRes) { this.assignJob(u, b.rallyRes); return; }
+    if (b.rally) {
+      const e = b.rally.n ? this.ents.get(b.rally.n) : undefined;
+      if (e) this.orderTarget(b.o, [u], e.id);
+      else if (b.rally.n && t === "villager" && this.findNode("wood", b.rally.x, b.rally.y, 6, b.o)) this.orderTarget(b.o, [u], this.findNode("wood", b.rally.x, b.rally.y, 6, b.o)!.id);
+      else this.groupMove([u], b.rally.x + (this.rand() - 0.5) * 1.5, b.rally.y + (this.rand() - 0.5) * 1.5, true);
+    }
+  }
+
+  private countPop(): void {
+    for (const p of this.players) { p.pop = 0; p.cap = 0; }
+    for (const u of this.units) this.players[u.o].pop += UNITS[u.t].pop;
+    for (const b of this.buildings) if (b.prog >= 1) this.players[b.o].cap += BUILDINGS[b.t].pop ?? 0;
+    for (const p of this.players) p.cap = Math.min(POP_CAP, p.cap);
+  }
+
+  private vision(): void {
+    const s = this.map.size;
+    const byTeam = new Map<number, number>();
+    this.players.forEach((p, i) => {
+      const lead = byTeam.get(p.team);
+      if (lead !== undefined) { this.vis[i] = this.vis[lead]; this.explored[i] = this.explored[lead]; }
+      else { byTeam.set(p.team, i); this.vis[i].fill(0); }
+    });
+    const stamp = (o: number, x: number, y: number, r: number) => {
+      const v = this.vis[o], ex = this.explored[o];
+      const y0 = Math.max(0, Math.ceil(y - r - 0.5)), y1 = Math.min(s - 1, Math.floor(y + r - 0.5));
+      for (let ty = y0; ty <= y1; ty++) {
+        const dy = ty + 0.5 - y, w = Math.sqrt(Math.max(0, r * r - dy * dy));
+        const x0 = Math.max(0, Math.ceil(x - w - 0.5)), x1 = Math.min(s - 1, Math.floor(x + w - 0.5));
+        if (x1 >= x0) { v.fill(1, ty * s + x0, ty * s + x1 + 1); ex.fill(1, ty * s + x0, ty * s + x1 + 1); }
+      }
+    };
+    for (const u of this.units) stamp(u.o, u.x, u.y, UNITS[u.t].sight);
+    for (const b of this.buildings) {
+      stamp(b.o, b.x, b.y, (b.prog < 1 ? 3 : BUILDINGS[b.t].sight) + b.size / 2);
+      if (b.t === "wonder" && b.prog >= 1) this.players.forEach((_, i) => stamp(i, b.x, b.y, 3));
+    }
+  }
+
+  private dropGifts(): void {
+    const c = this.map.size / 2, a = this.rand() * 6.28;
+    const n = this.players.length <= 2 ? 3 : 4;
+    for (let k = 0; k < n; k++) {
+      const r = 3 + this.rand() * this.map.size * 0.13;
+      const aa = a + (k / n) * 6.28;
+      const p = this.nearestFree(c + Math.cos(aa) * r, c + Math.sin(aa) * r);
+      const g: Gift = { k: 3, id: this.nextId++, o: -1, x: p.x, y: p.y, until: this.time + GIFT_LIFE, hp: 1 };
+      this.ents.set(g.id, g);
+      this.gifts.push(g);
+    }
+    this.say(-1, "sleigh", c, c, a);
+  }
+
+  private openGift(g: Gift, u: Unit): void {
+    const p = this.players[u.o];
+    p.stats.gifts++;
+    const amt = 100 + p.age * 40;
+    const roll = Math.floor(this.rand() * 6);
+    let txt: string;
+    if (roll === 0) { p.food += amt; txt = `${amt} Nahrung`; }
+    else if (roll === 1) { p.wood += amt; txt = `${amt} Holz`; }
+    else if (roll === 2) { p.gold += amt; txt = `${amt} Gold`; }
+    else if (roll === 3) { p.food += 80; p.wood += 80; p.gold += 80; txt = "je 80 von allem"; }
+    else if (roll === 4 && p.pop < POP_CAP - 2) {
+      const t: UnitType = p.age >= 2 ? "knight" : "spear";
+      for (let k = 0; k < 2; k++) this.addUnit(t, u.o, g.x + k * 0.6, g.y);
+      txt = p.age >= 2 ? "zwei Ritter" : "zwei Speerträger";
+    } else {
+      for (const q of this.units) if (q.o === u.o) q.hp = q.mhp;
+      p.gold += 60; txt = "Plätzchen: alle geheilt, dazu 60 Gold";
+    }
+    this.say(u.o, "gift", txt, g.x, g.y);
+    for (const q of this.players) if (q.i !== u.o) this.say(q.i, "chat", u.o, `hat ein Geschenk geschnappt`);
+  }
+
+  step(): void {
+    this.tick++;
+    this.pathBudget = 30;
+    if (this.winner >= 0) return;
+    this.countWorkers();
+    this.rebucket();
+    for (const u of [...this.units]) if (u.hp > 0) this.stepUnit(u);
+    this.separate();
+    for (const b of [...this.buildings]) if (b.hp > 0) this.stepBuilding(b);
+
+    const now = this.time;
+    if (this.shots.length) {
+      const due = this.shots.filter((s) => s.at <= now);
+      this.shots = this.shots.filter((s) => s.at > now);
+      for (const s of due) {
+        const e = this.ents.get(s.target);
+        if (s.splash) {
+          const hit = new Set<Ent>();
+          this.near(s.x, s.y, s.splash, (u) => { if (this.enemy(s.o, u.o) && Math.hypot(u.x - s.x, u.y - s.y) <= s.splash) hit.add(u); });
+          if (e?.k === 1) hit.add(e);
+          for (const h of hit) this.hurt(h, this.strike(s.ut, s.o, s.dmg * (h.k === 0 ? 0.7 : 1), h), s.o);
+        } else if (e && (e.k === 0 || e.k === 1) && !(e.k === 0 && e.inside)) this.hurt(e, this.strike(s.ut, s.o, s.dmg, e), s.o);
+      }
+    }
+
+    if (now >= this.nextGift) { this.nextGift = now + GIFT_EVERY; this.dropGifts(); }
+    for (const g of [...this.gifts]) {
+      let taker: Unit | null = null;
+      this.near(g.x, g.y, 1, (u) => { if (!taker && Math.hypot(u.x - g.x, u.y - g.y) < 0.95) taker = u; });
+      if (taker) this.openGift(g, taker);
+      if (taker || now > g.until) { this.gifts.splice(this.gifts.indexOf(g), 1); this.ents.delete(g.id); }
+    }
+
+    for (const b of this.buildings) if (b.t === "wonder" && b.prog >= 1 && now - b.since >= WONDER_SECONDS) {
+      this.win(this.players[b.o].team, `${this.players[b.o].name} hat den Weihnachtsbaum verteidigt`);
+    }
+    this.countPop();
+    if (this.tick % 3 === 0) this.vision();
+  }
+}
