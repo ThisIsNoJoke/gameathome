@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <title>Orb Rush — Controller</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, -apple-system, sans-serif; }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; height: 100%; background: #070b14; color: #e5eefb;
+      touch-action: none; user-select: none; -webkit-user-select: none;
+      overscroll-behavior: none;
+    }
+    body { display: flex; flex-direction: column; padding: max(12px, env(safe-area-inset-top)) 14px max(14px, env(safe-area-inset-bottom)); gap: 12px; }
+    header {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+      background: #10192b; border: 1px solid #243452; border-radius: 12px; padding: 9px 12px;
+    }
+    .badge { background: #182947; border: 1px solid #2c4570; border-radius: 7px; padding: 5px 10px; font-weight: 700; letter-spacing: .12em; }
+    .status { display: flex; align-items: center; gap: 6px; font-size: .82rem; color: #9fb2cf; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: #f43f5e; }
+    .dot.on { background: #a3e635; }
+    .right { margin-left: auto; display: flex; align-items: center; gap: 10px; font-size: .85rem; }
+    .score { font-weight: 800; font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+    .swatch { width: 14px; height: 14px; border-radius: 50%; background: #64748b; }
+    #phaseBar {
+      background: #10192b; border: 1px solid #243452; border-radius: 10px;
+      padding: 8px 12px; display: flex; align-items: center; justify-content: space-between;
+      font-size: .9rem; color: #cfe0fa;
+    }
+    #phaseText { font-weight: 700; color: #eab308; }
+    main { flex: 1; display: flex; align-items: center; justify-content: space-around; gap: 12px; min-height: 0; }
+    #stick {
+      position: relative; width: min(42vw, 190px); aspect-ratio: 1; border-radius: 50%;
+      background: radial-gradient(circle, #1a2b47 0%, #10192b 70%);
+      border: 2px solid #2c4570; touch-action: none;
+    }
+    #stick::before, #stick::after {
+      content: ""; position: absolute; background: #243a5e; border-radius: 2px;
+    }
+    #stick::before { left: 12%; right: 12%; top: 50%; height: 2px; transform: translateY(-50%); }
+    #stick::after { top: 12%; bottom: 12%; left: 50%; width: 2px; transform: translateX(-50%); }
+    #knob {
+      position: absolute; left: 50%; top: 50%; width: 42%; aspect-ratio: 1;
+      border-radius: 50%; background: #22d3ee; border: 3px solid #d6fbff;
+      transform: translate(-50%, -50%); box-shadow: 0 0 18px #22d3ee66;
+      pointer-events: none;
+    }
+    #actionWrap { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+    #action {
+      width: min(34vw, 150px); aspect-ratio: 1; border-radius: 50%; flex-shrink: 0;
+      background: radial-gradient(circle, #f97316 0%, #c2410c 100%);
+      border: 3px solid #ffedd5; color: #fff; font-size: .95rem; font-weight: 800;
+      letter-spacing: .08em; touch-action: none; cursor: pointer;
+      box-shadow: 0 0 22px #f9731655;
+    }
+    #action:active, #action.pressed { transform: scale(.94); background: #ea580c; }
+    #action.cooling { filter: grayscale(.7) brightness(.65); box-shadow: none; }
+    #cooldownBar { width: min(34vw, 150px); height: 6px; background: #243452; border-radius: 4px; overflow: hidden; }
+    #cooldownFill { height: 100%; width: 100%; background: #f97316; transition: width .05s linear; }
+    footer { display: flex; flex-wrap: wrap; gap: 8px; }
+    input {
+      flex: 1; min-width: 90px; background: #10192b; color: #e5eefb;
+      border: 1px solid #2c4570; border-radius: 8px; padding: 10px; font-size: 1rem;
+      touch-action: manipulation;
+    }
+    button.small {
+      background: #1b2d4d; color: #dceaff; border: 1px solid #35517f;
+      border-radius: 8px; padding: 10px 14px; font-size: .9rem; cursor: pointer;
+    }
+    .hint { text-align: center; font-size: .74rem; color: #778cae; }
+  </style>
+</head>
+<body>
+  <header>
+    <span class="badge" id="roomCode">----</span>
+    <span class="status"><span class="dot" id="dot"></span><span id="statusText">Verbinde…</span></span>
+    <div class="right"><span class="swatch" id="swatch"></span><span class="score" id="score">0</span><span id="ping">– ms</span></div>
+  </header>
+
+  <div id="phaseBar"><span id="phaseText">Warte…</span><span id="timeText">01:00</span></div>
+
+  <main>
+    <div id="stick"><div id="knob"></div></div>
+    <div id="actionWrap">
+      <button id="action" type="button">STOSS</button>
+      <div id="cooldownBar"><div id="cooldownFill"></div></div>
+    </div>
+  </main>
+
+  <footer>
+    <input id="roomInput" placeholder="Raumcode" maxlength="4" autocomplete="off" />
+    <input id="nameInput" placeholder="Dein Name" maxlength="16" autocomplete="off" />
+    <button class="small" id="reconnect" type="button">Neu verbinden</button>
+  </footer>
+  <p class="hint">Stick: bewegen · STOSS: Orbs aufsammeln & Gegner treffen (+1 Punkt klauen) · 2,5 s Abklingzeit</p>
+
+  <script>
+    const params = new URLSearchParams(location.search);
+    const el = (id) => document.getElementById(id);
+    let roomCode = (params.get("room") || "").toUpperCase();
+    let playerName = params.get("name") || "";
+    let playerId = roomCode ? sessionStorage.getItem("padId:" + roomCode) || "" : "";
+    let ws = null, reconnectTimer = null, seq = 0;
+    let dx = 0, dy = 0, actionPending = false, lastPingSent = 0, lastScore = 0;
+
+    el("roomInput").value = roomCode;
+    el("nameInput").value = playerName;
+
+    function setStatus(text, online) {
+      el("statusText").textContent = text;
+      el("dot").classList.toggle("on", online);
+    }
+
+    function formatTime(s) {
+      const v = Math.max(0, Math.floor(s));
+      return `${String(Math.floor(v / 60)).padStart(2, "0")}:${String(v % 60).padStart(2, "0")}`;
+    }
+
+    function connect() {
+      clearTimeout(reconnectTimer);
+      if (ws) { ws.onclose = null; ws.close(); }
+      if (!roomCode) {
+        setStatus("Raumcode eingeben", false);
+        return;
+      }
+      el("roomCode").textContent = roomCode;
+      const p = new URLSearchParams({ role: "pad", room: roomCode });
+      if (playerName) p.set("name", playerName);
+      if (playerId) p.set("id", playerId);
+
+      const proto = location.protocol === "https:" ? "wss:" : "ws:";
+      ws = new WebSocket(`${proto}//${location.host}/ws?${p}`);
+      setStatus("Verbinde…", false);
+
+      ws.addEventListener("open", () => {
+        setStatus("Verbunden", true);
+        navigator.wakeLock?.request?.("screen").catch(() => {});
+      });
+
+      ws.addEventListener("message", (ev) => {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === "join") {
+          playerId = msg.playerId;
+          roomCode = msg.room;
+          sessionStorage.setItem("padId:" + roomCode, playerId);
+          el("swatch").style.background = msg.color || "#64748b";
+        } else if (msg.type === "pad_state") {
+          el("score").textContent = String(msg.score);
+          el("swatch").style.background = msg.color;
+          if (msg.score > lastScore) navigator.vibrate?.(30);
+          lastScore = msg.score;
+          el("timeText").textContent = formatTime(msg.timeLeft);
+          const ready = msg.cooldown >= 0.999;
+          el("action").classList.toggle("cooling", !ready);
+          el("cooldownFill").style.width = Math.round(Math.max(0, Math.min(1, msg.cooldown)) * 100) + "%";
+          if (msg.phase === "lobby") el("phaseText").textContent = "Warte auf Start…";
+          else if (msg.phase === "countdown") el("phaseText").textContent = "Achtung… LOS!";
+          else if (msg.phase === "playing") el("phaseText").textContent = "Sammle Orbs!";
+          else el("phaseText").textContent = msg.winnerName ? `🏆 ${msg.winnerName}` : "Runde vorbei";
+        } else if (msg.type === "pong") {
+          el("ping").textContent = Math.round(performance.now() - msg.t) + " ms";
+        }
+      });
+
+      ws.addEventListener("close", () => {
+        setStatus("Getrennt — reconnect…", false);
+        reconnectTimer = setTimeout(connect, 1500);
+      });
+      ws.addEventListener("error", () => ws.close());
+    }
+
+    // 20 Hz Input-Sendung passend zum Server-Tick
+    setInterval(() => {
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      ws.send(JSON.stringify({ dx, dy, action: actionPending, seq: ++seq }));
+      actionPending = false;
+      if (performance.now() - lastPingSent > 2000) {
+        lastPingSent = performance.now();
+        ws.send(JSON.stringify({ type: "ping", t: lastPingSent }));
+      }
+    }, 50);
+
+    // Joystick (Pointer-Events = Touch + Maus)
+    const stick = el("stick"), knob = el("knob");
+    let stickPointer = null;
+
+    function updateStick(ev) {
+      const r = stick.getBoundingClientRect();
+      const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+      const max = r.width / 2 - 20;
+      let vx = ev.clientX - cx, vy = ev.clientY - cy;
+      const len = Math.hypot(vx, vy);
+      if (len > max) { vx = vx / len * max; vy = vy / len * max; }
+      knob.style.transform = `translate(calc(-50% + ${vx}px), calc(-50% + ${vy}px))`;
+      dx = Math.max(-1, Math.min(1, vx / max));
+      dy = Math.max(-1, Math.min(1, vy / max));
+    }
+
+    function resetStick() {
+      stickPointer = null;
+      dx = dy = 0;
+      knob.style.transform = "translate(-50%, -50%)";
+    }
+
+    stick.addEventListener("pointerdown", (ev) => {
+      stickPointer = ev.pointerId;
+      stick.setPointerCapture(ev.pointerId);
+      updateStick(ev);
+    });
+    stick.addEventListener("pointermove", (ev) => {
+      if (ev.pointerId === stickPointer) updateStick(ev);
+    });
+    stick.addEventListener("pointerup", (ev) => { if (ev.pointerId === stickPointer) resetStick(); });
+    stick.addEventListener("pointercancel", resetStick);
+
+    const actionBtn = el("action");
+    actionBtn.addEventListener("pointerdown", (ev) => {
+      ev.preventDefault();
+      actionPending = true;
+      actionBtn.classList.add("pressed");
+      navigator.vibrate?.(15);
+    });
+    const releaseAction = () => actionBtn.classList.remove("pressed");
+    actionBtn.addEventListener("pointerup", releaseAction);
+    actionBtn.addEventListener("pointercancel", releaseAction);
+
+    el("roomInput").addEventListener("change", (e) => {
+      roomCode = e.target.value.trim().toUpperCase();
+      playerId = sessionStorage.getItem("padId:" + roomCode) || "";
+      connect();
+    });
+    el("nameInput").addEventListener("change", (e) => {
+      playerName = e.target.value.trim().slice(0, 16);
+      connect();
+    });
+    el("reconnect").addEventListener("click", () => {
+      roomCode = el("roomInput").value.trim().toUpperCase();
+      playerName = el("nameInput").value.trim().slice(0, 16);
+      playerId = "";
+      connect();
+    });
+
+    connect();
+  </script>
+</body>
+</html>

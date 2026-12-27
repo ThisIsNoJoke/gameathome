@@ -6,6 +6,7 @@ import {
   createEngineState,
   enqueueInput,
   removePlayer,
+  startRound as startEngineRound,
   stepEngine,
   type GameEngineState,
 } from "./engine";
@@ -88,7 +89,17 @@ export class RoomManager {
     room.pads.set(playerId, ws);
     room.emptySince = null;
     const player = addPlayer(room.engine, playerId, playerName);
+    if (room.engine.phase === "lobby") {
+      startEngineRound(room.engine);
+    }
     return { room, player };
+  }
+
+  startRound(roomCode: string): boolean {
+    const room = this.rooms.get(roomCode.trim().toUpperCase());
+    if (!room || room.engine.phase === "countdown") return false;
+    startEngineRound(room.engine);
+    return true;
   }
 
   leave(ws: ServerWebSocket<ClientData>): void {
@@ -148,11 +159,12 @@ export class RoomManager {
   }
 
   getStats(roomCode: string): { room: string; players: number; screens: number } {
-    const room = this.getOrCreateRoom(roomCode);
+    const code = roomCode.trim().toUpperCase();
+    const room = code ? this.rooms.get(code) : undefined;
     return {
-      room: room.code,
-      players: room.engine.players.size,
-      screens: room.screens.size,
+      room: room?.code ?? code,
+      players: room?.engine.players.size ?? 0,
+      screens: room?.screens.size ?? 0,
     };
   }
 }

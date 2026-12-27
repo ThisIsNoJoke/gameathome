@@ -1,0 +1,428 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Orb Rush — TV</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, -apple-system, sans-serif; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100dvh; background: #070b14; color: #e5eefb;
+      display: flex; flex-direction: column; gap: 12px; padding: 14px;
+      transition: padding .25s ease, gap .25s ease;
+    }
+    header {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
+      background: #10192b; border: 1px solid #243452; border-radius: 14px; padding: 10px 16px;
+      transition: opacity .25s ease;
+    }
+    h1 { margin: 0; font-size: 1.1rem; letter-spacing: .04em; color: #eab308; }
+    .badge {
+      background: #182947; border: 1px solid #2c4570; border-radius: 8px;
+      padding: 6px 12px; font-weight: 700; letter-spacing: .14em; font-size: 1.05rem;
+    }
+    .status { display: flex; align-items: center; gap: 7px; font-size: .85rem; color: #9fb2cf; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: #f43f5e; }
+    .dot.on { background: #a3e635; box-shadow: 0 0 8px #a3e635; }
+    .meta { margin-left: auto; font-size: .9rem; color: #cfe0fa; display: flex; gap: 14px; font-variant-numeric: tabular-nums; }
+    .timer { font-size: 1.15rem; font-weight: 800; color: #22d3ee; }
+    button {
+      background: #1b2d4d; color: #dceaff; border: 1px solid #35517f; border-radius: 8px;
+      padding: 7px 12px; font-size: .85rem; cursor: pointer;
+    }
+    button:hover { background: #24406c; }
+    main { flex: 1; display: flex; gap: 14px; align-items: stretch; min-height: 0; }
+    .stage {
+      position: relative; flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center;
+      background: #0b1220; border: 1px solid #1d2b45; border-radius: 14px; overflow: hidden;
+      transition: border-radius .25s ease, border-color .25s ease;
+    }
+    canvas { display: block; width: 100%; height: auto; max-height: 100%; aspect-ratio: 16 / 9; }
+    aside {
+      width: 250px; flex-shrink: 0; display: flex; flex-direction: column; gap: 12px;
+      transition: opacity .2s ease;
+    }
+    .card { background: #10192b; border: 1px solid #243452; border-radius: 14px; padding: 12px 14px; }
+    .card h2 { margin: 0 0 8px; font-size: .85rem; text-transform: uppercase; letter-spacing: .1em; color: #8196b8; }
+    #qr { display: flex; justify-content: center; background: #fff; border-radius: 8px; padding: 8px; }
+    #qr svg { width: 100%; max-width: 190px; height: auto; }
+    #joinUrl {
+      width: 100%; margin-top: 8px; background: #0b1220; color: #cfe0fa;
+      border: 1px solid #2a3d61; border-radius: 6px; padding: 6px 8px; font-size: .75rem;
+    }
+    .hint { margin: 6px 0 0; font-size: .72rem; color: #778cae; line-height: 1.45; }
+    #scores { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+    #scores li {
+      display: flex; align-items: center; gap: 8px; background: #152138;
+      border-radius: 8px; padding: 7px 10px; font-size: .9rem;
+    }
+    #scores li.winner { border: 1px solid #eab308; background: #2b2410; }
+    .swatch { width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; }
+    .score { margin-left: auto; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .empty { color: #778cae; font-size: .85rem; }
+
+    /* Kompaktes HUD für den Fokus-Modus */
+    #hud {
+      position: absolute; top: 12px; left: 14px; right: 14px; display: none;
+      align-items: flex-start; justify-content: space-between; gap: 10px; pointer-events: none;
+    }
+    #hudScores { display: flex; flex-wrap: wrap; gap: 6px; }
+    .pill {
+      display: flex; align-items: center; gap: 6px; background: #070b14cc;
+      border: 1px solid #2c4570; border-radius: 999px; padding: 5px 10px;
+      font-size: .82rem; font-weight: 600; backdrop-filter: blur(4px);
+    }
+    .pill .swatch { width: 9px; height: 9px; }
+    #hudTimer {
+      background: #070b14cc; border: 1px solid #2c4570; border-radius: 10px;
+      padding: 6px 12px; font-size: 1.05rem; font-weight: 800; color: #22d3ee;
+      font-variant-numeric: tabular-nums; backdrop-filter: blur(4px);
+    }
+    #hudRoom {
+      position: absolute; bottom: 10px; right: 14px; font-size: .75rem; letter-spacing: .1em;
+      color: #3a5378; pointer-events: none; display: none;
+    }
+
+    .overlay {
+      position: absolute; inset: 0; display: none; flex-direction: column;
+      align-items: center; justify-content: center; gap: 12px;
+      background: #070b14bb; text-align: center; padding: 16px;
+    }
+    .overlay.show { display: flex; }
+    .overlay h2 { margin: 0; font-size: clamp(1.6rem, 4vw, 2.8rem); color: #eab308; text-shadow: 0 0 20px #eab30855; }
+    .overlay p { margin: 0; color: #cfe0fa; font-size: 1rem; }
+    .overlay .big { background: #eab308; color: #111; border: none; font-size: 1rem; font-weight: 800; padding: 12px 24px; }
+
+    /* Fokus-Modus: Spiel dominates, Seitenleiste weg, Header schlank */
+    body.focus { padding: 6px; gap: 6px; }
+    body.focus aside { display: none; }
+    body.focus header { padding: 6px 12px; opacity: .55; }
+    body.focus header:hover { opacity: 1; }
+    body.focus .stage { border-radius: 8px; border-color: #1d2b45; }
+    body.focus canvas { width: 100%; height: 100%; object-fit: contain; }
+    body.focus #hud, body.focus #hudRoom { display: flex; }
+    body.focus #hudRoom { display: block; }
+
+    @media (max-width: 780px) {
+      main { flex-direction: column; }
+      aside { width: auto; flex-direction: row; flex-wrap: wrap; }
+      .card { flex: 1; min-width: 200px; }
+      .meta { margin-left: 0; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>ORB RUSH</h1>
+    <span class="badge" id="roomCode">----</span>
+    <span class="status"><span class="dot" id="dot"></span><span id="statusText">Verbinde…</span></span>
+    <div class="meta"><span id="roundInfo">Runde 0</span><span class="timer" id="timer">01:00</span></div>
+    <button id="focusToggle" type="button">Fokus (F)</button>
+    <button id="qrToggle" type="button">QR ausblenden</button>
+    <button id="refreshIp" type="button">IP aktualisieren</button>
+    <button id="fullscreen" type="button">Vollbild</button>
+  </header>
+
+  <main>
+    <div class="stage">
+      <canvas id="arena" width="1280" height="720"></canvas>
+      <div id="hud"><div id="hudScores"></div><div id="hudTimer">01:00</div></div>
+      <div id="hudRoom"></div>
+      <div class="overlay" id="overlay">
+        <h2 id="overlayTitle">Warte auf Spieler…</h2>
+        <p id="overlayText">QR scannen oder /pad?room=XXXX öffnen</p>
+        <button class="big" id="newRound" type="button" hidden>Neue Runde starten</button>
+      </div>
+    </div>
+    <aside>
+      <div class="card" id="joinCard">
+        <h2>Beitreten</h2>
+        <div id="qr"></div>
+        <input id="joinUrl" aria-label="Join-URL" spellcheck="false" />
+        <p class="hint">Die LAN-/Hotspot-IP des Hosts wird automatisch eingetragen. Bei Netzwechsel „IP aktualisieren" klicken.</p>
+      </div>
+      <div class="card" style="flex:1">
+        <h2>Scoreboard</h2>
+        <ul id="scores"><li class="empty">Warte auf Spieler…</li></ul>
+      </div>
+      <div class="card">
+        <h2>Regeln</h2>
+        <p class="hint">🟡 Orbs einsammeln: +1 Punkt<br />💥 ACTION (2,5 s Cooldown): Orbs im Umkreis aufsammeln, Gegner wegstoßen und 1 Punkt klauen<br />⏱ 60 s pro Runde — höchster Score gewinnt</p>
+      </div>
+    </aside>
+  </main>
+
+  <script src="/tv/qrcode.js"></script>
+  <script>
+    const canvas = document.getElementById("arena");
+    const ctx = canvas.getContext("2d");
+    const el = (id) => document.getElementById(id);
+    const PULSE_RADIUS = 100;
+
+    let roomCode = new URLSearchParams(location.search).get("room")?.toUpperCase() || "";
+    let advertisedHost = location.host;
+    let ws = null;
+    let current = null;
+    let prev = new Map();
+    let lastStateAt = 0;
+    let reconnectTimer = null;
+    let focusOverride = null; // null = automatisch nach Spielphase
+
+    function setStatus(text, online) {
+      el("statusText").textContent = text;
+      el("dot").classList.toggle("on", online);
+    }
+
+    function updateJoinInfo() {
+      if (!roomCode || roomCode === "----") return;
+      el("roomCode").textContent = roomCode;
+      el("hudRoom").textContent = `Raum ${roomCode}`;
+      const url = new URL(`${location.protocol}//${advertisedHost}/pad`);
+      url.searchParams.set("room", roomCode);
+      const input = el("joinUrl");
+      if (document.activeElement !== input) input.value = url.toString();
+      renderQR(input.value);
+    }
+
+    function renderQR(text) {
+      if (!text || typeof qrcode === "undefined") return;
+      try {
+        const qr = qrcode(0, "M");
+        qr.addData(text);
+        qr.make();
+        el("qr").innerHTML = qr.createSvgTag(4, 0);
+      } catch (e) {
+        el("qr").textContent = "QR nicht generierbar";
+      }
+    }
+
+    function formatTime(s) {
+      const v = Math.max(0, Math.floor(s));
+      return `${String(Math.floor(v / 60)).padStart(2, "0")}:${String(v % 60).padStart(2, "0")}`;
+    }
+
+    function setFocus(on) {
+      document.body.classList.toggle("focus", on);
+      el("focusToggle").textContent = on ? "Übersicht (F)" : "Fokus (F)";
+    }
+
+    function connect() {
+      clearTimeout(reconnectTimer);
+      const proto = location.protocol === "https:" ? "wss:" : "ws:";
+      const params = new URLSearchParams({ role: "screen" });
+      if (roomCode) params.set("room", roomCode);
+      ws = new WebSocket(`${proto}//${location.host}/ws?${params}`);
+      setStatus("Verbinde…", false);
+
+      ws.addEventListener("open", () => setStatus("Verbunden", true));
+
+      ws.addEventListener("message", (ev) => {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === "join") {
+          roomCode = msg.room;
+          const u = new URL(location.href);
+          u.searchParams.set("room", roomCode);
+          history.replaceState(null, "", u);
+          updateJoinInfo();
+        } else if (msg.type === "state") {
+          prev = new Map();
+          for (const p of current?.players ?? []) prev.set(p.id, { x: p.x, y: p.y });
+          current = msg;
+          lastStateAt = performance.now();
+          updateHud(msg);
+        }
+      });
+
+      ws.addEventListener("close", () => {
+        setStatus("Getrennt — reconnect…", false);
+        reconnectTimer = setTimeout(connect, 1500);
+      });
+      ws.addEventListener("error", () => ws.close());
+    }
+
+    function updateHud(msg) {
+      if (focusOverride === null) {
+        setFocus(msg.phase === "playing" || msg.phase === "countdown");
+      }
+
+      const timerText = msg.phase === "countdown"
+        ? `Start in ${Math.max(1, msg.timeLeft)}`
+        : formatTime(msg.timeLeft);
+      el("roundInfo").textContent = `Runde ${msg.round}`;
+      el("timer").textContent = timerText;
+      el("hudTimer").textContent = timerText;
+
+      const overlay = el("overlay");
+      const title = el("overlayTitle");
+      const text = el("overlayText");
+      el("newRound").hidden = msg.phase !== "finished";
+
+      if (msg.phase === "lobby") {
+        overlay.classList.add("show");
+        title.textContent = "Warte auf Spieler…";
+        text.textContent = "QR scannen oder join-URL auf dem Controller öffnen";
+      } else if (msg.phase === "countdown") {
+        overlay.classList.add("show");
+        title.textContent = String(Math.max(1, msg.timeLeft));
+        text.textContent = "Machen Sie sich bereit!";
+      } else if (msg.phase === "finished") {
+        overlay.classList.add("show");
+        title.textContent = msg.winnerName ? `🏆 ${msg.winnerName} gewinnt!` : "Runde beendet";
+        text.textContent = "Neue Runde für Revanche starten";
+      } else {
+        overlay.classList.remove("show");
+      }
+
+      renderScores(msg.players, msg.winnerId);
+    }
+
+    function renderScores(players, winnerId) {
+      const sorted = [...players].sort((a, b) => b.score - a.score);
+      const list = el("scores");
+      if (sorted.length === 0) {
+        list.innerHTML = '<li class="empty">Warte auf Spieler…</li>';
+      } else {
+        list.innerHTML = sorted.map((p) =>
+          `<li class="${p.id === winnerId ? "winner" : ""}"><span class="swatch" style="background:${p.color}"></span>` +
+          `<span>${escapeHtml(p.name)}</span><span class="score">${p.score}</span></li>`
+        ).join("");
+      }
+      el("hudScores").innerHTML = sorted.map((p) =>
+        `<span class="pill"><span class="swatch" style="background:${p.color}"></span>` +
+        `${escapeHtml(p.name)} <strong>${p.score}</strong></span>`
+      ).join("");
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, (c) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[c]));
+    }
+
+    function draw(now) {
+      const w = canvas.width, h = canvas.height;
+      ctx.fillStyle = "#0b1220";
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.strokeStyle = "#142139";
+      ctx.lineWidth = 1;
+      for (let x = 0; x <= w; x += 80) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); }
+      for (let y = 0; y <= h; y += 80) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
+
+      for (const orb of current?.orbs ?? []) {
+        const glow = ctx.createRadialGradient(orb.x, orb.y, 2, orb.x, orb.y, 26);
+        glow.addColorStop(0, "#fef08a");
+        glow.addColorStop(0.5, "#eab308aa");
+        glow.addColorStop(1, "#eab30800");
+        ctx.fillStyle = glow;
+        ctx.beginPath(); ctx.arc(orb.x, orb.y, 26, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#fde047";
+        ctx.beginPath(); ctx.arc(orb.x, orb.y, 14, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#fffbeb";
+        ctx.beginPath(); ctx.arc(orb.x - 4, orb.y - 4, 4, 0, Math.PI * 2); ctx.fill();
+      }
+
+      for (const pulse of current?.pulses ?? []) {
+        const age = (current.tick - pulse.tick) / 10;
+        ctx.strokeStyle = pulse.color;
+        ctx.globalAlpha = Math.max(0, 1 - age);
+        ctx.lineWidth = 5;
+        ctx.beginPath(); ctx.arc(pulse.x, pulse.y, PULSE_RADIUS * age, 0, Math.PI * 2); ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+
+      const alpha = Math.min(1, Math.max(0, (now - lastStateAt) / 50));
+      for (const p of current?.players ?? []) {
+        const old = prev.get(p.id) ?? p;
+        const x = old.x + (p.x - old.x) * alpha;
+        const y = old.y + (p.y - old.y) * alpha;
+
+        if (p.cooldownTicks > 0) {
+          ctx.strokeStyle = "#ffffff55";
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(x, y, 31, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - p.cooldownTicks / 50));
+          ctx.stroke();
+        }
+
+        ctx.beginPath();
+        ctx.arc(x, y, 24, 0, Math.PI * 2);
+        ctx.fillStyle = p.color;
+        ctx.fill();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = "#ffffff44";
+        ctx.stroke();
+
+        ctx.fillStyle = "#071018";
+        ctx.font = "bold 14px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(String(p.score), x, y);
+
+        ctx.fillStyle = "#e5eefb";
+        ctx.font = "14px system-ui, sans-serif";
+        ctx.textBaseline = "top";
+        ctx.fillText(escapeHtml(p.name), x, y + 30);
+      }
+
+      if (roomCode && roomCode !== "----" && !document.body.classList.contains("focus")) {
+        ctx.fillStyle = "#3a5378";
+        ctx.font = "bold 20px system-ui, sans-serif";
+        ctx.textAlign = "right";
+        ctx.textBaseline = "top";
+        ctx.fillText(roomCode, w - 20, 16);
+      }
+
+      requestAnimationFrame(draw);
+    }
+
+    el("joinUrl").addEventListener("input", (e) => renderQR(e.target.value));
+    el("qrToggle").addEventListener("click", () => {
+      const card = el("joinCard");
+      card.hidden = !card.hidden;
+      el("qrToggle").textContent = card.hidden ? "QR einblenden" : "QR ausblenden";
+    });
+    el("focusToggle").addEventListener("click", () => {
+      focusOverride = !document.body.classList.contains("focus");
+      setFocus(focusOverride);
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key.toLowerCase() === "f") {
+        focusOverride = !document.body.classList.contains("focus");
+        setFocus(focusOverride);
+      }
+    });
+    el("fullscreen").addEventListener("click", () => {
+      if (document.fullscreenElement) document.exitFullscreen();
+      else document.documentElement.requestFullscreen?.();
+    });
+    el("newRound").addEventListener("click", () => {
+      if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "start_round" }));
+    });
+
+    function isLocalOrLan(hostname) {
+      return hostname === "localhost" || /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(hostname);
+    }
+
+    function refreshHostInfo() {
+      fetch("/api/info")
+        .then((r) => r.json())
+        .then((info) => {
+          if (isLocalOrLan(location.hostname) && info.advertisedHost) {
+            advertisedHost = info.advertisedHost;
+          }
+          updateJoinInfo();
+        })
+        .catch(() => {});
+    }
+
+    el("refreshIp").addEventListener("click", refreshHostInfo);
+
+    refreshHostInfo();
+    updateJoinInfo();
+    connect();
+    requestAnimationFrame(draw);
+  </script>
+</body>
+</html>

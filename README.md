@@ -20,20 +20,20 @@
 | - Scoreboard  |   |   Haptik      |
 +---------------+   +---------------+
 
-phone-party-server/
+gameathome/
 ├── README.md
 ├── package.json
 ├── bunfig.toml
 ├── src/
-│   ├── server.ts            # Bun.serve(), WS-Upgrade, Room-Registry, Tick-Loop
+│   ├── server.ts            # Bun.serve(), WS-Upgrade, Room-Registry, Tick-Loop, Static
 │   ├── game/
-│   │   ├── engine.ts        # Authoritative Logik, Kollisionen, Runden
+│   │   ├── engine.ts        # Authoritative Logik, Kollisionen, Input-Queue
 │   │   └── rooms.ts         # Lobby, Reconnect-Grace, Host-Bindung
 │   └── protocol/
-│       └── messages.ts      # Shared Types / Encoding
+│       └── messages.ts      # Shared Types / Parsing / Encoding
 └── public/
-    ├── tv/                  # Browser-Bildschirm (HTML/TS/Canvas)
-    └── pad/                 # Smartphone-Controller (HTML/TS/Touch-UI)
+    ├── tv/                  # Browser-Bildschirm (Canvas, Raumcode, QR, Scoreboard)
+    └── pad/                 # Smartphone-Controller (Joystick, ACTION, Haptik, Ping)
 
     
 
@@ -49,4 +49,54 @@ Kern-Features (MVP)
 • Lokale Persistenz: Highscores/Stats optional in SQLite (bun:sqlite) oder im Speicher für schnelle Sessions.
 • Hotspot-Fallback: Betrieb komplett offline im mobilen Hotspot ohne Router.
 
+## Spiel: Orb Rush (fertig spielbar)
 
+- **Ziel:** In 60 Sekunden möglichst viele goldene Orbs sammeln (Berührung = +1 Punkt).
+- **ACTION / STOSS** (2,5 s Abklingzeit): sammelt alle Orbs im Umkreis von 100 px ein, stößt andere Spieler zurück und klaut bei einem Treffer 1 Punkt vom Gegner.
+- **Ablauf:** Erster Controller startet automatisch den 3-Sekunden-Countdown der Runde 1. Nach Ablauf der Zeit zeigt der TV den Sieger; mit **„Neue Runde starten"** geht's direkt weiter (Punkte zurückgesetzt, Spieler bleiben im Raum).
+- **TV-Fokus:** Während Countdown/Runde blendet der TV QR, Regeln und Seitenleiste aus und stellt die Arena großflächig in den Vordergrund (nur kompakter Timer + Scoreboard als Overlay). In Lobby und nach Rundenende erscheint die Übersicht automatisch wieder; manuell per **„Fokus (F)"** oder Taste `F` umschaltbar.
+- **Bedienung:** TV-Browser = Bildschirm (`/tv`), Handy = Controller (`/pad?room=XXXX` oder QR), Joystick zum Bewegen, STOSS-Button für die Welle.
+
+## Starten (Termux / Android)
+
+Voraussetzung: Bun 1.5 (`bun --version`).
+
+```sh
+bun install
+bun run start          # http://<handy-ip>:3000/tv  und  /pad?room=XXXX
+```
+
+- TV: `/tv` oder `/tv?room=ABCD` (neuer Raumcode wird automatisch erzeugt und als QR angezeigt)
+- Controller: `/pad?room=ABCD` (oder QR vom TV scannen)
+- API: `/api/room?code=ABCD`, `/health`
+- Build + Typecheck: `bun x tsc --noEmit && bun build ./src/server.ts --compile --outfile ./dist/party-server`
+
+Hinweis fürs eigene Handy: `127.0.0.1` funktioniert nur lokal auf dem Host-Gerät. Die LAN-IP wird über `/api/info` automatisch in den QR-Code eingetragen; mit `/diag` lässt sich die Erreichbarkeit vom zweiten Gerät prüfen.
+
+**Beste Low-Latency-Option für mehrere Handys: Mobile Hotspot vom Host-Handy**
+- Auf dem Host-Handy „Mobiler Hotspot" aktivieren (nicht ein fremdes/gäste-WLAN nutzen).
+- Alle anderen Handys mit diesem Hotspot verbinden.
+- Da der Server auf dem Hotspot-Gerät selbst läuft (~5–15 ms Latenz), greift die Geräteisolation des Hotspots nicht für den Host.
+- Neue Hotspot-IP wird von `/api/info` automatisch erkannt; bei laufender TV-Seite **„IP aktualisieren"** klicken, damit der QR die neue Adresse enthält.
+- Bis zu 10 Spieler-Farben sind vorbereitet; beliebig viele Pads können dem Raum beitreten.
+
+**Wi-Fi Direct** ist aus Termux ohne Root bzw. separate Android-App nicht steuerbar — Mobile Hotspot ist die praktische Alternative mit denselben P2P-Eigenschaften (kein Router/Internet nötig).
+
+**Falls ein fremdes WLAN Geräte isoliert** (zweites Handy lädt die Seite nicht): HTTPS-Tunnel starten, z. B.
+```sh
+ssh -o StrictHostKeyChecking=accept-new -p 443 -R0:127.0.0.1:3000 a.pinggy.io
+```
+Die ausgegebene `https://...`-URL auf beiden Handys öffnen; der QR übernimmt den Tunnel-Host automatisch (kostenlos, 60 min pro Tunnel).
+
+## Aktuell implementiert
+
+- **Orb Rush** als vollständiges Spiel: Orbs, Stoßwelle mit Cooldown & Punktediebstahl, 60-Sekunden-Runden, Countdown, Siegerermittlung, Neue-Runde-Button
+- Authoritativer 20-Hz-Tick, Input-Queue (neuestes Input pro Tick), Spieler- und Orb-Kollisionen
+- Räume, Reconnect-Grace (15 s) inkl. Session-Resume über `?id=`, leere Räume verfallen nach 60 s
+- TV-Canvas mit Interpolation, Timer, Scoreboard, Raumcode + offline QR-Code (LAN-IP automatisch über `/api/info`)
+- Touch-Controller mit Joystick, STOSS-Button + Cooldown-Anzeige, Haptik, Ping-Anzeige und Wake-Lock
+- Ping/Pong und `start_round` über WS
+
+Noch offen (aus der Feature-Liste): binäres Protokoll, SQLite-Persistenz, weitere Spielmodi.
+
+    

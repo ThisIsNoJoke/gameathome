@@ -1,0 +1,1189 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Orb Rush / gameathome: Wie der Partyserver funktioniert – verständlich erklärt für Nicht-Techniker:innen." />
+  <title>Orb Rush — Wie euer Handy zum Controller wird</title>
+  <link rel="stylesheet" href="vendor/reveal/reset.css" />
+  <link rel="stylesheet" href="vendor/reveal/reveal.css" />
+  <link rel="stylesheet" href="css/deck.css" />
+  <link rel="stylesheet" href="vendor/reveal/plugin/highlight/monokai.css" />
+</head>
+<body>
+  <div class="reveal">
+    <div class="slides">
+
+      <!-- ============================================================
+           1 · Titel
+           ============================================================ -->
+      <section id="title" class="title-slide">
+        <div class="title-copy">
+          <span class="chip">gameathome · Orb Rush</span>
+          <h1>Euer Handy wird zum <span class="grad">Controller</span></h1>
+          <p class="subtitle">
+            Ein Blick hinter die Kulissen unseres Partyspiels – verständlich für alle,
+            die nicht programmieren.
+          </p>
+          <div class="chips">
+            <span class="chip"><span class="dot"></span>Kein Download</span>
+            <span class="chip"><span class="dot"></span>Kein Konto</span>
+            <span class="chip"><span class="dot"></span>Läuft im Zimmer</span>
+          </div>
+          <p class="title-note">Architektur, Regeln &amp; Code – in einfachen Worten erklärt.</p>
+        </div>
+
+        <div class="phone-stage" aria-hidden="true">
+          <span class="orb o1"></span>
+          <span class="orb o2"></span>
+          <span class="orb o3"></span>
+          <span class="orb o4"></span>
+
+          <div class="phone">
+            <div class="phone-notch"></div>
+            <div class="phone-top">
+              <span class="room">ABCD</span>
+              <span>12 ms</span>
+            </div>
+            <div class="phone-score">
+              <span class="gold-dot"></span><b>7</b><span>Punkte</span>
+            </div>
+            <div class="phone-mid">
+              <div class="mini-stick"><div class="mini-knob"></div></div>
+              <div class="mini-action-wrap">
+                <div class="mini-action">STOSS</div>
+                <div class="mini-cd"><i></i></div>
+              </div>
+            </div>
+            <div class="phone-phase"><b>Sammle Orbs!</b><span>00:47</span></div>
+            <div class="phone-foot">Stick: bewegen · STOSS: zuschlagen</div>
+          </div>
+        </div>
+
+        <aside class="notes">
+          <p>Herzlich willkommen! Wir schauen uns heute an, wie unser Partyspiel Orb Rush funktioniert – und zwar ohne, dass ihr programmieren könnt.</p>
+          <p>Am Ende wisst ihr, wie Fernseher, Handy und Server zusammenspielen, warum das Spiel fair bleibt und wieso die Figuren flüssig über den Bildschirm gleiten. Fragen könnt ihr zwischendurch oder am Ende stellen.</p>
+        </aside>
+      </section>
+
+      <!-- ============================================================
+           2 · Das Spiel in 20 Sekunden
+           ============================================================ -->
+      <section id="spiel">
+        <header class="slide-head">
+          <span class="eyebrow">01 · Das Spiel</span>
+          <h2 class="slide-title">Das Spiel in 20 Sekunden</h2>
+          <p class="lead">Ihr braucht keine Anleitung – nur einen Bildschirm, ein Handy und 60 Sekunden.</p>
+        </header>
+
+        <div class="steps">
+          <div class="card step-card tone-cyan fragment fade-up">
+            <span class="step-num">01</span>
+            <span class="icon-badge">📺</span>
+            <h3>TV öffnen</h3>
+            <p>Im Browser den TV-Bildschirm aufrufen: <code>/tv</code>. Dort erscheinen ein Raumcode und ein QR-Code.</p>
+            <span class="step-foot">/tv</span>
+          </div>
+
+          <div class="card step-card tone-gold fragment fade-up">
+            <span class="step-num">02</span>
+            <span class="icon-badge">📱</span>
+            <h3>Handy scannen</h3>
+            <p>QR-Code mit der Kamera scannen – der Browser wird sofort zum Controller. Keine App, kein Konto.</p>
+            <span class="step-foot">/pad?room=ABCD</span>
+          </div>
+
+          <div class="card step-card tone-lime fragment fade-up">
+            <span class="step-num">03</span>
+            <span class="icon-badge">🟡</span>
+            <h3>Orbs sammeln</h3>
+            <p>60 Sekunden lang goldene Orbs berühren. Jeder Orb gibt einen Punkt.</p>
+            <span class="step-foot">60 Sekunden</span>
+          </div>
+
+          <div class="card step-card tone-orange fragment fade-up">
+            <span class="step-num">04</span>
+            <span class="icon-badge">💥</span>
+            <h3>STOSS!</h3>
+            <p>Der große Knopf sammelt Orbs im Umkreis ein, schubst Gegner weg und klaut einen Punkt.</p>
+            <span class="step-foot">2,5 s Abklingzeit</span>
+          </div>
+        </div>
+
+        <div class="callout lime mt-16">
+          <span class="callout-icon">✨</span>
+          <div><b>Keine App. Kein Konto. Keine Installation.</b> Nur ein Browser – auf dem Fernseher, Laptop oder Tablett.</div>
+        </div>
+
+        <aside class="notes">
+          <p>Kurz zum Einstieg: Wer das Spiel noch nicht kennt, kann es in vier Schritten erklären. Erst läuft der TV-Bildschirm, dann wird der QR-Code gescannt, das Handy ist der Controller.</p>
+          <p>Danach sammelt man 60 Sekunden lang goldene Orbs. Und der STOSS-Knopf ist der Trick: Er zieht alle Orbs in der Nähe ein, schubst andere Spieler weg und klaut sogar einen Punkt. Wichtig: keine App installieren, alles läuft im Browser.</p>
+        </aside>
+      </section>
+
+      <!-- ============================================================
+           3 · Drei Geräte, drei Rollen
+           ============================================================ -->
+      <section id="rollen">
+        <header class="slide-head">
+          <span class="eyebrow gold">02 · Die Rollen</span>
+          <h2 class="slide-title">Drei Geräte, drei klare Rollen</h2>
+          <p class="lead">Wie bei einem Gesellschaftsspiel: Bühne, Fernbedienung und Spielleitung.</p>
+        </header>
+
+        <div class="grid g3">
+          <article class="card tone tone-gold role-card">
+            <div class="role-top">
+              <span class="icon-badge">📺</span>
+              <div>
+                <span class="tag">Die Bühne</span>
+                <h3>TV / Browser</h3>
+              </div>
+            </div>
+            <p class="role-desc">Zeigt allen das Spielfeld – groß und aus der Entfernung gut lesbar.</p>
+            <ul>
+              <li>Arena, Orbs &amp; Stoßwellen</li>
+              <li>Timer, Runde &amp; Scoreboard</li>
+              <li>Raumcode + QR-Code zum Beitreten</li>
+            </ul>
+          </article>
+
+          <article class="card tone tone-orange role-card">
+            <div class="role-top">
+              <span class="icon-badge">📱</span>
+              <div>
+                <span class="tag">Die Fernbedienung</span>
+                <h3>Handy / Controller</h3>
+              </div>
+            </div>
+            <p class="role-desc">Sendet nur, was du tun willst – und zeigt dir dein persönliches Feedback.</p>
+            <ul>
+              <li>Joystick für die Richtung</li>
+              <li>STOSS-Knopf mit Abklingleiste</li>
+              <li>Vibration, eigener Punktestand &amp; Ping</li>
+            </ul>
+          </article>
+
+          <article class="card tone tone-cyan role-card">
+            <div class="role-top">
+              <span class="icon-badge">🧠</span>
+              <div>
+                <span class="tag">Die Spielleitung</span>
+                <h3>Host-Handy / Server</h3>
+              </div>
+            </div>
+            <p class="role-desc">Kennt als Einziger den echten Spielstand und entscheidet über alle Regeln.</p>
+            <ul>
+              <li>Startet und rechnet das Spiel</li>
+              <li>20-mal pro Sekunde ein Update</li>
+              <li>Schickt den Spielstand an TV &amp; Handys</li>
+            </ul>
+          </article>
+        </div>
+
+        <div class="callout cyan mt-16">
+          <span class="callout-icon">💡</span>
+          <div><b>Wichtig:</b> Das Handy sagt nur „Ich will nach rechts“. Wo du wirklich bist, entscheidet der Server.</div>
+        </div>
+
+        <aside class="notes">
+          <p>Es gibt drei Mitspieler: Der Fernseher ist die Bühne. Das Handy ist die Fernbedienung. Und auf einem Handy – dem Host-Handy – läuft der Server, also die Spielleitung.</p>
+          <p>Merkt euch diesen Satz: Das Controller-Handy sendet nur Wünsche wie „nach rechts“ oder „STOSS“. Die Spielleitung entscheidet, was wirklich passiert. Das ist der Kern der ganzen Architektur.</p>
+        </aside>
+      </section>
+
+      <!-- ============================================================
+           4 · Architektur
+           ============================================================ -->
+      <section id="architektur">
+        <header class="slide-head">
+          <span class="eyebrow">03 · Architektur</span>
+          <h2 class="slide-title">Der Server ist der Spielleiter</h2>
+          <p class="lead">Ein Gerät im Zimmer rechnet das Spiel – TV und Handys sind über WLAN oder Hotspot mit ihm verbunden.</p>
+        </header>
+
+        <div class="arch">
+          <!-- TV -->
+          <article class="card tone tone-gold side-card">
+            <div class="role-top">
+              <span class="icon-badge">📺</span>
+              <div>
+                <span class="tag">Bühne</span>
+                <h3>TV / Browser</h3>
+              </div>
+            </div>
+            <ul>
+              <li>zeigt Arena, Timer &amp; Scoreboard</li>
+              <li>erzeugt QR-Code mit LAN-Adresse</li>
+              <li>sendet „Neue Runde“ an den Server</li>
+            </ul>
+          </article>
+
+          <!-- Pfeil links -->
+          <div class="flow" aria-hidden="true">
+            <span class="flow-label">Spielstand<br>20× pro Sekunde</span>
+            <svg class="bidir" viewBox="0 0 80 16"><path d="M8 8H72M8 8l7-6M8 8l7 6M72 8l-7-6M72 8l-7 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span class="flow-sub">offene Leitung<br>(WebSocket)</span>
+          </div>
+
+          <!-- Server -->
+          <article class="card server-card">
+            <div class="server-head">
+              <span class="icon-badge">🧠</span>
+              <div>
+                <div class="server-kicker">Host-Smartphone · Bun 1.5</div>
+                <h3>Der Server</h3>
+              </div>
+            </div>
+            <div class="server-parts">
+              <div class="part">
+                <span class="part-icon">🗂️</span>
+                <div><b>Raum-Manager</b><span>Wer ist in welchem Raum? Wer darf zurückkommen?</span></div>
+              </div>
+              <div class="part">
+                <span class="part-icon">🎮</span>
+                <div><b>Spielregeln + 20-Hz-Takt</b><span>Bewegung, Orbs, Stoßwellen, Kollisionen, Rundenzeit</span></div>
+              </div>
+              <div class="part">
+                <span class="part-icon">🔌</span>
+                <div><b>WebSocket + Seiten</b><span>Offene Leitungen, /tv, /pad, /api/info, /health</span></div>
+              </div>
+            </div>
+          </article>
+
+          <!-- Pfeil rechts -->
+          <div class="flow flow-gold" aria-hidden="true">
+            <span class="flow-label">Eingaben<br>20× pro Sekunde</span>
+            <svg class="bidir" viewBox="0 0 80 16"><path d="M8 8H72M8 8l7-6M8 8l7 6M72 8l-7-6M72 8l-7 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span class="flow-sub">Status &amp; Feedback<br>zurück</span>
+          </div>
+
+          <!-- Handys -->
+          <article class="card tone tone-orange side-card">
+            <div class="role-top">
+              <span class="icon-badge">📱</span>
+              <div>
+                <span class="tag">Controller</span>
+                <h3>Handys</h3>
+              </div>
+            </div>
+            <ul>
+              <li>Joystick + STOSS senden Eingaben</li>
+              <li>zeigen Score, Cooldown &amp; Ping</li>
+              <li>verbinden sich per QR oder Raumcode</li>
+            </ul>
+          </article>
+        </div>
+
+        <div class="callout cyan">
+          <span class="callout-icon">🏠</span>
+          <div><b>Alles läuft auf einem Gerät im selben Netz.</b> LAN oder Hotspot – kein Internet, kein Cloud-Server, keine Konten.</div>
+        </div>
+
+        <aside class="notes">
+          <p>Hier seht ihr das ganze Bild. In der Mitte das Host-Handy mit dem Server. Links der Fernseher, rechts die Controller-Handys.</p>
+          <p>Die Pfeile sind die offenen Leitungen, sogenannte WebSockets. Der Server schickt 20-mal pro Sekunde den Spielstand an den Fernseher und an die Handys. Die Handys schicken 20-mal pro Sekunde ihre Eingaben zurück. Alles bleibt im selben Netz – deshalb braucht man kein Internet.</p>
+        </aside>
+      </section>
+
+      <!-- ============================================================
+           5 · Beitritt / QR
+           ============================================================ -->
+      <section id="beitritt">
+        <header class="slide-head">
+          <span class="eyebrow gold">04 · Beitritt</span>
+          <h2 class="slide-title">So kommt ihr rein: QR-Code &amp; Raumcode</h2>
+          <p class="lead">Vom Scannen bis zum ersten Orbsammeln dauert es nur wenige Sekunden.</p>
+        </header>
+
+        <div class="flow-row">
+          <div class="card step-card tone-cyan">
+            <span class="step-num">01</span>
+            <span class="icon-badge">📺</span>
+            <h3>TV fragt den Server</h3>
+            <p>Der TV-Bildschirm bekommt einen 4-stelligen Raumcode und die aktuelle WLAN-Adresse des Host-Handys.</p>
+            <span class="step-foot">Raum: ABCD</span>
+          </div>
+          <span class="arrow" aria-hidden="true">→</span>
+
+          <div class="card step-card tone-gold">
+            <span class="step-num">02</span>
+            <span class="icon-badge">🔳</span>
+            <h3>QR-Code erscheint</h3>
+            <p>Der TV zeichnet den QR-Code direkt im Browser – ganz ohne Internet.</p>
+            <span class="step-foot">offline erzeugt</span>
+          </div>
+          <span class="arrow" aria-hidden="true">→</span>
+
+          <div class="card step-card tone-orange">
+            <span class="step-num">03</span>
+            <span class="icon-badge">📱</span>
+            <h3>Handy scannt &amp; öffnet</h3>
+            <p>Die Kamera öffnet den Browser: <code>/pad?room=ABCD</code>. Keine App, kein Konto, nichts zu installieren.</p>
+            <span class="step-foot">/pad?room=ABCD</span>
+          </div>
+          <span class="arrow" aria-hidden="true">→</span>
+
+          <div class="card step-card tone-lime">
+            <span class="step-num">04</span>
+            <span class="icon-badge">⚡</span>
+            <h3>Leitung steht</h3>
+            <p>Das Handy verbindet sich mit dem Raum. Der erste Controller startet automatisch den Countdown.</p>
+            <span class="step-foot">verbunden</span>
+          </div>
+        </div>
+
+        <div class="two-notes">
+          <div class="callout cyan">
+            <span class="callout-icon">🧭</span>
+            <div><b>Warum nicht „localhost“?</b> Die Adresse <code>127.0.0.1</code> meint immer das Gerät, auf dem man gerade tippt. Damit der QR-Code auf dem Handy funktioniert, trägt der Server automatisch die WLAN- oder Hotspot-Adresse des Hosts ein.</div>
+          </div>
+          <div class="callout">
+            <span class="callout-icon">🛟</span>
+            <div><b>Wenn ein fremdes WLAN blockt:</b> Manche WLANs trennen Geräte voneinander. Dann den Hotspot vom Host-Handy nutzen – oder für die Runde einen kurzen HTTPS-Tunnel öffnen.</div>
+          </div>
+        </div>
+
+        <aside class="notes">
+          <p>Der Beitritt ist absichtlich einfach. Der Fernseher zeigt einen Raumcode und einen QR-Code. Der QR-Code wird direkt im Browser erzeugt, also ohne Internet.</p>
+          <p>Wichtig ist die Adresse: „localhost“ würde auf dem Handy bedeuten „dieses Handy hier“ – und da läuft der Server nicht. Deshalb erkennt der Server die WLAN- oder Hotspot-Adresse des Hosts automatisch und packt sie in den QR-Code. Falls ein fremdes WLAN die Geräte trennt, hilft ein Hotspot oder ein kurzer Tunnel.</p>
+        </aside>
+      </section>
+
+      <!-- ============================================================
+           6 · WebSocket
+           ============================================================ -->
+      <section id="websocket">
+        <header class="slide-head">
+          <span class="eyebrow">05 · Verbindung</span>
+          <h2 class="slide-title">Warum eine „offene Leitung“?</h2>
+          <p class="lead">Stellt euch eine WebSocket-Verbindung wie eine Telefonleitung vor, die man einmal aufbaut und dann offen lässt.</p>
+        </header>
+
+        <div class="grid g2">
+          <article class="card tone tone-rose compare-card">
+            <span class="tag">Normale Webseite</span>
+            <h3>Klingeln – fragen – auflegen</h3>
+            <p>Für jedes neue Bild fragt der Browser den Server. Das ist, als müsste man für jeden Satz einen neuen Brief schreiben.</p>
+            <div class="compare-visual">
+              <div class="slow-line" aria-hidden="true">
+                <span class="node">Browser</span>
+                <span class="arrow">→</span>
+                <span class="node">Anfrage</span>
+                <span class="arrow">→</span>
+                <span class="node">Server</span>
+                <span class="arrow">→</span>
+                <span class="node">Antwort</span>
+              </div>
+            </div>
+          </article>
+
+          <article class="card tone tone-cyan compare-card">
+            <span class="tag">WebSocket</span>
+            <h3>Die Leitung bleibt offen</h3>
+            <p>Handy, TV und Server bleiben dauerhaft verbunden. Jede Seite kann sofort etwas schicken – ohne neu zu fragen.</p>
+            <div class="compare-visual" aria-hidden="true">
+              <div class="live-wire"></div>
+              <div class="live-nodes">
+                <span class="node"><span class="live-dot"></span>TV</span>
+                <span class="node"><span class="live-dot"></span>Server</span>
+                <span class="node"><span class="live-dot"></span>Handys</span>
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <div class="callout lime mt-16">
+          <span class="callout-icon">⚡</span>
+          <div><b>Deshalb fühlt sich der Controller sofort an:</b> Eine Eingabe ist nur wenige Millisekunden unterwegs – ohne dass jemand eine Seite neu laden muss.</div>
+        </div>
+
+        <aside class="notes">
+          <p>Vielleicht fragt sich die eine oder der andere, warum man nicht einfach eine normale Webseite nimmt. Bei einer normalen Webseite fragt der Browser immer wieder neu nach: „Gibt es was Neues?“ Das ist wie für jeden Satz einen Brief zu schreiben.</p>
+          <p>WebSocket ist wie ein Telefonat: Einmal verbunden, bleibt die Leitung offen. Beide Seiten können sofort sprechen. Deshalb reagiert der Controller ohne spürbare Verzögerung.</p>
+        </aside>
+      </section>
+
+      <!-- ============================================================
+           7 · Takt / Herzschlag
+           ============================================================ -->
+      <section id="takt">
+        <header class="slide-head">
+          <span class="eyebrow lime">06 · Taktgeber</span>
+          <h2 class="slide-title">Der Herzschlag: 20-mal pro Sekunde</h2>
+          <p class="lead">Der Server rechnet nicht ständig, sondern in einem festen Takt – wie ein Metronom.</p>
+        </header>
+
+        <div class="heartbeat-top">
+          <div class="metric-inline">
+            <div class="hb-metric"><b>20 Hz</b><span>Takte pro Sekunde</span></div>
+            <div class="hb-metric"><b>50 ms</b><span>pro Takt</span></div>
+          </div>
+          <div class="hb-note">1 Sekunde = 20 Takte<br>jeder Balken = ein Takt</div>
+        </div>
+
+        <div class="tick-bar" aria-hidden="true">
+          <span class="tick"></span><span class="tick"></span><span class="tick"></span><span class="tick"></span><span class="tick"></span>
+          <span class="tick"></span><span class="tick"></span><span class="tick"></span><span class="tick"></span><span class="tick"></span>
+          <span class="tick"></span><span class="tick"></span><span class="tick"></span><span class="tick"></span><span class="tick"></span>
+          <span class="tick"></span><span class="tick"></span><span class="tick"></span><span class="tick"></span><span class="tick"></span>
+        </div>
+        <div class="tick-scale" aria-hidden="true">
+          <span>0 ms</span><span>250 ms</span><span>500 ms</span><span>750 ms</span><span>1000 ms</span>
+        </div>
+
+        <div class="tick-steps">
+          <div class="tick-step">
+            <div class="ts-head"><span class="ts-num">1</span><span class="ts-icon">📥</span></div>
+            <b>Eingaben lesen</b>
+            <span>Von jedem Spieler zählt nur die neueste Bewegung.</span>
+          </div>
+          <div class="tick-step">
+            <div class="ts-head"><span class="ts-num">2</span><span class="ts-icon">🕹️</span></div>
+            <b>Bewegen</b>
+            <span>Richtung anwenden und am Arena-Rand stoppen.</span>
+          </div>
+          <div class="tick-step">
+            <div class="ts-head"><span class="ts-num">3</span><span class="ts-icon">🟡</span></div>
+            <b>Orbs &amp; STOSS</b>
+            <span>Einsammeln, Treffer prüfen, Punkte vergeben.</span>
+          </div>
+          <div class="tick-step">
+            <div class="ts-head"><span class="ts-num">4</span><span class="ts-icon">↔️</span></div>
+            <b>Zusammenstoß</b>
+            <span>Spieler, die sich überlappen, sanft auseinanderschieben.</span>
+          </div>
+          <div class="tick-step">
+            <div class="ts-head"><span class="ts-num">5</span><span class="ts-icon">📡</span></div>
+            <b>Senden &amp; Zeit</b>
+            <span>Spielstand an TV und Handys – und die Rundenzeit prüfen.</span>
+          </div>
+        </div>
+
+        <div class="callout cyan mt-16">
+          <span class="callout-icon">🥁</span>
+          <div><b>Warum 20-mal pro Sekunde?</b> Das ist schnell genug für ein direktes Spielgefühl – und sparsam genug, dass jedes Handy mithalten kann.</div>
+        </div>
+
+        <aside class="notes">
+          <p>Der Server arbeitet wie ein Metronom: 20-mal pro Sekunde. Ein Takt dauert also 50 Millisekunden. Im Bild seht ihr 20 kleine Balken – das ist eine Sekunde.</p>
+          <p>In jedem Takt passiert immer dasselbe: Eingaben lesen, bewegen, Orbs und STOSS prüfen, Zusammenstöße auflösen, Spielstand verschicken und die Zeit prüfen. Weil das so regelmäßig passiert, sind alle Geräte immer auf dem gleichen Stand.</p>
+        </aside>
+      </section>
+
+      <!-- ============================================================
+           8 · Regeln
+           ============================================================ -->
+      <section id="regeln">
+        <header class="slide-head">
+          <span class="eyebrow gold">07 · Spielregeln</span>
+          <h2 class="slide-title">Die Regeln von Orb Rush</h2>
+          <p class="lead">Alles, was der Server in jedem Takt prüft – in fünf einfachen Sätzen.</p>
+        </header>
+
+        <div class="rules-layout">
+          <div class="rule-list">
+            <div class="rule-item tone-gold">
+              <span class="rule-ico">🟡</span>
+              <p><b>Orbs sammeln:</b> Berührung gibt <em>+1 Punkt</em>.</p>
+            </div>
+            <div class="rule-item tone-orange">
+              <span class="rule-ico">💥</span>
+              <p><b>STOSS:</b> sammelt alle Orbs im Umkreis von 100 px, schubst Gegner weg und klaut <em>1 Punkt</em>.</p>
+            </div>
+            <div class="rule-item tone-cyan">
+              <span class="rule-ico">⚡</span>
+              <p><b>Abklingzeit:</b> Nach einem STOSS dauert es <em>2,5 Sekunden</em> bis zum nächsten.</p>
+            </div>
+            <div class="rule-item tone-lime">
+              <span class="rule-ico">⏱️</span>
+              <p><b>Runde:</b> 3 Sekunden Countdown, dann <em>60 Sekunden</em> Spielzeit.</p>
+            </div>
+            <div class="rule-item tone-rose">
+              <span class="rule-ico">🏆</span>
+              <p><b>Sieg:</b> Wer am Ende die meisten Punkte hat, gewinnt. Danach: Revanche per Knopfdruck.</p>
+            </div>
+          </div>
+
+          <div class="arena-wrap">
+            <svg viewBox="0 0 480 360" role="img" aria-label="Spielfeld-Diagramm: Ein Spieler in der Mitte zieht mit einer Stoßwelle Orbs im Umkreis ein und schiebt einen Gegner weg.">
+              <defs>
+                <radialGradient id="ringFill" cx="50%" cy="50%" r="50%">
+                  <stop offset="0%" stop-color="#22d3ee" stop-opacity="0.02" />
+                  <stop offset="72%" stop-color="#22d3ee" stop-opacity="0.10" />
+                  <stop offset="100%" stop-color="#22d3ee" stop-opacity="0.03" />
+                </radialGradient>
+                <radialGradient id="orbFill" cx="35%" cy="30%" r="70%">
+                  <stop offset="0%" stop-color="#fef9c3" />
+                  <stop offset="55%" stop-color="#fde047" />
+                  <stop offset="100%" stop-color="#eab308" />
+                </radialGradient>
+                <marker id="arrowHead" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                  <path d="M 0 0 L 10 5 L 0 10 z" fill="#f97316" />
+                </marker>
+              </defs>
+
+              <rect x="1" y="1" width="478" height="358" rx="22" fill="#0b1220" stroke="#243452" stroke-width="2" />
+
+              <!-- dezentes Raster -->
+              <g stroke="#142139" stroke-width="1">
+                <line x1="80" y1="2" x2="80" y2="358" /><line x1="160" y1="2" x2="160" y2="358" />
+                <line x1="240" y1="2" x2="240" y2="358" /><line x1="320" y1="2" x2="320" y2="358" />
+                <line x1="400" y1="2" x2="400" y2="358" />
+                <line x1="2" y1="90" x2="478" y2="90" /><line x1="2" y1="180" x2="478" y2="180" />
+                <line x1="2" y1="270" x2="478" y2="270" />
+              </g>
+
+              <!-- Beschriftung oben links -->
+              <text x="22" y="36" font-size="13" font-weight="800" letter-spacing="1.6" fill="#22d3ee">STOSS-RADIUS</text>
+              <text x="22" y="61" font-size="22" font-weight="800" fill="#ffffff">100 px</text>
+
+              <!-- Stoßradius -->
+              <circle cx="150" cy="228" r="100" fill="url(#ringFill)" stroke="#22d3ee" stroke-width="2" stroke-dasharray="7 7" />
+
+              <!-- Orbs im Radius -->
+              <circle cx="205" cy="278" r="11" fill="url(#orbFill)" />
+              <circle cx="100" cy="200" r="11" fill="url(#orbFill)" />
+              <circle cx="118" cy="286" r="11" fill="url(#orbFill)" />
+
+              <!-- Orb außerhalb -->
+              <circle cx="404" cy="300" r="10" fill="#eab308" opacity="0.35" />
+              <text x="404" y="270" text-anchor="middle" font-size="12.5" fill="#7f94b6">außerhalb</text>
+
+              <!-- Gegner + Rückstoß -->
+              <circle cx="214" cy="160" r="25" fill="#f97316" stroke="#ffedd5" stroke-width="2.5" />
+              <text x="214" y="165" text-anchor="middle" font-size="12" font-weight="800" fill="#3b1304">GEGNER</text>
+              <line x1="238" y1="144" x2="314" y2="106" stroke="#f97316" stroke-width="4" stroke-linecap="round" marker-end="url(#arrowHead)" />
+              <text x="308" y="90" font-size="14" font-weight="700" fill="#fdba74">Gegner wegschubsen</text>
+
+              <!-- Spieler -->
+              <circle cx="150" cy="228" r="27" fill="#22d3ee" stroke="#d6fbff" stroke-width="3" />
+              <text x="150" y="233" text-anchor="middle" font-size="14" font-weight="900" fill="#06202b">DU</text>
+
+              <!-- Legende unten -->
+              <circle cx="32" cy="338" r="6" fill="url(#orbFill)" />
+              <text x="46" y="343" font-size="14" font-weight="700" fill="#fde047">Orbs im Kreis = +1 Punkt</text>
+            </svg>
+            <p class="arena-caption">So wirkt der STOSS: Alles im Kreis wird eingesammelt, der Gegner fliegt nach außen.</p>
+          </div>
+        </div>
+
+        <aside class="notes">
+          <p>Das sind die Regeln in fünf Sätzen. Wichtig für das Verständnis der Technik ist der STOSS: Er wirkt wie ein Kreis um die Spielfigur mit 100 Pixeln Radius. Alles, was in diesem Kreis liegt, wird eingesammelt – Orbs geben Punkte, Gegner werden weggeschoben und verlieren einen Punkt an dich.</p>
+          <p>Die 2,5 Sekunden Abklingzeit sorgen dafür, dass man den STOSS nicht ständig drücken kann. Und eine Runde dauert 60 Sekunden.</p>
+        </aside>
+      </section>
+
+      <!-- ============================================================
+           9 · Fairness
+           ============================================================ -->
+      <section id="fairness">
+        <header class="slide-head">
+          <span class="eyebrow lime">08 · Fairness</span>
+          <h2 class="slide-title">Warum Schummeln kaum geht</h2>
+          <p class="lead">Das Handy ist nur eine Fernbedienung – kein Schiedsrichter.</p>
+        </header>
+
+        <div class="grid g3">
+          <article class="card tone tone-cyan fair-card fragment fade-up">
+            <span class="icon-badge">📨</span>
+            <h3>Handy sendet nur Wünsche</h3>
+            <p>„Ich will nach rechts“ oder „STOSS gedrückt“. Position, Punkte oder Sieg kann das Handy nicht einfach behaupten.</p>
+          </article>
+
+          <article class="card tone tone-gold fair-card fragment fade-up">
+            <span class="icon-badge">⚖️</span>
+            <h3>Server entscheidet alles</h3>
+            <p>Ob ein Orb berührt wurde, wer getroffen wird und wie schnell jemand laufen darf: Das rechnet der Server selbst.</p>
+          </article>
+
+          <article class="card tone tone-lime fair-card fragment fade-up">
+            <span class="icon-badge">⏱️</span>
+            <h3>Eine Eingabe pro Takt</h3>
+            <p>Von jedem Spieler zählt pro Takt nur die neueste Eingabe. Schnelleres Senden bringt niemanden schneller voran.</p>
+          </article>
+        </div>
+
+        <div class="callout mt-16 fair-quote">
+          <span class="quote-mark">🔒</span>
+          <div><b>Wer im Browser etwas manipuliert, ändert nur die eigene Anzeige</b> – nicht den Spielstand auf dem Server. Ganz unmöglich ist Schummeln zwar nie, aber deutlich schwerer als in einem Spiel, das jedem Handy einfach glaubt.</div>
+        </div>
+
+        <aside class="notes">
+          <p>Ein häufiger Gedanke bei Browserspielen ist: Kann man da nicht einfach schummeln? Hier ist die Antwort: Es ist ziemlich schwer. Das Handy darf nämlich nur Wünsche schicken: „Ich will nach rechts“ oder „ich drücke STOSS“.</p>
+          <p>Ob das legal ist, wo die Figur landet, ob ein Orb berührt wurde und wer einen Punkt verliert – das entscheidet der Server. Und pro Takt wird nur die neueste Eingabe pro Spieler berücksichtigt. Wer also hundert Nachrichten pro Sekunde schickt, wird davon nicht schneller. Ganz dicht ist das nie, aber viel fairer als die Alternative.</p>
+        </aside>
+      </section>
+
+      <!-- ============================================================
+           10 · Reconnect
+           ============================================================ -->
+      <section id="reconnect">
+        <header class="slide-head">
+          <span class="eyebrow">09 · Verbindung halten</span>
+          <h2 class="slide-title">Niemand fliegt sofort raus</h2>
+          <p class="lead">Kurze WLAN-Hänger, ein gesperrtes Display oder ein Reload sind kein Drama.</p>
+        </header>
+
+        <div class="metrics">
+          <div class="card metric tone tone-cyan">
+            <span class="big">15 s</span>
+            <h3>Platz reserviert</h3>
+            <p>Bricht die Verbindung ab, bleibt dein Spieler 15 Sekunden an Ort und Stelle stehen – mit Punkten.</p>
+          </div>
+          <div class="card metric tone tone-gold">
+            <span class="big">1,5 s</span>
+            <h3>Neuer Versuch</h3>
+            <p>TV und Controller versuchen automatisch, sich neu zu verbinden.</p>
+          </div>
+          <div class="card metric tone tone-lime">
+            <span class="big">60 s</span>
+            <h3>Leere Räume</h3>
+            <p>Erst wenn 60 Sekunden niemand mehr im Raum ist, wird der Raum aufgeräumt.</p>
+          </div>
+          <div class="card metric tone tone-violet">
+            <span class="big">4</span>
+            <h3>Zeichen Raumcode</h3>
+            <p>Kurz und gut lesbar – ohne 0/O und 1/I, damit man sich beim Vorlesen nicht vertut.</p>
+          </div>
+        </div>
+
+        <div class="reconnect-visual">
+          <div class="rv-step warn">
+            <span class="rv-ico">📴</span>
+            <div><b>Verbindung weg</b>z. B. Display-Lock oder WLAN-Hänger</div>
+          </div>
+          <span class="arrow" aria-hidden="true">→</span>
+          <div class="rv-step">
+            <span class="rv-ico">⏳</span>
+            <div><b>15 s Gnadenfrist</b>Der Server hält den Platz warm.</div>
+          </div>
+          <span class="arrow" aria-hidden="true">→</span>
+          <div class="rv-step good">
+            <span class="rv-ico">✅</span>
+            <div><b>Zurück im Spiel</b>Gleiche Spielfigur, gleiche Punkte.</div>
+          </div>
+        </div>
+
+        <div class="callout lime mt-16">
+          <span class="callout-icon">🔁</span>
+          <div><b>Beim Neuladen</b> merkt sich das Handy seinen Platz im Raum – du landest automatisch wieder bei deiner Spielfigur.</div>
+        </div>
+
+        <aside class="notes">
+          <p>Beim Spielen mit Handys passiert es ständig: Das Display sperrt, das WLAN wackelt, jemand lädt die Seite neu. Damit man deshalb nicht sofort aus dem Spiel fliegt, gibt es eine Gnadenfrist.</p>
+          <p>15 Sekunden lang bleibt der Platz reserviert. Das Handy und der Fernseher versuchen automatisch alle 1,5 Sekunden, sich neu zu verbinden. Wenn du zurückkommst, geht es mit derselben Spielfigur und denselben Punkten weiter. Und leere Räume werden nach 60 Sekunden aufgeräumt.</p>
+        </aside>
+      </section>
+
+      <!-- ============================================================
+           11 · TV / Interpolation
+           ============================================================ -->
+      <section id="tv">
+        <header class="slide-head">
+          <span class="eyebrow gold">10 · TV-Bild</span>
+          <h2 class="slide-title">Flüssiges Bild trotz 20 Hz</h2>
+          <p class="lead">Der Server liefert 20 Stände pro Sekunde. Der Bildschirm zeichnet viel mehr Bilder – und rechnet dazwischen.</p>
+        </header>
+
+        <div class="card interp-demo">
+          <div class="interp-caption">
+            <span><b>Takt 1:</b> Server schickt den echten Stand</span>
+            <span class="right">… 50 ms später: Takt 2</span>
+          </div>
+          <div class="interp-track" aria-hidden="true">
+            <span class="real-dot left"></span>
+            <span class="ghost-dot g1"></span>
+            <span class="ghost-dot g2"></span>
+            <span class="ghost-dot g3"></span>
+            <span class="real-dot right"></span>
+          </div>
+          <div class="interp-legend">
+            <span><i class="legend-dot real"></i>echter Stand – 20-mal pro Sekunde</span>
+            <span><i class="legend-dot ghost"></i>vom TV dazwischengerechnet – bei jedem Bildschirm-Aufbau</span>
+          </div>
+        </div>
+
+        <div class="grid g2 interp-cards">
+          <article class="card tone tone-cyan">
+            <h3>🖥️ Server: 20 echte Stände</h3>
+            <p>Jeder Stand sagt: „So stehen die Figuren jetzt.“ Der Server muss nicht mehr liefern, damit das Spiel fair bleibt.</p>
+          </article>
+          <article class="card tone tone-gold">
+            <h3>✨ TV: sanfte Zwischenbilder</h3>
+            <p>Der Bildschirm bewegt jede Figur in kleinen Schritten vom alten zum neuen Stand – wie Zwischenbilder beim Daumenkino.</p>
+          </article>
+        </div>
+
+        <div class="callout cyan mt-16">
+          <span class="callout-icon">👁️</span>
+          <div><b>Die 20 echten Stände bleiben die Wahrheit</b> – die Zwischenbilder sind nur fürs Auge.</div>
+        </div>
+
+        <aside class="notes">
+          <p>Der Server rechnet nur 20-mal pro Sekunde. Trotzdem wirkt das Spiel auf dem Fernseher flüssig. Wie passt das zusammen?</p>
+          <p>Der TV merkt sich den alten und den neuen Stand. Zwischen diesen beiden Ständen rechnet er bei jedem neuen Bildschirm-Aufbau eine Zwischenposition aus – so wie beim Daumenkino, wo zwischen zwei gezeichneten Bildern weitere Bilder entstehen. Das nennt man Interpolation. Der Server bleibt dadurch schlank, und für eure Augen sieht es trotzdem weich aus.</p>
+        </aside>
+      </section>
+
+      <!-- ============================================================
+           12 · Controller
+           ============================================================ -->
+      <section id="controller">
+        <header class="slide-head">
+          <span class="eyebrow orange">11 · Controller</span>
+          <h2 class="slide-title">Das Handy als Controller</h2>
+          <p class="lead">Auspacken, Browser öffnen, fertig. Der Joystick fühlt sich an wie eine echte Fernbedienung.</p>
+        </header>
+
+        <div class="controller-layout">
+          <div class="demo-phone-stage" aria-hidden="true">
+            <div class="phone">
+              <div class="phone-notch"></div>
+              <div class="phone-top">
+                <span class="room">ABCD</span>
+                <span>9 ms</span>
+              </div>
+              <div class="phone-score">
+                <span class="gold-dot"></span><b>3</b><span>Punkte</span>
+              </div>
+              <div class="phone-mid">
+                <div class="mini-stick"><div class="mini-knob"></div></div>
+                <div class="mini-action-wrap">
+                  <div class="mini-action">STOSS</div>
+                  <div class="mini-cd"><i></i></div>
+                </div>
+              </div>
+              <div class="phone-phase"><b>Sammle Orbs!</b><span>00:31</span></div>
+              <div class="phone-foot">Stick: bewegen · STOSS: zuschlagen</div>
+            </div>
+          </div>
+
+          <div>
+            <div class="feature-grid">
+              <article class="card tone tone-cyan">
+                <div class="feature-head">
+                  <span class="icon-badge">🕹️</span>
+                  <h3>Joystick</h3>
+                </div>
+                <p>Finger aufsetzen und ziehen. Weiter ziehen heißt schneller laufen – bis zur erlaubten Höchstgeschwindigkeit.</p>
+              </article>
+              <article class="card tone tone-orange">
+                <div class="feature-head">
+                  <span class="icon-badge">💥</span>
+                  <h3>STOSS-Knopf</h3>
+                </div>
+                <p>Großer Knopf mit Abklingleiste. Ist er grau, musst du noch kurz warten.</p>
+              </article>
+              <article class="card tone tone-lime">
+                <div class="feature-head">
+                  <span class="icon-badge">📳</span>
+                  <h3>Vibration</h3>
+                </div>
+                <p>Kurzes Feedback beim Drücken – und immer, wenn du einen Punkt holst.</p>
+              </article>
+              <article class="card tone tone-violet">
+                <div class="feature-head">
+                  <span class="icon-badge">📶</span>
+                  <h3>Ping &amp; Wachbleiben</h3>
+                </div>
+                <p>Alle 2 Sekunden wird die Latenz gemessen. Und der Bildschirm bleibt an, solange du spielst.</p>
+              </article>
+            </div>
+
+            <div class="callout cyan controller-note">
+              <span class="callout-icon">🔗</span>
+              <div><b>Einfach öffnen:</b> <code>/pad?room=XXXX</code> – kein Download, kein Konto. Beim Neuladen merkt sich das Handy seinen Platz im Raum.</div>
+            </div>
+          </div>
+        </div>
+
+        <aside class="notes">
+          <p>Der Controller ist einfach eine Webseite. Man zieht mit dem Finger den Joystick in die Richtung, in die man laufen will. Der STOSS-Knopf ist der große runde Knopf rechts.</p>
+          <p>Das Handy vibriert kurz beim Drücken und wenn man einen Punkt macht. Außerdem zeigt es den Ping an, also wie lange eine Nachricht zum Server braucht. Und es bleiben keine Installationshürden: Link scannen, spielen.</p>
+        </aside>
+      </section>
+
+      <!-- ============================================================
+           13 · Protokoll
+           ============================================================ -->
+      <section id="protokoll" class="msg-slide">
+        <header class="slide-head">
+          <span class="eyebrow">12 · Sprache</span>
+          <h2 class="slide-title">So „sprechen“ die Geräte</h2>
+          <p class="lead">Keine Magie: Es werden kurze Textnachrichten geschickt. Hier sind zwei Beispiele zum Mitlesen.</p>
+        </header>
+
+        <div class="grid g2">
+          <article class="card tone tone-cyan msg-card">
+            <div class="msg-head">
+              <span class="dir">Handy → Server</span>
+              <h3>„Ich will mich bewegen“</h3>
+            </div>
+            <pre class="code-block"><code class="language-json">{ "dx": 0.8, "dy": -0.2,
+  "action": false, "seq": 42 }</code></pre>
+            <div class="plain-box">
+              <span class="plain-title">Auf Deutsch</span>
+              <ul>
+                <li><b>dx / dy</b> – Richtung: 0,8 nach rechts, 0,2 nach oben</li>
+                <li><b>action</b> – STOSS gedrückt? Hier: nein</li>
+                <li><b>seq</b> – „Das ist meine 42. Eingabe“ – so fallen alte oder doppelte Nachrichten auf</li>
+              </ul>
+            </div>
+          </article>
+
+          <article class="card tone tone-gold msg-card">
+            <div class="msg-head">
+              <span class="dir">Server → TV</span>
+              <h3>„So sieht es jetzt aus“</h3>
+            </div>
+            <pre class="code-block"><code class="language-json">{ "type": "state", "tick": 120,
+  "phase": "playing", "timeLeft": 47,
+  "players": [...], "orbs": [...] }</code></pre>
+            <div class="plain-box">
+              <span class="plain-title">Auf Deutsch</span>
+              <ul>
+                <li><b>tick</b> – der wievielte Server-Schritt gerade läuft</li>
+                <li><b>phase / timeLeft</b> – wir spielen noch 47 Sekunden</li>
+                <li><b>players / orbs</b> – alle Positionen, Punkte und Orbs</li>
+              </ul>
+            </div>
+          </article>
+        </div>
+
+        <div class="callout cyan">
+          <span class="callout-icon">💬</span>
+          <div><b>Heute:</b> JSON – lesbarer Text, leicht zu verstehen und zu testen. <b>Später geplant:</b> ein kompaktes Binärformat, das noch schneller und platzsparender ist.</div>
+        </div>
+
+        <aside class="notes">
+          <p>Ihr müsst das nicht lesen können – aber es ist schön zu sehen, dass keine Magie dahintersteckt. Das Handy schickt zum Beispiel: Richtung nach rechts oben, STOSS nicht gedrückt, und das ist meine 42. Eingabe.</p>
+          <p>Der Server antwortet dem Fernseher mit dem aktuellen Stand: welcher Takt, welche Phase, wie viel Zeit, wo die Spieler und die Orbs sind. Diese Nachrichten sind heute lesbarer Text, sogenanntes JSON. Für die Zukunft ist ein kompakteres Binärformat geplant, das noch schneller ist.</p>
+        </aside>
+      </section>
+
+      <!-- ============================================================
+           14 · Code, den man lesen kann
+           ============================================================ -->
+      <section id="code">
+        <header class="slide-head">
+          <span class="eyebrow lime">13 · Code</span>
+          <h2 class="slide-title">Code ist auch nur Deutsch mit Klammern</h2>
+          <p class="lead">Zwei kleine Ausschnitte aus dem Server – und daneben, was sie auf Deutsch bedeuten.</p>
+        </header>
+
+        <div class="code-layout">
+          <div class="code-stack">
+            <div class="code-panel">
+              <div class="code-label"><span>Die Spielregeln als Zahlen</span><code>src/game/engine.ts</code></div>
+              <pre class="code-block"><code class="language-ts">// 20 Takte pro Sekunde
+export const TICK_RATE = 20;
+
+// 50 Takte × 50 ms = 2,5 Sekunden Abklingzeit
+export const PULSE_COOLDOWN_TICKS = 50;</code></pre>
+            </div>
+
+            <div class="code-panel">
+              <div class="code-label"><span>Der Taktgeber</span><code>src/server.ts</code></div>
+              <pre class="code-block"><code class="language-ts">setInterval(() => {
+  roomManager.tickAll((room, players) => {
+    // Spielstand an TV und Handys senden
+  });
+}, 1000 / TICK_RATE); // 50 ms</code></pre>
+            </div>
+          </div>
+
+          <div class="explain-stack">
+            <div class="explain tone-cyan">
+              <span class="ex-ico">1️⃣</span>
+              <p><code>TICK_RATE = 20</code> heißt: Der Server denkt <b>20-mal pro Sekunde</b> über das Spiel nach.</p>
+            </div>
+            <div class="explain tone-gold">
+              <span class="ex-ico">2️⃣</span>
+              <p><code>1000 / TICK_RATE</code> rechnet aus, wie lange ein Takt dauert: <b>1000 ms ÷ 20 = 50 ms</b>.</p>
+            </div>
+            <div class="explain tone-lime">
+              <span class="ex-ico">3️⃣</span>
+              <p><code>PULSE_COOLDOWN_TICKS = 50</code> heißt: Nach dem STOSS sind <b>50 Takte = 2,5 Sekunden</b> Pause.</p>
+            </div>
+            <div class="callout">
+              <span class="callout-icon">🧩</span>
+              <div><b>Weil Regeln und Takt als Zahlen im Code stehen,</b> kann man sie an einer Stelle nachlesen und anpassen – statt sie überall zu verstecken.</div>
+            </div>
+          </div>
+        </div>
+
+        <aside class="notes">
+          <p>Jetzt werfen wir einen kurzen Blick in den Code – keine Sorge, wir übersetzen alles. Oben links steht die Spielgeschwindigkeit: TICK_RATE gleich 20 heißt 20 Takte pro Sekunde. Darunter steht die Abklingzeit als 50 Takte – und 50 Takte sind bei 50 Millisekunden pro Takt zweieinhalb Sekunden.</p>
+          <p>Der zweite Ausschnitt zeigt den Taktgeber: Alle 50 Millisekunden sagt der Server „Jetzt!“ und schickt den neuen Spielstand an TV und Handys. Die Zahlen im Code sind also direkt unsere Spielregeln.</p>
+        </aside>
+      </section>
+
+      <!-- ============================================================
+           15 · Unter der Haube
+           ============================================================ -->
+      <section id="technik" class="tech-slide">
+        <header class="slide-head">
+          <span class="eyebrow violet">14 · Unter der Haube</span>
+          <h2 class="slide-title">Was man nicht kennen muss – aber gut zu wissen ist</h2>
+          <p class="lead">Ein paar Werkzeuge, mit denen das Projekt gebaut und stabil gehalten wird.</p>
+        </header>
+
+        <div class="tech-grid">
+          <article class="card tone tone-gold tech-card">
+            <span class="icon-badge">⚙️</span>
+            <div>
+              <h3>Bun 1.5</h3>
+              <p>Startet den Server und packt das ganze Programm in eine einzige Datei.</p>
+            </div>
+          </article>
+          <article class="card tone tone-cyan tech-card">
+            <span class="icon-badge">🧠</span>
+            <div>
+              <h3>TypeScript</h3>
+              <p>Die Programmiersprache. Sie findet viele Tippfehler, bevor das Spiel überhaupt startet.</p>
+            </div>
+          </article>
+          <article class="card tone tone-lime tech-card">
+            <span class="icon-badge">🔌</span>
+            <div>
+              <h3>WebSocket</h3>
+              <p>Die offene Leitung, über die Handy, TV und Server miteinander sprechen.</p>
+            </div>
+          </article>
+          <article class="card tone tone-violet tech-card">
+            <span class="icon-badge">🎨</span>
+            <div>
+              <h3>Canvas</h3>
+              <p>Damit malt der TV das Spielfeld direkt im Browser – ganz ohne Zusatzprogramm.</p>
+            </div>
+          </article>
+          <article class="card tone tone-orange tech-card">
+            <span class="icon-badge">📦</span>
+            <div>
+              <h3><code>party-server</code></h3>
+              <p>Eine fertige Programmdatei für das Host-Handy. Einmal bauen, dann starten.</p>
+            </div>
+          </article>
+          <article class="card tone tone-rose tech-card">
+            <span class="icon-badge">🤖</span>
+            <div>
+              <h3>GitHub Actions</h3>
+              <p>Der automatische Bau-Check: Bei jeder Änderung wird geprüft, ob noch alles läuft.</p>
+            </div>
+          </article>
+        </div>
+
+        <div class="callout cyan">
+          <span class="callout-icon">🧰</span>
+          <div><b>Muss man nicht kennen, um das Spiel zu verstehen</b> – hilft aber, wenn man es selbst starten oder verändern möchte.</div>
+        </div>
+
+        <aside class="notes">
+          <p>Für die Neugierigen: Diese Werkzeuge stecken unter der Haube. Bun ist die Umgebung, die den Server startet und alles in eine Datei verpackt. TypeScript ist die Sprache, in der programmiert wird.</p>
+          <p>WebSocket kennen wir schon als offene Telefonleitung. Canvas ist die Zeichenfläche im Browser für den Fernseher. Und GitHub Actions ist ein automatischer Kontrolleur, der bei jeder Änderung prüft, ob das Projekt noch fehlerfrei baut. Man muss keins davon kennen, um das Spiel zu verstehen.</p>
+        </aside>
+      </section>
+
+      <!-- ============================================================
+           16 · Warum lokal?
+           ============================================================ -->
+      <section id="lokal">
+        <header class="slide-head">
+          <span class="eyebrow lime">15 · Warum lokal?</span>
+          <h2 class="slide-title">Alles läuft in eurem Zimmer</h2>
+          <p class="lead">Das Host-Handy ist gleichzeitig Server und Spielleiter – der kürzeste Weg zu euren Geräten.</p>
+        </header>
+
+        <div class="grid g4">
+          <article class="card tone tone-cyan local-card">
+            <span class="icon-badge">⚡</span>
+            <h3>Schnell</h3>
+            <p>Im Hotspot sind Server und Controller nur wenige Millisekunden voneinander entfernt – meist 5 bis 15 ms.</p>
+          </article>
+          <article class="card tone tone-lime local-card">
+            <span class="icon-badge">🔌</span>
+            <h3>Ohne Internet</h3>
+            <p>Kein Router, kein mobiles Netz, kein Cloud-Dienst. Ein mobiler Hotspot genügt.</p>
+          </article>
+          <article class="card tone tone-gold local-card">
+            <span class="icon-badge">🔐</span>
+            <h3>Privat</h3>
+            <p>Keine Konten, keine Anmeldung, keine Daten außerhalb des Raums.</p>
+          </article>
+          <article class="card tone tone-violet local-card">
+            <span class="icon-badge">🚀</span>
+            <h3>Einfach</h3>
+            <p>Ein Befehl auf dem Host-Handy: <code>bun run start</code>. Danach nur noch <code>/tv</code> öffnen und QR scannen.</p>
+          </article>
+        </div>
+
+        <div class="local-notes">
+          <div class="callout">
+            <span class="callout-icon">🛟</span>
+            <div><b>Wenn ein fremdes WLAN Geräte trennt:</b> Für eine Runde einen HTTPS-Tunnel öffnen. Der QR-Code übernimmt die Tunnel-Adresse automatisch.</div>
+          </div>
+          <div class="callout cyan">
+            <span class="callout-icon">📡</span>
+            <div><b>Hotspot-Tipp:</b> Der mobile Hotspot auf dem Host-Handy hat die beste Latenz – das Host-Gerät ist vom Hotspot nicht eingeschränkt.</div>
+          </div>
+        </div>
+
+        <aside class="notes">
+          <p>Warum nicht einfach einen Server im Internet? Weil das hier viel schneller, einfacher und privater ist. Das Host-Handy ist der Server. Die anderen Geräte sind im selben Hotspot oder WLAN.</p>
+          <p>Die Nachrichten brauchen dann nur 5 bis 15 Millisekunden. Es wird kein Internet und kein Konto gebraucht. Und falls ein fremdes WLAN die Geräte voneinander abschottet, nimmt man den Hotspot vom Host-Handy oder für eine Runde einen Tunnel.</p>
+        </aside>
+      </section>
+
+      <!-- ============================================================
+           17 · Status
+           ============================================================ -->
+      <section id="status">
+        <header class="slide-head">
+          <span class="eyebrow">16 · Stand der Dinge</span>
+          <h2 class="slide-title">Was schon klappt – und was noch kommt</h2>
+          <p class="lead">Das Wichtigste zuerst: Orb Rush ist bereits komplett spielbar. Ein paar Extras sind noch in Planung.</p>
+        </header>
+
+        <div class="grid g2">
+          <article class="card tone tone-lime status-card">
+            <div class="status-head">
+              <span class="icon-badge">✅</span>
+              <h3>Klappt schon</h3>
+            </div>
+            <ul class="status-list done">
+              <li><span class="st-mark">✓</span><span><b>Orb Rush komplett spielbar</b> – Runden, Countdown, Sieger, Revanche</span></li>
+              <li><span class="st-mark">✓</span><span><b>Fairer 20-Hz-Server</b> – eine Bewegung pro Takt und Spieler</span></li>
+              <li><span class="st-mark">✓</span><span><b>Räume &amp; Wiederverbinden</b> – 15 s Gnadenfrist, Aufräumen nach 60 s</span></li>
+              <li><span class="st-mark">✓</span><span><b>QR-Code mit richtiger Adresse</b> – LAN-IP wird automatisch erkannt</span></li>
+              <li><span class="st-mark">✓</span><span><b>TV-Bild mit Zwischenbildern</b> – flüssig trotz 20 Hz</span></li>
+              <li><span class="st-mark">✓</span><span><b>Controller mit Feedback</b> – Joystick, STOSS, Vibration, Ping</span></li>
+              <li><span class="st-mark">✓</span><span><b>Automatischer Bau-Check</b> – Typecheck, Build und Mini-Test</span></li>
+            </ul>
+          </article>
+
+          <article class="card tone tone-violet status-card">
+            <div class="status-head">
+              <span class="icon-badge">🧭</span>
+              <h3>Als Nächstes</h3>
+            </div>
+            <ul class="status-list next">
+              <li><span class="st-mark">→</span><span><b>Kompaktes Binärformat</b> – statt Text-JSON, für noch mehr Tempo</span></li>
+              <li><span class="st-mark">→</span><span><b>Highscores dauerhaft speichern</b> – heute leben Punkte nur im Arbeitsspeicher und sind nach einem Neustart weg</span></li>
+              <li><span class="st-mark">→</span><span><b>Weitere Spielmodi</b> – Orb Rush ist der erste, nicht der letzte</span></li>
+              <li><span class="st-mark">→</span><span><b>Noch mehr Feinschliff</b> – kleine Komfort- und Animationsdetails</span></li>
+            </ul>
+          </article>
+        </div>
+
+        <div class="callout lime status-foot">
+          <span class="callout-icon">🛠️</span>
+          <div><b>Orb Rush ist der erste Modus.</b> Die Basis ist so gebaut, dass weitere Spiele leicht dazukommen können.</div>
+        </div>
+
+        <aside class="notes">
+          <p>Was ist der aktuelle Stand? Das Spiel ist fertig spielbar: Orb Rush mit Runden, Countdown, Sieger und Revanche-Knopf. Auch Wiederverbinden, QR-Code, flüssiges TV-Bild und der Controller mit Vibration funktionieren.</p>
+          <p>Offen sind vor allem drei Dinge: ein kompakteres Nachrichtenformat, dauerhafte Highscores – die sind heute nach einem Neustart weg – und weitere Spielmodi. Die Basis ist so gebaut, dass neue Spiele später leicht dazukommen können.</p>
+        </aside>
+      </section>
+
+      <!-- ============================================================
+           18 · Fünf Dinge zum Mitnehmen
+           ============================================================ -->
+      <section id="fazit">
+        <header class="slide-head">
+          <span class="eyebrow gold">17 · Zum Mitnehmen</span>
+          <h2 class="slide-title">Fünf Dinge, die ihr behalten könnt</h2>
+          <p class="lead">Wenn ihr nur eine Folie in Erinnerung behaltet, dann diese.</p>
+        </header>
+
+        <div class="takeaway-list">
+          <div class="takeaway tone-cyan fragment fade-up">
+            <span class="num">01</span>
+            <p><b>Kein Download:</b> Der Browser auf dem Handy ist der Controller.</p>
+          </div>
+          <div class="takeaway tone-gold fragment fade-up">
+            <span class="num">02</span>
+            <p><b>Ein Server als Spielleiter:</b> Die Geräte senden nur Wünsche – gerechnet wird an einer Stelle.</p>
+          </div>
+          <div class="takeaway tone-lime fragment fade-up">
+            <span class="num">03</span>
+            <p><b>20 Takte pro Sekunde:</b> Ein fester Herzschlag hält alle Geräte auf demselben Stand.</p>
+          </div>
+          <div class="takeaway tone-orange fragment fade-up">
+            <span class="num">04</span>
+            <p><b>Flüssiges Bild:</b> Der TV rechnet zwischen den 20 Ständen sanfte Zwischenbilder.</p>
+          </div>
+          <div class="takeaway tone-violet fragment fade-up">
+            <span class="num">05</span>
+            <p><b>Alles lokal:</b> Schnell, offline und privat – mitten im Zimmer.</p>
+          </div>
+        </div>
+
+        <aside class="notes">
+          <p>Fassen wir zusammen. Erstens: Kein Download, das Handy ist über den Browser der Controller. Zweitens: Der Server ist der Spielleiter, die Geräte senden nur Wünsche.</p>
+          <p>Drittens: 20 Takte pro Sekunde sind der Herzschlag. Viertens: Der Fernseher rechnet Zwischenbilder, damit es flüssig aussieht. Und fünftens: Alles läuft lokal im Zimmer – schnell, offline und privat.</p>
+        </aside>
+      </section>
+
+      <!-- ============================================================
+           19 · Ausprobieren & Fragen
+           ============================================================ -->
+      <section id="fragen" class="final-slide">
+        <div class="final-layout">
+          <div>
+            <header class="slide-head">
+              <span class="eyebrow lime">18 · Ausprobieren</span>
+              <h2 class="slide-title">In drei Schritten loslegen</h2>
+              <p class="lead">Ihr braucht ein Host-Handy mit Bun, einen Bildschirm und ein paar Handys.</p>
+            </header>
+
+            <div class="try-steps">
+              <div class="try-step">
+                <span class="tn">1</span>
+                <p><b>Host-Handy:</b> im Projektordner <code>bun run start</code> ausführen.</p>
+              </div>
+              <div class="try-step">
+                <span class="tn">2</span>
+                <p><b>TV-Bildschirm:</b> <code>http://&lt;host-ip&gt;:3000/tv</code> im Browser öffnen.</p>
+              </div>
+              <div class="try-step">
+                <span class="tn">3</span>
+                <p><b>Controller:</b> QR-Code scannen oder <code>/pad?room=XXXX</code> öffnen.</p>
+              </div>
+            </div>
+
+            <div class="final-links">
+              <span class="chip">🩺 <b>/health</b> Kurztest</span>
+              <span class="chip">🧭 <b>/api/info</b> Adresse</span>
+              <span class="chip">🛠️ <b>/diag</b> Erreichbarkeit</span>
+            </div>
+          </div>
+
+          <div class="final-right">
+            <span class="orb f1" aria-hidden="true"></span>
+            <span class="orb f2" aria-hidden="true"></span>
+            <p class="big-q">Fragen?</p>
+            <p class="thanks">Danke fürs Zuhören!</p>
+            <p>Der komplette Code, diese Folien und alle Diagramme stecken im Projekt <b>gameathome</b>.</p>
+            <span class="slides-url">🌐 http://localhost:8081</span>
+          </div>
+        </div>
+
+        <aside class="notes">
+          <p>Zum Schluss die Einladung zum Ausprobieren. Auf dem Host-Handy startet man den Server mit „bun run start“. Dann öffnet man auf dem Fernseher oder Laptop die TV-Seite mit der Adresse des Host-Handys und dem Pfad /tv.</p>
+          <p>Den QR-Code scannt man mit den Handys – und schon kann gespielt werden. Unter /health, /api/info und /diag gibt es kleine Helfer, falls die Verbindung mal nicht klappt. Vielen Dank fürs Zuhören – jetzt freue ich mich auf eure Fragen!</p>
+        </aside>
+      </section>
+
+    </div>
+  </div>
+
+  <script src="vendor/reveal/reveal.js"></script>
+  <script src="vendor/reveal/plugin/notes.js"></script>
+  <script src="vendor/reveal/plugin/highlight.js"></script>
+  <script src="vendor/reveal/plugin/search.js"></script>
+  <script src="vendor/reveal/plugin/zoom.js"></script>
+  <script src="js/deck.js"></script>
+</body>
+</html>
