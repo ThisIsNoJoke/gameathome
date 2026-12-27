@@ -326,8 +326,9 @@ export class Game {
   private groupMove(us: Unit[], x: number, y: number, attack: boolean): void {
     const spots: { x: number; y: number }[] = [];
     const base = this.nearestFree(x, y);
+    const wide = us.some((u) => u.t !== "villager") ? 0.86 : 0.62;
     for (let k = 0; spots.length < us.length && k < us.length * 6 + 6; k++) {
-      const r = Math.sqrt(k) * 0.62, a = k * 2.39996;
+      const r = Math.sqrt(k) * wide, a = k * 2.39996;
       const sx = base.x + Math.cos(a) * r, sy = base.y + Math.sin(a) * r;
       if (this.free(Math.floor(sx), Math.floor(sy))) spots.push({ x: sx, y: sy });
     }
@@ -568,7 +569,7 @@ export class Game {
     for (const u of this.units) {
       if (u.inside || (u.anim !== Anim.Walk && u.anim !== Anim.Idle && u.t === "villager")) continue;
       let px = 0, py = 0;
-      const r = u.t === "catapult" ? 0.95 : u.t === "knight" || u.t === "scout" ? 0.75 : 0.58;
+      const r = u.t === "catapult" ? 0.95 : u.t === "knight" || u.t === "scout" ? 0.8 : u.t === "villager" ? 0.58 : 0.82;
       this.near(u.x, u.y, 1, (o) => {
         if (o === u || (u.order === "gather" && o.order === "gather")) return;
         let dx = u.x - o.x, dy = u.y - o.y, d = Math.hypot(dx, dy);
