@@ -1,13 +1,13 @@
 // client/assets.ts — lädt Modelle, Animationen und Texturen (erzeugt mit tools/, Quelle siehe world/LIZENZ.txt)
 import * as THREE from "three";
 
-type Part = { arr: "big" | "small"; v: [number, number]; i: [number, number] };
+type Part = { arr: "big" | "small"; v: [number, number]; i: [number, number]; /** Vereinfachte Fassung: Byte-Adresse und Anzahl */ l?: [number, number] };
 export type ModelInfo = { lo: number[]; hi: number[]; parts: Part[]; bones?: number; clips?: Record<string, [number, number]>; a?: [number, number] };
 type Manifest = { stride: number; size: number; off: [number, number, number]; tex: Record<"big" | "small" | "ground", { size: number; files: [number, number][] }>; models: Record<string, ModelInfo> };
 
 export type Assets = {
   models: Record<string, ModelInfo>;
-  geo: Record<string, { g: THREE.BufferGeometry; arr: "big" | "small" }[]>;
+  geo: Record<string, { g: THREE.BufferGeometry; low: THREE.BufferAttribute | null; arr: "big" | "small" }[]>;
   bones: Record<string, THREE.DataTexture>;
   tex: Record<"big" | "small" | "ground", THREE.DataArrayTexture>;
 };
@@ -83,7 +83,7 @@ export async function loadAssets(base: string, small: boolean, aniso: number, pr
       g.setAttribute("aUv", new THREE.BufferAttribute(uv, 2));
       g.setAttribute("aInf", new THREE.BufferAttribute(inf, 4));
       g.setIndex(new THREE.BufferAttribute(new Uint16Array(buf, man.off[1] + p.i[0] * 2, p.i[1]).slice(), 1));
-      return { g, arr: p.arr };
+      return { g, low: p.l ? new THREE.BufferAttribute(new Uint16Array(buf, p.l[0], p.l[1]).slice(), 1) : null, arr: p.arr };
     });
     if (m.a && m.bones) {
       const frames = m.a[1], w = m.bones * 3;

@@ -100,7 +100,7 @@ export class Television {
     const all = m.b.map(([t, o, tx, ty, prog]) => ({ t: BUILDING_KEYS[t], o, tx, ty, prog, size: BUILDINGS[BUILDING_KEYS[t]].size }));
     // Dorfgrund: ein gemeinsamer Farbfleck je Spieler
     m.players.forEach((p, o) => {
-      const mine = all.filter((b) => b.o === o);
+      const mine = all.filter((b) => b.o === o && b.t !== "wall" && b.t !== "gate");
       if (!mine.length) return;
       const area = new Path2D();
       for (const b of mine) { const x = b.tx + b.size / 2, y = b.ty + b.size / 2, r = b.size / 2 + 1.9; area.moveTo(x + r, y); area.arc(x, y, r, 0, 7); }
@@ -217,6 +217,13 @@ function drawBuilding(g: Ctx, t: string, n: number, color: string): void {
   if (t === "farm") {
     g.fillStyle = "#d9b95c"; poly(-0.85, -0.85, 0.85, -0.85, 0.85, 0.85, -0.85, 0.85);
     g.beginPath(); for (const x of [-0.42, 0, 0.42]) { g.moveTo(x * r, -0.85 * r); g.lineTo(x * r, 0.85 * r); } g.stroke();
+  } else if (t === "wall") {
+    g.fillStyle = "#6b5636"; g.lineWidth = 0.12; poly(-1, -1, 1, -1, 1, 1, -1, 1);
+  } else if (t === "gate") {
+    poly(-0.7, 0.7, -0.7, -0.7, 0.7, -0.7, 0.7, 0.7); g.fillStyle = INK; poly(-0.25, 0.7, -0.25, 0, 0.25, 0, 0.25, 0.7);
+  } else if (t === "castle") {
+    g.fillStyle = paper; poly(-0.9, 0.85, -0.9, -0.3, 0.9, -0.3, 0.9, 0.85);
+    g.fillStyle = color; for (const x of [-0.8, 0, 0.8]) poly(x - 0.26, 0.85, x - 0.26, -0.9, x - 0.1, -0.9, x - 0.1, -0.65, x + 0.1, -0.65, x + 0.1, -0.9, x + 0.26, -0.9, x + 0.26, 0.85);
   } else if (t === "tower") {
     g.scale(1.5, 1.5);
     poly(-0.55, 1, -0.55, -0.7, -0.8, -0.7, -0.8, -1.3, -0.3, -1.3, -0.3, -1, 0.3, -1, 0.3, -1.3, 0.8, -1.3, 0.8, -0.7, 0.55, -0.7, 0.55, 1);

@@ -24,31 +24,44 @@ export const MAX_PLAYERS = 6;
 export type Cost = { food?: number; wood?: number; gold?: number };
 export type ResKind = "food" | "wood" | "gold";
 
-export type UnitType = "villager" | "scout" | "spear" | "archer" | "knight" | "catapult";
+export type UnitType =
+  | "villager" | "scout" | "spear" | "archer" | "knight" | "catapult"
+  | "sword" | "skirm" | "crossbow" | "horsearcher" | "ram" | "elephant" | "healer" | "trader";
 export type BuildingType =
   | "tc" | "house" | "depot" | "farm" | "barracks" | "range" | "stable"
-  | "workshop" | "smithy" | "tower" | "wonder";
+  | "workshop" | "smithy" | "tower" | "wonder"
+  | "wall" | "gate" | "castle" | "market" | "temple";
 export type NodeType = "tree" | "bush" | "mine";
 
 export type UnitDef = {
   name: string; info: string; cost: Cost; time: number; hp: number; atk: number; cd: number;
   range: number; speed: number; sight: number; armor: number; pierce: number; age: number;
   pop: number; military: boolean; projectile?: "arrow" | "boulder"; splash?: number;
+  /** Läuft als Reiter bzw. ist ein Belagerungsgerät */ mounted?: boolean; siege?: boolean;
   bonus: Partial<Record<UnitType | "building", number>>;
 };
 
 export const UNITS: Record<UnitType, UnitDef> = {
   villager: { name: "Dorfbewohner", info: "Sammelt Rohstoffe und baut", cost: { food: 50 }, time: 8, hp: 35, atk: 3, cd: 1.4, range: 0, speed: 2.1, sight: 7, armor: 0, pierce: 0, age: 1, pop: 1, military: false, bonus: { building: 0.4 } },
-  scout: { name: "Späher", info: "Schnell, erkundet die Karte", cost: { food: 60 }, time: 9, hp: 60, atk: 4, cd: 1.4, range: 0, speed: 3.9, sight: 11, armor: 0, pierce: 2, age: 1, pop: 1, military: true, bonus: { building: 0.2 } },
-  spear: { name: "Speerträger", info: "Stark gegen Reiter", cost: { food: 40, wood: 25 }, time: 9, hp: 60, atk: 6, cd: 1.3, range: 0.35, speed: 2.1, sight: 8, armor: 1, pierce: 0, age: 1, pop: 1, military: true, bonus: { knight: 3, scout: 2.5, building: 0.38 } },
-  archer: { name: "Bogenschütze", info: "Stark gegen Speerträger", cost: { wood: 35, gold: 30 }, time: 10, hp: 38, atk: 6, cd: 1.5, range: 5.5, speed: 2.1, sight: 9, armor: 0, pierce: 0, age: 1, pop: 1, military: true, projectile: "arrow", bonus: { spear: 1.5, building: 0.15 } },
-  knight: { name: "Ritter", info: "Stark gegen Bogenschützen", cost: { food: 60, gold: 65 }, time: 14, hp: 100, atk: 9.5, cd: 1.5, range: 0, speed: 3.2, sight: 8, armor: 2, pierce: 3, age: 3, pop: 1, military: true, bonus: { archer: 1.3, catapult: 1.8, building: 0.35 } },
-  catapult: { name: "Katapult", info: "Zertrümmert Gebäude", cost: { wood: 160, gold: 110 }, time: 22, hp: 80, atk: 26, cd: 4, range: 8, speed: 1.4, sight: 10, armor: 0, pierce: 5, age: 4, pop: 2, military: true, projectile: "boulder", splash: 1.4, bonus: { building: 5 } },
+  scout: { name: "Späher", info: "Schnell, erkundet die Karte", cost: { food: 60 }, time: 9, hp: 60, atk: 4, cd: 1.4, range: 0, speed: 3.9, sight: 11, armor: 0, pierce: 2, age: 1, pop: 1, military: true, mounted: true, bonus: { building: 0.2 } },
+  spear: { name: "Speerträger", info: "Stark gegen Reiter und Elefanten", cost: { food: 40, wood: 25 }, time: 9, hp: 60, atk: 6, cd: 1.3, range: 0.35, speed: 2.1, sight: 8, armor: 1, pierce: 0, age: 1, pop: 1, military: true, bonus: { knight: 3, scout: 2.5, horsearcher: 2.2, elephant: 3.2, building: 0.3 } },
+  archer: { name: "Bogenschütze", info: "Stark gegen Speer- und Schwertkämpfer", cost: { wood: 35, gold: 30 }, time: 10, hp: 38, atk: 6, cd: 1.5, range: 5.5, speed: 2.1, sight: 9, armor: 0, pierce: 0, age: 2, pop: 1, military: true, projectile: "arrow", bonus: { spear: 1.5, sword: 1.25, building: 0.12 } },
+  knight: { name: "Ritter", info: "Stark gegen Bogenschützen", cost: { food: 60, gold: 65 }, time: 14, hp: 100, atk: 9.5, cd: 1.5, range: 0, speed: 3.2, sight: 8, armor: 2, pierce: 3, age: 3, pop: 1, military: true, mounted: true, bonus: { archer: 1.3, skirm: 1.5, crossbow: 1.3, healer: 1.5, catapult: 1.8, building: 0.3 } },
+  catapult: { name: "Katapult", info: "Zertrümmert Gebäude", cost: { wood: 160, gold: 110 }, time: 22, hp: 80, atk: 26, cd: 4, range: 8, speed: 1.4, sight: 10, armor: 0, pierce: 5, age: 4, pop: 2, military: true, projectile: "boulder", splash: 1.4, siege: true, bonus: { building: 5 } },
+  sword: { name: "Schwertkämpfer", info: "Stark gegen Speerträger und Gebäude", cost: { food: 55, gold: 20 }, time: 10, hp: 72, atk: 8, cd: 1.35, range: 0, speed: 2.15, sight: 8, armor: 2, pierce: 1, age: 2, pop: 1, military: true, bonus: { spear: 1.45, skirm: 1.4, ram: 2.2, building: 0.4 } },
+  skirm: { name: "Plänkler", info: "Billig, stark gegen Schützen", cost: { food: 30, wood: 35 }, time: 8, hp: 42, atk: 4, cd: 1.7, range: 5, speed: 2.25, sight: 9, armor: 0, pierce: 4, age: 2, pop: 1, military: true, projectile: "arrow", bonus: { archer: 2.6, crossbow: 2.2, horsearcher: 2.2, building: 0.12 } },
+  crossbow: { name: "Armbrustschütze", info: "Durchschlägt schwere Rüstung", cost: { wood: 45, gold: 50 }, time: 12, hp: 46, atk: 11, cd: 2.3, range: 6, speed: 1.95, sight: 9, armor: 0, pierce: 1, age: 4, pop: 1, military: true, projectile: "arrow", bonus: { knight: 1.5, elephant: 1.6, sword: 1.3, building: 0.15 } },
+  horsearcher: { name: "Reiterschütze", info: "Schießt und weicht schnell aus", cost: { wood: 50, gold: 65 }, time: 14, hp: 62, atk: 7, cd: 1.7, range: 4.8, speed: 3.3, sight: 9, armor: 0, pierce: 1, age: 4, pop: 1, military: true, mounted: true, projectile: "arrow", bonus: { spear: 1.2, sword: 1.3, healer: 1.5, building: 0.12 } },
+  ram: { name: "Rammbock", info: "Bricht Mauern und Tore, Pfeile prallen ab", cost: { wood: 170, gold: 60 }, time: 20, hp: 190, atk: 15, cd: 2.4, range: 0.5, speed: 1.35, sight: 7, armor: -2, pierce: 60, age: 3, pop: 2, military: true, siege: true, bonus: { building: 6.5 } },
+  elephant: { name: "Kriegselefant", info: "Walzt Truppen und Mauern nieder", cost: { food: 170, gold: 110 }, time: 24, hp: 340, atk: 17, cd: 1.9, range: 0.5, speed: 1.75, sight: 8, armor: 2, pierce: 4, age: 4, pop: 3, military: true, splash: 1.2, bonus: { building: 1.5 } },
+  healer: { name: "Heiler", info: "Heilt verletzte Kämpfer in der Nähe", cost: { food: 40, gold: 60 }, time: 14, hp: 40, atk: 5, cd: 1.5, range: 4.5, speed: 2.1, sight: 9, armor: 0, pierce: 0, age: 3, pop: 1, military: false, bonus: {} },
+  trader: { name: "Händler", info: "Bringt Gold. Je weiter der Weg, desto mehr", cost: { wood: 80, gold: 30 }, time: 14, hp: 60, atk: 0, cd: 1, range: 0, speed: 2.2, sight: 6, armor: 0, pierce: 0, age: 2, pop: 1, military: false, bonus: {} },
 };
 
 const EPOCH_NAMES: Partial<Record<UnitType, string[]>> = {
   spear: ["", "Speerkämpfer", "Hoplit", "Legionär", "Speerträger", "Speerträger"],
   knight: ["", "Reiter", "Reiter", "Reiter", "Ritter", "Ritter"],
+  sword: ["", "", "Schwertkämpfer", "Prätorianer", "Schwertkämpfer", "Schwertkämpfer"],
 };
 /** Kämpfer heißen in jeder Epoche anders */
 export const unitName = (t: UnitType, age: number): string => EPOCH_NAMES[t]?.[age] ?? UNITS[t].name;
@@ -56,23 +69,66 @@ export const unitName = (t: UnitType, age: number): string => EPOCH_NAMES[t]?.[a
 export type BuildingDef = {
   name: string; info: string; cost: Cost; time: number; hp: number; size: number; age: number;
   sight: number; pop?: number; trains?: UnitType[]; drop?: boolean; atk?: number; range?: number; walkable?: boolean;
+  /** So viele Leute finden darin Schutz */ hold?: number;
 };
 
 export const BUILDINGS: Record<BuildingType, BuildingDef> = {
-  tc: { name: "Rathaus", info: "Bildet Dorfbewohner aus. Fällt dein letztes Rathaus, bist du raus.", cost: { wood: 300, gold: 150 }, time: 60, hp: 3200, size: 4, age: 2, sight: 11, pop: 10, trains: ["villager", "scout"], drop: true, atk: 6, range: 7.5 },
+  tc: { name: "Rathaus", info: "Bildet Dorfbewohner aus. Fällt dein letztes Rathaus, bist du raus.", cost: { wood: 300, gold: 150 }, time: 60, hp: 4000, size: 4, age: 2, sight: 11, pop: 10, trains: ["villager", "scout"], drop: true, atk: 6, range: 7.5, hold: 20 },
   house: { name: "Haus", info: "Platz für 8 weitere Leute", cost: { wood: 40 }, time: 12, hp: 350, size: 2, age: 1, sight: 5, pop: 8 },
   depot: { name: "Lager", info: "Abgabestelle. Neben Wald oder Gold bauen!", cost: { wood: 70 }, time: 12, hp: 400, size: 2, age: 1, sight: 6, drop: true },
   farm: { name: "Feld", info: "Unendlich Nahrung für einen Dorfbewohner", cost: { wood: 50 }, time: 8, hp: 150, size: 2, age: 1, sight: 3, walkable: true },
-  barracks: { name: "Kaserne", info: "Bildet Speerträger aus", cost: { wood: 130 }, time: 22, hp: 800, size: 3, age: 1, sight: 7, trains: ["spear"] },
-  range: { name: "Schießstand", info: "Bildet Bogenschützen aus", cost: { wood: 140 }, time: 22, hp: 750, size: 3, age: 2, sight: 7, trains: ["archer"] },
-  stable: { name: "Stall", info: "Bildet Reiter aus", cost: { wood: 150 }, time: 24, hp: 800, size: 3, age: 3, sight: 7, trains: ["knight"] },
-  workshop: { name: "Werkstatt", info: "Baut Katapulte", cost: { wood: 200, gold: 60 }, time: 28, hp: 800, size: 3, age: 4, sight: 7, trains: ["catapult"] },
+  barracks: { name: "Kaserne", info: "Bildet Fußsoldaten aus", cost: { wood: 130 }, time: 22, hp: 800, size: 3, age: 1, sight: 7, trains: ["spear", "sword"] },
+  range: { name: "Schießstand", info: "Bildet Schützen aus", cost: { wood: 140 }, time: 22, hp: 750, size: 3, age: 2, sight: 7, trains: ["archer", "skirm", "crossbow"] },
+  stable: { name: "Stall", info: "Bildet Reiter aus", cost: { wood: 150 }, time: 24, hp: 800, size: 3, age: 3, sight: 7, trains: ["knight", "horsearcher"] },
+  workshop: { name: "Werkstatt", info: "Baut Belagerungsgeräte", cost: { wood: 200, gold: 60 }, time: 28, hp: 800, size: 3, age: 3, sight: 7, trains: ["ram", "catapult"] },
   smithy: { name: "Schmiede", info: "Bessere Waffen, Rüstung und Werkzeuge", cost: { wood: 120 }, time: 20, hp: 700, size: 2, age: 2, sight: 6 },
-  tower: { name: "Wachturm", info: "Schießt auf Feinde", cost: { wood: 90, gold: 60 }, time: 26, hp: 700, size: 1, age: 2, sight: 11, atk: 9, range: 7.5 },
+  tower: { name: "Wachturm", info: "Schießt auf Feinde. Mit Besatzung noch öfter", cost: { wood: 90, gold: 60 }, time: 26, hp: 700, size: 1, age: 2, sight: 11, atk: 9, range: 7.5, hold: 5 },
   wonder: { name: "Weihnachtsbaum", info: "Steht er 2½ Minuten, hast du gewonnen!", cost: { food: 600, wood: 700, gold: 600 }, time: 90, hp: 1700, size: 4, age: 5, sight: 12 },
+  wall: { name: "Mauer", info: "Hält Feinde auf", cost: { wood: 5 }, time: 2.6, hp: 260, size: 1, age: 1, sight: 2 },
+  gate: { name: "Tor", info: "Lässt nur dich und Verbündete durch", cost: { wood: 40 }, time: 10, hp: 480, size: 2, age: 1, sight: 5 },
+  castle: { name: "Burg", info: "Starke Festung mit Besatzung und Elefanten", cost: { wood: 450, gold: 350 }, time: 75, hp: 4200, size: 4, age: 4, sight: 12, trains: ["elephant"], atk: 13, range: 9, hold: 20 },
+  market: { name: "Markt", info: "Tauscht Rohstoffe und schickt Händler los", cost: { wood: 150 }, time: 24, hp: 700, size: 3, age: 2, sight: 7, trains: ["trader"] },
+  temple: { name: "Tempel", info: "Bildet Heiler aus", cost: { wood: 140, gold: 60 }, time: 26, hp: 800, size: 3, age: 3, sight: 7, trains: ["healer"] },
 };
 
-export const BUILD_ORDER: BuildingType[] = ["house", "depot", "farm", "barracks", "range", "smithy", "stable", "tower", "tc", "workshop", "wonder"];
+/** Bauliste, in der Leiste nach Reitern sortiert */
+export const BUILD_TABS: { name: string; list: BuildingType[] }[] = [
+  { name: "Dorf", list: ["house", "depot", "farm", "market", "smithy", "tc", "wonder"] },
+  { name: "Truppen", list: ["barracks", "range", "stable", "temple", "workshop"] },
+  { name: "Befestigung", list: ["wall", "gate", "tower", "castle"] },
+];
+
+// ---------- Mauern ----------
+/** Mehr Mauerstücke pro Spieler nimmt das Spiel nicht an */
+export const WALL_CAP = 260;
+export const WALL_NAMES = ["Palisade", "Steinmauer", "Festungsmauer"];
+export const GATE_NAMES = ["Palisadentor", "Steintor", "Festungstor"];
+export const TOWER_NAMES = ["Wachturm", "Wehrturm", "Bergfried"];
+/** Lebenspunkte je Ausbaustufe, bezogen auf die erste Stufe */
+export const FORT_HP = { wall: [1, 3, 5.5], tower: [1, 1.8, 2.8] };
+export const TOWER_ATK = [0, 4, 9];
+/** Radius der Ringmauer um das Rathaus */
+export const RING = 12;
+
+/** Kacheln einer Mauerlinie von a nach b */
+export function wallLine(x0: number, y0: number, x1: number, y1: number): [number, number][] {
+  const n = Math.min(60, Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0))), out: [number, number][] = [];
+  for (let k = 0; k <= n; k++) out.push([Math.round(x0 + ((x1 - x0) * k) / (n || 1)), Math.round(y0 + ((y1 - y0) * k) / (n || 1))]);
+  return out;
+}
+/** Ringmauer mit vier Toren. Tore stehen auf 2×2 Kacheln, sie werden zuerst gebaut */
+export function wallRing(cx: number, cy: number): { gates: [number, number][]; walls: [number, number][] } {
+  const c = [Math.floor(cx), Math.floor(cy)], k = Math.round(RING * 0.42), R = RING;
+  const pts: [number, number][] = [[-k, -R], [k, -R], [R, -k], [R, k], [k, R], [-k, R], [-R, k], [-R, -k]];
+  const seen = new Set<string>(), walls: [number, number][] = [];
+  const gates: [number, number][] = [[-1, -R], [R - 1, -1], [-1, R - 1], [-R, -1]].map(([x, y]) => [x + c[0], y + c[1]]);
+  for (const [x, y] of gates) for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) seen.add(`${x + a},${y + b}`);
+  pts.forEach((p, i) => {
+    const q = pts[(i + 1) % pts.length];
+    for (const [x, y] of wallLine(p[0] + c[0], p[1] + c[1], q[0] + c[0], q[1] + c[1])) if (!seen.has(`${x},${y}`)) { seen.add(`${x},${y}`); walls.push([x, y]); }
+  });
+  return { gates, walls };
+}
 
 export const NODES: Record<NodeType, { name: string; kind: ResKind; amount: number }> = {
   tree: { name: "Tanne", kind: "wood", amount: 100 },
@@ -83,21 +139,111 @@ export const NODES: Record<NodeType, { name: string; kind: ResKind; amount: numb
 export const GATHER_RATE: Record<ResKind | "farm", number> = { food: 0.95, wood: 0.85, gold: 0.8, farm: 0.72 };
 export const CARRY = 10;
 
-export type TechType = "age" | "weapons" | "armor" | "tools";
+export const TECH_KEYS = ["tools", "weapons", "armor", "walls", "towers", "plough", "cart", "arrows", "horses", "siege", "medicine"] as const;
+export type TechType = "age" | (typeof TECH_KEYS)[number];
 export const AGE_NAMES = ["", "Frühzeit", "Griechenzeit", "Römerzeit", "Ritterzeit", "Kaiserzeit"];
-export const AGE_INFO = ["", "", "Bogenschützen, Schmiede und Wachtürme", "Stall und Reiterei", "Katapulte, aus Reitern werden Ritter", "Festung und Weihnachtsbaum"];
+export const AGE_INFO = ["", "", "Schützen, Schwertkämpfer, Markt, Schmiede und Wachtürme", "Steinmauern, Reiter, Tempel und Rammböcke", "Burg, Kriegselefanten, Armbrüste und Katapulte", "Festungsmauern, Bergfried und Weihnachtsbaum"];
 export const MAX_AGE = 5;
 /** Jedes Zeitalter macht alle Kämpfer und Gebäude etwas stärker */
 export const AGE_BONUS = 0.12;
-export const TECHS: Record<TechType, { name: string; info: string; at: BuildingType; levels: { cost: Cost; time: number; age: number }[] }> = {
-  age: { name: "Zeitalter", info: "Schaltet neue Gebäude und Einheiten frei", at: "tc", levels: [
+export const TECHS: Record<TechType, { name: string; info: string; at: BuildingType[]; names?: string[]; levels: { cost: Cost; time: number; age: number }[] }> = {
+  age: { name: "Zeitalter", info: "Schaltet neue Gebäude und Einheiten frei", at: ["tc"], levels: [
     { cost: { food: 400 }, time: 40, age: 1 }, { cost: { food: 650, wood: 200 }, time: 50, age: 2 },
     { cost: { food: 850, gold: 350 }, time: 60, age: 3 }, { cost: { food: 1100, gold: 650 }, time: 70, age: 4 }] },
-  tools: { name: "Werkzeuge", info: "Dorfbewohner sammeln 15 % schneller", at: "smithy", levels: [{ cost: { food: 100, wood: 80 }, time: 20, age: 2 }, { cost: { food: 200, gold: 120 }, time: 30, age: 3 }, { cost: { food: 350, gold: 250 }, time: 40, age: 4 }] },
-  weapons: { name: "Waffen", info: "Alle Kämpfer machen mehr Schaden", at: "smithy", levels: [{ cost: { food: 120, gold: 60 }, time: 25, age: 2 }, { cost: { food: 250, gold: 180 }, time: 35, age: 3 }, { cost: { food: 400, gold: 320 }, time: 45, age: 4 }] },
-  armor: { name: "Rüstung", info: "Alle Kämpfer halten mehr aus", at: "smithy", levels: [{ cost: { food: 120, wood: 80 }, time: 25, age: 2 }, { cost: { food: 250, gold: 150 }, time: 35, age: 3 }, { cost: { food: 400, gold: 300 }, time: 45, age: 4 }] },
+  tools: { name: "Werkzeuge", info: "Dorfbewohner sammeln 15 % schneller", at: ["smithy"], levels: [{ cost: { food: 100, wood: 80 }, time: 20, age: 2 }, { cost: { food: 200, gold: 120 }, time: 30, age: 3 }, { cost: { food: 350, gold: 250 }, time: 40, age: 4 }] },
+  weapons: { name: "Waffen", info: "Alle Kämpfer machen mehr Schaden", at: ["smithy"], levels: [{ cost: { food: 120, gold: 60 }, time: 25, age: 2 }, { cost: { food: 250, gold: 180 }, time: 35, age: 3 }, { cost: { food: 400, gold: 320 }, time: 45, age: 4 }] },
+  armor: { name: "Rüstung", info: "Alle Kämpfer halten mehr aus", at: ["smithy"], levels: [{ cost: { food: 120, wood: 80 }, time: 25, age: 2 }, { cost: { food: 250, gold: 150 }, time: 35, age: 3 }, { cost: { food: 400, gold: 300 }, time: 45, age: 4 }] },
+  walls: { name: "Mauerbau", names: WALL_NAMES.slice(1).map((n) => n + "n"), info: "Baut alle Mauern und Tore aus", at: ["wall", "gate"], levels: [{ cost: { wood: 250, gold: 120 }, time: 35, age: 3 }, { cost: { wood: 450, gold: 350 }, time: 50, age: 5 }] },
+  towers: { name: "Turmbau", names: ["Wehrtürme", "Bergfriede"], info: "Baut alle Türme aus", at: ["tower"], levels: [{ cost: { wood: 200, gold: 120 }, time: 30, age: 3 }, { cost: { wood: 350, gold: 300 }, time: 45, age: 5 }] },
+  plough: { name: "Pflug", info: "Felder bringen 20 % mehr", at: ["depot"], levels: [{ cost: { food: 80, wood: 120 }, time: 22, age: 2 }, { cost: { food: 180, wood: 220 }, time: 32, age: 3 }] },
+  cart: { name: "Handkarren", info: "Dorfbewohner tragen mehr und laufen schneller", at: ["depot"], levels: [{ cost: { food: 150, wood: 150 }, time: 28, age: 2 }, { cost: { food: 300, wood: 200 }, time: 38, age: 4 }] },
+  arrows: { name: "Pfeilspitzen", info: "Schützen und Türme schießen weiter und härter", at: ["range"], levels: [{ cost: { food: 120, gold: 80 }, time: 28, age: 3 }, { cost: { food: 250, gold: 200 }, time: 40, age: 4 }] },
+  horses: { name: "Zucht", info: "Reiter sind schneller und zäher", at: ["stable"], levels: [{ cost: { food: 180, gold: 80 }, time: 30, age: 3 }, { cost: { food: 320, gold: 180 }, time: 40, age: 4 }] },
+  siege: { name: "Belagerung", info: "Rammböcke und Katapulte richten 30 % mehr an", at: ["workshop"], levels: [{ cost: { wood: 250, gold: 150 }, time: 35, age: 4 }] },
+  medicine: { name: "Heilkunst", info: "Heiler heilen doppelt so schnell", at: ["temple"], levels: [{ cost: { food: 150, gold: 120 }, time: 30, age: 3 }] },
 };
 
+// ---------- Fraktionen und Wege ----------
+export type UnitClass = "foot" | "shot" | "horse" | "siege" | "other";
+export const CLASS: Record<UnitType, UnitClass> = {
+  villager: "other", healer: "other", trader: "other", scout: "horse", spear: "foot", sword: "foot", archer: "shot", skirm: "shot", crossbow: "shot",
+  knight: "horse", horsearcher: "horse", elephant: "horse", ram: "siege", catapult: "siege",
+};
+/** Faktoren, 1 = unverändert. hp/dmg/cost gelten je Truppenart, alles andere fürs ganze Volk */
+const NEUTRAL = {
+  hpFoot: 1, hpShot: 1, hpHorse: 1, hpSiege: 1, dmgFoot: 1, dmgShot: 1, dmgHorse: 1, dmgSiege: 1, costFoot: 1, costShot: 1, costHorse: 1, costSiege: 1,
+  /** Ausbildungstempo */ train: 1, food: 1, wood: 1, gold: 1, farm: 1, /** Bautempo */ build: 1, /** Kosten der Befestigungen */ fort: 1, fortHp: 1, buildHp: 1,
+  /** Forschungskosten */ tech: 1, trade: 1, /** Aufschlag am Markt */ fee: 1, /** Laufgeschwindigkeit der Kämpfer */ march: 1, heal: 1,
+};
+export type Mods = typeof NEUTRAL;
+
+/** Bei jedem Aufstieg wählt man eine Richtung: Krieg, Wirtschaft oder Bollwerk. In der Römerzeit kommt der eigene Weg der Fraktion dazu */
+export const BRANCHES = { war: "Krieg", eco: "Wirtschaft", fort: "Bollwerk", own: "Eigener Weg" } as const;
+type Path = { name: string; info: string; age: number; way: keyof typeof BRANCHES; mod: Partial<Mods> };
+const way = (age: number, w: Path["way"], name: string, info: string, mod: Partial<Mods>): Path => ({ age, way: w, name, info, mod });
+export const PATHS = {
+  sparta: way(2, "war", "Sparta", "Fußsoldaten halten 15 % mehr aus", { hpFoot: 1.15 }),
+  athen: way(2, "eco", "Athen", "Forschung kostet 25 % weniger", { tech: 0.75 }),
+  mykene: way(2, "fort", "Mykene", "Mauern, Türme und Burgen kosten 30 % weniger", { fort: 0.7 }),
+  legion: way(3, "war", "Legion", "Kämpfer sind 25 % schneller ausgebildet", { train: 1.25 }),
+  strassen: way(3, "eco", "Straßenbau", "Alles Sammeln geht 10 % schneller", { food: 1.1, wood: 1.1, gold: 1.1, farm: 1.1 }),
+  limes: way(3, "fort", "Limes", "Mauern und Türme halten 40 % mehr aus", { fortHp: 1.4 }),
+  rittertum: way(4, "war", "Rittertum", "Reiter und Elefanten machen 20 % mehr Schaden", { dmgHorse: 1.2 }),
+  handel: way(4, "eco", "Handelsbund", "Händler bringen 50 % mehr, Tauschen ist günstiger", { trade: 1.5, fee: 0.4 }),
+  burgherr: way(4, "fort", "Burgherr", "Befestigungen kosten 25 % weniger, Gebäude halten 15 % mehr aus", { fort: 0.75, buildHp: 1.15 }),
+  eroberer: way(5, "war", "Eroberer", "Alle Kämpfer machen 12 % mehr Schaden", { dmgFoot: 1.12, dmgShot: 1.12, dmgHorse: 1.12, dmgSiege: 1.12 }),
+  gold: way(5, "eco", "Goldenes Zeitalter", "Alles Sammeln geht 20 % schneller", { food: 1.2, wood: 1.2, gold: 1.2, farm: 1.2 }),
+  ewig: way(5, "fort", "Ewige Stadt", "Alle Gebäude halten 30 % mehr aus", { buildHp: 1.3 }),
+  // Eigene Wege der Fraktionen
+  testudo: way(3, "own", "Schildkröte", "Fußsoldaten halten 25 % mehr aus, laufen aber etwas langsamer", { hpFoot: 1.25, march: 0.95 }),
+  akademie: way(3, "own", "Akademie", "Forschung kostet 40 % weniger, Heiler heilen 50 % mehr", { tech: 0.6, heal: 1.5 }),
+  furor: way(3, "own", "Kampfrausch", "Fußsoldaten machen 20 % mehr Schaden", { dmgFoot: 1.2 }),
+  soeldner: way(3, "own", "Söldnerheer", "Reiter und Schützen kosten 20 % weniger", { costHorse: 0.8, costShot: 0.8 }),
+  parther: way(3, "own", "Pfeilregen", "Schützen halten 15 % mehr aus und machen 15 % mehr Schaden", { hpShot: 1.15, dmgShot: 1.15 }),
+  raubzug: way(3, "own", "Raubzug", "Kämpfer laufen 12 % schneller, Gold sammeln geht 15 % schneller", { march: 1.12, gold: 1.15 }),
+} satisfies Record<string, Path>;
+export type PathId = keyof typeof PATHS;
+export const PATH_KEYS = Object.keys(PATHS) as PathId[];
+
+export type Faction = { name: string; motto: string; good: string[]; bad: string[]; mod: Partial<Mods>; own: PathId; /** Einheiten, die es hier früher gibt */ early: Partial<Record<UnitType, number>>; face: UnitType };
+export const FACTIONS: Faction[] = [
+  { name: "Römer", motto: "Harte Fußsoldaten, schnelle Baumeister", good: ["Fußsoldaten halten 10 % mehr aus", "Bauen geht 25 % schneller"], bad: ["Reiter kosten 20 % mehr"], mod: { hpFoot: 1.1, build: 1.25, costHorse: 1.2 }, own: "testudo", early: {}, face: "sword" },
+  { name: "Griechen", motto: "Kluge Köpfe, starke Verteidiger", good: ["Forschung kostet 20 % weniger", "Befestigungen halten 20 % mehr aus"], bad: ["Ausbilden dauert 15 % länger"], mod: { tech: 0.8, fortHp: 1.2, train: 0.87 }, own: "akademie", early: {}, face: "spear" },
+  { name: "Germanen", motto: "Große, billige Heere aus dem Wald", good: ["Fußsoldaten kosten 15 % weniger", "Holz sammeln geht 15 % schneller"], bad: ["Befestigungen halten 30 % weniger aus"], mod: { costFoot: 0.85, wood: 1.15, fortHp: 0.7 }, own: "furor", early: {}, face: "sword" },
+  { name: "Karthager", motto: "Reiche Händler mit Kriegselefanten", good: ["Händler bringen 40 % mehr, Gold sammeln geht 10 % schneller", "Kriegselefanten schon ab der Römerzeit im Stall"], bad: ["Fußsoldaten halten 12 % weniger aus"], mod: { trade: 1.4, gold: 1.1, hpFoot: 0.88 }, own: "soeldner", early: { elephant: 3 }, face: "elephant" },
+  { name: "Perser", motto: "Pfeile und schnelle Reiter", good: ["Schützen machen 15 % mehr Schaden", "Reiterschützen schon ab der Römerzeit"], bad: ["Fußsoldaten machen 12 % weniger Schaden"], mod: { dmgShot: 1.15, dmgFoot: 0.88 }, own: "parther", early: { horsearcher: 3 }, face: "horsearcher" },
+  { name: "Nordmänner", motto: "Wilde Angreifer mit vollen Speichern", good: ["Fußsoldaten und Reiter machen 10 % mehr Schaden", "Nahrung sammeln geht 10 % schneller"], bad: ["Forschung kostet 25 % mehr"], mod: { dmgFoot: 1.1, dmgHorse: 1.1, food: 1.1, farm: 1.1, tech: 1.25 }, own: "raubzug", early: {}, face: "knight" },
+];
+
+export function modsOf(faction: number, paths: readonly PathId[]): Mods {
+  const m: Mods = { ...NEUTRAL };
+  for (const q of [FACTIONS[faction]?.mod ?? {}, ...paths.map((w) => PATHS[w].mod as Partial<Mods>)]) for (const k in q) m[k as keyof Mods] *= q[k as keyof Mods]!;
+  return m;
+}
+export const pathsFor = (age: number, faction: number): PathId[] => PATH_KEYS.filter((k) => PATHS[k].age === age && (PATHS[k].way !== "own" || FACTIONS[faction].own === k));
+const cap = (c: UnitClass) => (c[0].toUpperCase() + c.slice(1)) as "Foot" | "Shot" | "Horse" | "Siege";
+/** Wert für die Truppenart, z. B. classMod(m, "hp", "spear") */
+export const classMod = (m: Mods, k: "hp" | "dmg" | "cost", t: UnitType): number => (CLASS[t] === "other" || t === "scout" ? 1 : m[`${k}${cap(CLASS[t])}`]);
+export const unitAge = (t: UnitType, faction: number): number => FACTIONS[faction]?.early[t] ?? UNITS[t].age;
+/** Was dieses Gebäude ausbildet. Frühe Kriegselefanten kommen aus dem Stall, weil es noch keine Burg gibt */
+export const trainsOf = (t: BuildingType, faction: number): UnitType[] => (t === "stable" && FACTIONS[faction]?.early.elephant ? [...BUILDINGS.stable.trains!, "elephant"] : BUILDINGS[t].trains ?? []);
+
+// ---------- Kosten mit allen Vergünstigungen (Server und Anzeige rechnen gleich) ----------
+const cut = (c: Cost, f: number): Cost => (f === 1 ? c : Object.fromEntries(Object.entries(c).map(([k, v]) => [k, Math.max(1, Math.round(v * f))])));
+export function buildCost(t: BuildingType, m: Mods, walls = 0): Cost {
+  let c = BUILDINGS[t].cost;
+  if (t === "wall" && walls) c = walls === 1 ? { wood: 6, gold: 2 } : { wood: 7, gold: 4 };
+  if (t === "gate" && walls) c = walls === 1 ? { wood: 50, gold: 15 } : { wood: 60, gold: 30 };
+  return cut(c, t === "wall" || t === "gate" || t === "tower" || t === "castle" ? m.fort : 1);
+}
+export const unitCost = (t: UnitType, m: Mods): Cost => cut(UNITS[t].cost, classMod(m, "cost", t));
+export const techCost = (k: TechType, level: number, m: Mods): Cost => cut(TECHS[k].levels[level].cost, k === "age" ? 1 : m.tech);
+
+// ---------- Markt ----------
+export const TRADE_LOT = 100;
+/** Gold für 100 Einheiten beim Verkauf bzw. Preis beim Kauf. rate schwankt mit jedem Handel */
+export const sellGold = (rate: number, m: Mods): number => Math.round(rate * (1 - 0.25 * m.fee));
+export const buyGold = (rate: number, m: Mods): number => Math.round(rate * (1 + 0.25 * m.fee));
 export const WONDER_SECONDS = 150;
 export const GIFT_FIRST = 150;
 export const GIFT_EVERY = 110;

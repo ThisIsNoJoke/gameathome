@@ -44,6 +44,29 @@ Figuren, Gebäude, Natur und Bodentexturen stammen aus 0 A.D. von Wildfire Games
 Speerträger und Bogenschützen erscheinen als Trupp aus drei Leuten und schrumpfen mit ihrer Lebenskraft. Für die Regeln
 ist ein Trupp eine Einheit. Ruckelt ein Handy, schaltet das Spiel stufenweise Schatten und Trupps ab.
 
+## Fraktionen und Wege
+
+Sechs Fraktionen (`FACTIONS` in `defs.ts`): Römer, Griechen, Germanen, Karthager, Perser, Nordmänner. Jede hat Stärken und eine
+Schwäche. Bei jedem Aufstieg wählt man eine Richtung (`PATHS`): Krieg, Wirtschaft oder Bollwerk. In der Römerzeit kommt der eigene
+Weg der Fraktion dazu. Alle Wirkungen sind Faktoren (`Mods`). Eine neue Fraktion oder ein neuer Weg braucht deshalb nur einen
+Eintrag, keine Änderung an `sim.ts`.
+
+## Befestigungen
+
+- Mauern (1 Kachel) und Tore (2×2) in drei Stufen: Palisade, Steinmauer, Festungsmauer. Die Forschung „Mauerbau“ an einer Mauer baut alle aus
+- Türme ebenfalls in drei Stufen. Turm (5) und Burg (20) nehmen Kämpfer als Besatzung auf und schießen dann öfter
+- Wegsuche (`path.ts`): Tore tragen im Raster den Wert `GATE + Team`, Mauern `WALL + Team`. Kommt ein Angreifer nicht durch, sucht
+  `breach` die Mauer, die im Weg steht, und er schlägt sie ein
+- Mauern versperren den Weg erst, wenn sie fertig sind
+
+## Leistung
+
+- Gezeichnet wird nur, was im Bild ist (`inView`). Ab 30 bis 70 sichtbaren Trupps kommen einfache Figuren (`crowd` in `scene.ts`), danach kleinere
+  Trupps ohne Schatten. Die einfachen Fassungen erzeugt `tools/lod.mjs`
+- Wegsuche: höchstens 30 Wege und rund 9000 besuchte Felder je Takt, der Rest folgt im nächsten
+- Knopfbilder entstehen beim Aufstieg einzeln über mehrere Bilder verteilt
+- Schlacht mit 280 Kämpfern bei mittlerer Grafik: vorher 1,68 Millionen Dreiecke, jetzt 0,26 Millionen
+
 ## Zeitalter und Tempo
 
 Frühzeit, Griechen, Römer, Ritter, Kaiser. Jedes Zeitalter hat eigene Bauten und Kämpfer (`a1_` bis `a3_` in `world/`, danach ohne

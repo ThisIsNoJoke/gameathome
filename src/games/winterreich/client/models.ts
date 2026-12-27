@@ -72,4 +72,4 @@ export function goldModel(): Model {
   for (const [x, y, z, r] of [[0, 0.16, 0, 0.27], [0.3, 0.12, 0.1, 0.18], [-0.28, 0.12, 0.14, 0.2], [0.05, 0.12, 0.32, 0.17], [0.06, 0.4, 0.02, 0.18], [-0.16, 0.3, 0.2, 0.13]]) m.rock(r, "#f0a92a", x, y, z, { glow: 0.22, jitter: 0.3 });
   return m;
 }
-export const BUILDING_HEIGHT: Record<BuildingType, number> = { tc: 2.9, house: 1.6, depot: 1.8, farm: 0.4, barracks: 2, range: 2, stable: 1.8, workshop: 1.9, smithy: 1.9, tower: 3.8, wonder: 8.2 };
+export const BUILDING_HEIGHT: Record<BuildingType, number> = { tc: 2.9, house: 1.6, depot: 1.8, farm: 0.4, barracks: 2, range: 2, stable: 1.8, workshop: 1.9, smithy: 1.9, tower: 3.8, wonder: 8.2, wall: 1.7, gate: 2.2, castle: 3.2, market: 1.9, temple: 2.8 };

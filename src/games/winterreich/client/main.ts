@@ -1,7 +1,7 @@
 // client/main.ts — Ablauf im Browser: Startseite, Lobby, Steuerung, Anzeige
 import {
-  AGE_INFO, AGE_NAMES, BOT_LEVELS, LANDS, PACES, unitName, BUILD_ORDER, BUILDINGS, NODES, SHOUTS, TEAM_COLORS, TECHS, UNITS, WONDER_SECONDS, TICK_RATE,
-  type BuildingType, type Cost, type TechType, type UnitType,
+  AGE_INFO, AGE_NAMES, BOT_LEVELS, LANDS, PACES, unitName, BRANCHES, BUILD_TABS, buildCost, buyGold, FACTIONS, GATE_NAMES, PATHS, pathsFor, sellGold, techCost, modsOf, TOWER_NAMES, TRADE_LOT, trainsOf, unitAge, unitCost, wallLine, wallRing, WALL_NAMES, BUILDINGS, NODES, SHOUTS, TEAM_COLORS, TECHS, UNITS, WONDER_SECONDS, TICK_RATE,
+  type BuildingType, type Cost, type PathId, type TechType, type UnitType,
 } from "../defs";
 import type { LobbyMsg, SnapMsg, StartMsg, TvMsg } from "../host";
 import type { Command } from "../sim";
@@ -39,7 +39,13 @@ let hasServer = false;
 
 const sel = new Set<number>();
 let selB = 0;
-let placing: { t: BuildingType; x: number; y: number } | null = null;
+let placing: { t: BuildingType; x: number; y: number; /** Ende der Mauerlinie */ x2: number; y2: number } | null = null;
+let tab = 0;
+/** Platz in der Lobby, dessen Fraktion gerade gewählt wird */
+let choosing = -1;
+const holding = new Set<number>();
+const fac = () => S.players[S.you]?.faction ?? 0;
+const mods = () => modsOf(fac(), S.me.path);
 let askDelete = false;
 
 const send = (cmd: Command) => link?.send({ t: "cmd", cmd });
@@ -79,7 +85,7 @@ function backdrop(): void {
   demo = true;
   link = local("", true, receive);
   const h = link.host!;
-  h.seats = [0, 1].map((i) => ({ pid: null, name: "", color: i * 2, team: i, bot: 5 as const, on: true, offAt: 0 }));
+  h.seats = [0, 1].map((i) => ({ pid: null, name: "", color: i * 2, team: i, bot: 5 as const, faction: i * 2, on: true, offAt: 0 }));
   h.start(4242);
   for (let i = 0; i < 1900; i++) { for (const b of h.bots) b.step(); h.game!.step(); }
   h.game!.events = []; h.game!.gone = [];
@@ -118,13 +124,16 @@ function drawLobby(): void {
   const seat = (s: LobbyMsg["seats"][number], i: number) => {
     const mine = i === l.you;
     return `<li class="${s.on ? "" : "off"}"><button class="sw" style="background:${TEAM_COLORS[s.color]}" ${mine ? `data-a="color" aria-label="Farbe wechseln"` : "disabled"}></button>
-      <span class="nm">${esc(s.name)}${mine ? " (du)" : ""}</span>
+      <button class="nm" ${mine || (l.boss && s.bot) ? `data-a="fac:${i}"` : "disabled"}>${esc(s.name)}${mine ? " (du)" : ""}<small>${FACTIONS[s.faction].name}</small></button>
       ${s.bot ? `<button class="t" ${l.boss ? `data-a="bot:${i}"` : "disabled"}>${BOT_LEVELS[s.bot]}</button>` : ""}
       <button class="t" ${l.boss ? `data-a="team:${i}"` : mine ? `data-a="myteam"` : "disabled"}>Team ${s.team + 1}</button>
       ${l.boss && !mine ? `<button class="t" data-a="kick:${i}" aria-label="${esc(s.name)} entfernen">✕</button>` : ""}</li>`;
   };
+  if (choosing >= 0 && l.seats[choosing]) { drawFactions(l.seats[choosing]); return; }
+  const f = FACTIONS[l.seats[l.you]?.faction ?? -1];
   screen.innerHTML = `<div class="card ${link!.local ? "one" : ""}"><h2>${link!.local ? "Gegen Computer" : "Wer spielt mit?"}</h2>
     <div><ul class="seats">${l.seats.map(seat).join("")}</ul>
+      ${f ? `<button class="mine" data-a="fac:${l.you}"><b>${f.name}</b>${traits(f)}<u>Fraktion wechseln</u></button>` : ""}
       <div class="acts">${l.seats.length < 6 && l.boss ? `<button class="plain" data-a="bot+">Computer hinzufügen</button>` : ""}<button class="plain" ${l.boss ? `data-a="pace"` : "disabled"}>Tempo: ${PACES[l.pace].name}<small>${PACES[l.pace].info}</small></button><button class="plain" ${l.boss ? `data-a="land"` : "disabled"}>Karte: ${LANDS[l.land].name}<small>${LANDS[l.land].info}</small></button></div>
       <div class="acts"><button class="plain" data-a="leave">Zurück</button>${l.boss ? `<button class="cta" data-a="start">Spiel starten</button>` : ""}</div>
       ${lobbyErr ? `<p class="err">${esc(lobbyErr)}</p>` : ""}
@@ -136,12 +145,28 @@ function drawLobby(): void {
   lobbyErr = "";
 }
 
+const traits = (f: (typeof FACTIONS)[number]) => f.good.map((t) => `<span class="plus">${t}</span>`).join("") + f.bad.map((t) => `<span class="minus">${t}</span>`).join("");
+function drawFactions(s: LobbyMsg["seats"][number]): void {
+  iconTeam = s.color; makeIcons(3);
+  screen.innerHTML = `<div class="card one wide"><h2>Fraktion für ${esc(s.name)}</h2><div class="factions">${FACTIONS.map((f, i) => `<button class="faction ${i === s.faction ? "on" : ""}" data-a="setfac:${i}">
+    <img src="${icons[f.face]}" alt=""><span><b>${f.name}</b><em>${f.motto}</em>${traits(f)}<span class="own">Eigener Weg: ${PATHS[f.own].name}</span></span></button>`).join("")}</div>
+    <div class="acts"><button class="plain" data-a="setfac:">Zurück</button></div></div>`;
+}
+/** Aufstieg: erst die Richtung wählen, dann entwickelt sich das Rathaus weiter */
+function drawWays(): void {
+  const age = S.me.age + 1, c = techNext("age");
+  if (!c) return;
+  screen.innerHTML = `<div class="card one wide ways"><h2>Auf in die ${AGE_NAMES[age]}</h2><p class="hint" style="margin:0">Neu: ${AGE_INFO[age]}. In welche Richtung soll sich dein Volk entwickeln?</p>
+    <div class="factions">${pathsFor(age, fac()).map((w) => `<button class="faction ${PATHS[w].way}" data-a="way:${w}"><span><em>${PATHS[w].way === "own" ? `Eigener Weg der ${FACTIONS[fac()].name}` : BRANCHES[PATHS[w].way]}</em><b>${PATHS[w].name}</b>${PATHS[w].info}</span></button>`).join("")}</div>
+    <div class="acts"><button class="plain" data-a="noway">Noch warten</button></div></div>`;
+}
+
 // ---------- Nachrichten ----------
 function receive(m: Record<string, unknown> & { t: string }): void {
   switch (m.t) {
     case "lobby":
       lobby = m as unknown as LobbyMsg;
-      if (!demo && lobby.phase === "lobby") { ended = false; drawLobby(); }
+      if (!demo && lobby.phase === "lobby") { ended = false; if (lobby.you < 0) choosing = -1; drawLobby(); }
       break;
     case "err": lobbyErr = String(m.msg); drawLobby(); break;
     case "start": begin(m as unknown as StartMsg); break;
@@ -153,7 +178,7 @@ function receive(m: Record<string, unknown> & { t: string }): void {
 function begin(m: StartMsg): void {
   S.start(m);
   scene.loadMap(m.size, m.terrain, m.starts, m.nodes, m.seed);
-  sel.clear(); selB = 0; placing = null; ended = false; feed.innerHTML = ""; goalDone.clear(); goalHidden = false; soldiersMade = false;
+  sel.clear(); selB = 0; placing = null; ended = false; choosing = -1; holding.clear(); parts = []; feed.innerHTML = ""; goalDone.clear(); goalHidden = false; soldiersMade = false;
   const st = m.starts[Math.max(0, m.you)];
   scene.target.set(st.x + (m.size / 2 - st.x) * 0.08, 0, st.y + (m.size / 2 - st.y) * 0.08);
   scene.dist = demo ? 23 : canvas.clientHeight > canvas.clientWidth ? 29 : 25;
@@ -177,18 +202,24 @@ function television(m: TvMsg): void {
 }
 
 /** Bilder für Knöpfe passend zum Zeitalter */
-let iconKey = "";
+let iconKey = "", iconJobs: (() => void)[] = [];
 function makeIcons(age: number): void {
-  const k = iconTeam + ":" + age;
+  const k = [iconTeam, age, S.me.walls, S.me.towers].join(":");
   if (k === iconKey) return;
   iconKey = k;
-  icons = scene.portraits(iconTeam, age);
+  const out: Record<string, string> = {};
+  iconJobs = scene.portraits(iconTeam, age, S.me.walls, S.me.towers, out);
+  iconJobs.push(() => { icons = out; lastPanel = lastQuick = lastRes = "neu"; });
+  // Während der Partie nach und nach, sonst stockt das Bild beim Aufstieg
+  if (Object.keys(icons).length && mode === "game" && S.tick > 20) return;
+  while (iconJobs.length) iconJobs.shift()!();
   lastPanel = lastQuick = lastRes = "neu";
 }
 
 function snap(m: SnapMsg): void {
-  if (m.me && mode === "game" && !demo) makeIcons(m.me[5]);
   S.apply(m, performance.now());
+  if (m.me && mode === "game" && !demo) makeIcons(S.me.age);
+  if (m.r.length || m.e.some((a) => a[1] === 1)) ramparts();
   for (const id of m.n) {
     const n = scene.removeNode(id);
     if (n) { S.nodeAt.delete(n.y * S.size + n.x); if (n.t === 0 && seen(n.x, n.y)) scene.burst(n.x + 0.5, n.y + 0.5, 10, [0.95, 0.97, 1], 0.9); }
@@ -207,8 +238,9 @@ function event(v: (string | number)[]): void {
   const [k, a, b, c, d, e, f] = v as [string, never, never, never, never, never, never];
   switch (k) {
     case "shot": scene.shoot(a, b, c, d, e, f, Number(e) ? 1.2 : S.buildingAt(a, b) ? 2.4 : 0.7); at(Number(e) ? "boom" : "arrow", a, b); break;
+    case "heal": if (seen(b, c)) for (let i = 0; i < 4; i++) scene.puff(Number(b) + (Math.random() - 0.5) * 0.6, scene.height(b, c) + 0.5, Number(c) + (Math.random() - 0.5) * 0.6, { vy: 0.7, grow: -0.05, max: 0.9, size: 0.13, r: 0.55, g: 1, b: 0.55, a: 0.85 }); break;
     case "die": scene.burst(b, c, 12, [0.95, 0.97, 1], 1); at("die", b, c); break;
-    case "fall": for (let i = 0; i < 4; i++) scene.burst(Number(b) + (Math.random() - 0.5) * Number(d), Number(c) + (Math.random() - 0.5) * Number(d), 14, i % 2 ? [0.5, 0.4, 0.33] : [0.9, 0.93, 1], 2, 0.8); scene.shake = Math.max(scene.shake, 0.25 * loud(b, c)); at("fall", b, c); break;
+    case "fall": for (let i = 0; i < (Number(d) > 1 ? 4 : 1); i++) scene.burst(Number(b) + (Math.random() - 0.5) * Number(d), Number(c) + (Math.random() - 0.5) * Number(d), 14, i % 2 ? [0.5, 0.4, 0.33] : [0.9, 0.93, 1], 2, 0.8); scene.shake = Math.max(scene.shake, 0.25 * loud(b, c)); at("fall", b, c); break;
     case "sleigh": scene.fly(c); if (!demo) { say("Der Schlitten kommt! Schnapp dir die Geschenke in der Mitte.", "good"); play("sleigh"); pings.push({ x: a, y: b, t: scene.time, color: "#ffd05a" }); } break;
   }
   if (demo) return;
@@ -218,6 +250,8 @@ function event(v: (string | number)[]): void {
     case "news": say(String(a), "good"); break;
     case "peace": say("Die Friedenszeit ist vorbei. Ab jetzt darf gekämpft werden!", "alarm"); play("alarm"); break;
     case "chat": say(`<b style="color:${tint(a)}">${esc(S.players[a].name)}</b> ${esc(String(b))}`, "", undefined, true); if (Number(a) !== S.you) play("tap"); break;
+    case "earn": if (loud(b, c) > 0) scene.burst(b, c, 8, [1, 0.8, 0.3], 1, 1.4); break;
+    case "path": say(`Dein Volk geht den Weg „${PATHS[a as PathId].name}“: ${PATHS[a as PathId].info}`, "good"); break;
     case "tech": say(String(a), "good"); play("done"); break;
     case "age": say(Number(a) === S.you ? `Willkommen in der ${AGE_NAMES[Number(b)]}! Neu: ${AGE_INFO[Number(b)]}.` : String(c), "good"); if (Number(a) === S.you) { play("age"); makeIcons(Number(b)); for (const q of S.buildings.values()) if (q.o === S.you) scene.burst(q.x, q.y, 10, [1, 0.8, 0.3], 1.6, 1.5); } break;
     case "built": play("done", loud(b, c) + 0.3); scene.burst(b, c, 14, [1, 0.85, 0.45], 1.3, 0.8); if (a === "farm") goalDone.add("farm"); break;
@@ -284,7 +318,7 @@ function pickBuilding(px: number, py: number): VBuilding | null {
   const g = scene.ground(px, py);
   const hit = S.buildingAt(g.x, g.y);
   if (hit) return hit;
-  for (const k of [1, 2]) { const b = S.buildingAt(g.x + k * 0.9, g.y + k * 0.9); if (b && (b.t === "tc" || b.t === "wonder" || b.t === "tower" || k === 1) && b.t !== "farm") return b; }
+  for (const k of [1, 2]) { const b = S.buildingAt(g.x + k * 0.9, g.y + k * 0.9); if (b && (b.t === "tc" || b.t === "wonder" || b.t === "tower" || b.t === "castle" || k === 1) && b.t !== "farm") return b; }
   return null;
 }
 
@@ -319,7 +353,11 @@ function tap(px: number, py: number): void {
   const b = pickBuilding(px, py);
   if (have.length) {
     if (b && S.enemy(b.o)) { send({ c: "target", ids: [...sel], id: b.id }); mark(b.x, b.y, "#ff5a4d"); play("order"); return; }
-    if (b && b.o === S.you) {
+    if (b && b.prog >= 1 && S.ally(b.o) && (b.t === "market" || b.t === "tc") && have.some((u) => u.t === "trader")) { send({ c: "target", ids: [...sel], id: b.id }); mark(b.x, b.y, "#ffd05a"); play("order"); return; }
+    // Besatzung: Kämpfer in Turm oder Burg schicken
+    if (b && b.o === S.you && b.prog >= 1 && (b.t === "tower" || b.t === "castle") && fight.length) { send({ c: "target", ids: [...sel], id: b.id }); mark(b.x, b.y, "#8fe08a"); play("order"); return; }
+    const pass = b && b.prog >= 1 && b.hp >= 100 && (b.t === "wall" || b.t === "gate");
+    if (b && b.o === S.you && !pass) {
       const vs = villagers();
       if (vs.length && !fight.length && (b.prog < 1 || b.hp < 100 || b.t === "farm" || (BUILDINGS[b.t].drop && vs.some((v) => v.carry)))) { send({ c: "target", ids: [...sel], id: b.id }); mark(b.x, b.y, "#8fe08a"); play("order"); return; }
       select([], b.id); play("tap"); return;
@@ -361,12 +399,21 @@ function boxSelect(x0: number, y0: number, x1: number, y1: number): void {
 }
 
 // ---------- Bauen ----------
+/** Ein Tor darf eigene Mauerstücke ersetzen */
+const gateSpot = (x: number, y: number) => { const b = S.buildingAt(x + 0.5, y + 0.5); return b?.t === "wall" && b.o === S.you; };
 function canPlace(t: BuildingType, x: number, y: number): boolean {
-  for (let j = 0; j < BUILDINGS[t].size; j++) for (let i = 0; i < BUILDINGS[t].size; i++) if (!S.tileFree(x + i, y + j)) return false;
+  for (let j = 0; j < BUILDINGS[t].size; j++) for (let i = 0; i < BUILDINGS[t].size; i++) if (!S.tileFree(x + i, y + j) && !(t === "gate" && gateSpot(x + i, y + j))) return false;
   return true;
 }
+let grip = 2;
 function movePlacing(x: number, y: number): void {
   if (!placing) return;
+  if (placing.t === "wall") {
+    const c = (v: number) => Math.max(1, Math.min(S.size - 2, Math.floor(v)));
+    if (grip === 1) { placing.x = c(x); placing.y = c(y); } else { placing.x2 = c(x); placing.y2 = c(y); }
+    drawPanel();
+    return;
+  }
   const n = BUILDINGS[placing.t].size;
   placing.x = Math.max(1, Math.min(S.size - 1 - n, Math.round(x - n / 2)));
   placing.y = Math.max(1, Math.min(S.size - 1 - n, Math.round(y - n / 2)));
@@ -376,7 +423,8 @@ function startPlacing(t: BuildingType, nearX?: number, nearY?: number): void {
   const v = villagers();
   const g = scene.ground(canvas.clientWidth / 2, canvas.clientHeight * 0.42);
   const cx = nearX ?? g.x, cy = nearY ?? g.y, n = BUILDINGS[t].size;
-  placing = { t, x: 0, y: 0 };
+  placing = { t, x: 0, y: 0, x2: 0, y2: 0 };
+  if (t === "wall") { placing.x = Math.floor(cx) - 3; placing.y = Math.floor(cy) + 3; placing.x2 = Math.floor(cx) + 3; placing.y2 = Math.floor(cy) - 3; grip = 2; drawPanel(); return; }
   movePlacing(cx, cy);
   // gleich einen gültigen Platz vorschlagen
   let best = 1e9, bx = placing.x, by = placing.y;
@@ -390,14 +438,23 @@ function startPlacing(t: BuildingType, nearX?: number, nearY?: number): void {
 }
 function confirmPlace(): void {
   if (!placing) return;
-  const { t, x, y } = placing, n = BUILDINGS[t].size;
+  const { t, x, y, x2, y2 } = placing, n = BUILDINGS[t].size;
+  if (t === "wall") {
+    send({ c: "wall", ids: villagers().map((v) => v.id), x0: x, y0: y, x1: x2, y1: y2 });
+    play("build");
+    // Gleich weiterbauen: die nächste Linie beginnt am Ende der letzten
+    const l = Math.max(1, Math.hypot(x2 - x, y2 - y)), c = (v: number) => Math.max(1, Math.min(S.size - 2, Math.round(v)));
+    placing = { t, x: x2, y: y2, x2: c(x2 + ((x2 - x) / l) * 5), y2: c(y2 + ((y2 - y) / l) * 5) }; grip = 2;
+    drawPanel();
+    return;
+  }
   if (!canPlace(t, x, y)) { say("Hier ist kein Platz"); play("warn"); return; }
   // Der nächste ausgewählte Dorfbewohner reicht, bei großen Bauten helfen alle
   let vs = villagers().sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y));
   if (t === "farm") vs = vs.slice(0, 1);
   send({ c: "place", ids: vs.map((v) => v.id), b: t, x, y });
   play("build");
-  const more = (t === "farm" || t === "house") && canPay(BUILDINGS[t].cost, 2);
+  const more = (t === "farm" || t === "house") && canPay(buildCost(t, mods(), S.me.walls), 2);
   placing = null;
   if (t === "farm") for (const v of vs) if (sel.size > 1) sel.delete(v.id);
   if (more && t === "farm" && villagers().length) startPlacing(t, x + n * 1.5, y + n / 2);
@@ -426,7 +483,10 @@ canvas.addEventListener("pointerdown", (e) => {
   if (ptrs.size === 1) {
     if (placing) {
       const g = scene.ground(p.x, p.y), n = BUILDINGS[placing.t].size;
-      dragGhost = Math.hypot(g.x - placing.x - n / 2, g.y - placing.y - n / 2) < n * 0.7 + 1.2;
+      if (placing.t === "wall") {
+        const a = Math.hypot(g.x - placing.x - 0.5, g.y - placing.y - 0.5), b = Math.hypot(g.x - placing.x2 - 0.5, g.y - placing.y2 - 0.5);
+        dragGhost = Math.min(a, b) < 2; grip = dragGhost && a < b ? 1 : 2;
+      } else dragGhost = Math.hypot(g.x - placing.x - n / 2, g.y - placing.y - n / 2) < n * 0.7 + 1.2;
     } else if (boxMode) { boxing = { x0: p.x0, y0: p.y0 }; }
     else if (!p.mouse && S.you >= 0) holdTimer = setTimeout(() => {
       if (!p.moved && ptrs.size === 1) { boxing = { x0: p.x0, y0: p.y0 }; navigator.vibrate?.(25); showBox(p); }
@@ -507,6 +567,8 @@ function act(a: string): void {
     case "tv": open(`${location.pathname}?room=${room}&watch=1`, "_blank"); break;
     case "color": link?.send({ t: "me", color: "next" }); break;
     case "myteam": link?.send({ t: "me", team: "next" }); break;
+    case "fac": choosing = i; drawLobby(); break;
+    case "setfac": { const n = choosing; choosing = -1; if (v) link?.send(n === lobby?.you ? { t: "me", faction: i } : { t: "faction", i: n, f: i }); drawLobby(); break; }
     case "bot": case "team": case "kick": link?.send({ t: k, i }); break;
     case "bot+": case "pace": case "land": link?.send({ t: k }); break;
     case "start": link?.send({ t: "start" }); goFull(); break;
@@ -524,7 +586,7 @@ function act(a: string): void {
     }
     case "group": boxMode = !boxMode; if (boxMode) { placing = null; say("Ziehe jetzt einen Rahmen um deine Leute"); } play("tap"); break;
     case "army": {
-      const l = [...S.units.values()].filter((u) => mineU(u) && u.t !== "villager" && u.t !== "scout");
+      const l = [...S.units.values()].filter((u) => mineU(u) && u.t !== "villager" && u.t !== "scout" && u.t !== "trader");
       if (l.length) { select(l.map((u) => u.id)); const m = l[0]; if (Math.hypot(m.x - scene.target.x, m.y - scene.target.z) > scene.dist * 0.6) focusOn(m.x, m.y); play("tap"); }
       break;
     }
@@ -537,8 +599,26 @@ function act(a: string): void {
     case "none": select([]); break;
     case "retreat": send({ c: "retreat", ids: [...sel] }); play("order"); break;
     case "job": send({ c: "job", ids: villagers().map((u) => u.id), r: v as "food" }); play("order"); break;
+    case "hold": { const ids = selected().map((u) => u.id), on = !ids.every((q) => holding.has(q)); for (const q of ids) if (on) holding.add(q); else holding.delete(q); send({ c: "hold", ids, on }); play("order"); drawPanel(); break; }
+    case "eject": send({ c: "eject", id: selB }); play("order"); break;
+    case "sell": case "buy": send({ c: "trade", r: v as "food", buy: k === "buy" }); play("tap"); break;
+    case "tab": tab = i; row = 0; drawPanel(); break;
+    case "ring": send({ c: "ring", ids: villagers().map((u) => u.id) }); placing = null; play("build"); drawPanel(); break;
+    case "gatehere": {
+      const w = S.buildings.get(selB), vs = [...S.units.values()].filter((u) => mineU(u) && u.t === "villager");
+      if (!w || !vs.length) break;
+      const near = vs.sort((p, q) => Math.hypot(p.x - w.x, p.y - w.y) - Math.hypot(q.x - w.x, q.y - w.y))[0];
+      const at2 = [[0, 0], [-1, 0], [0, -1], [-1, -1]].find(([p, q]) => canPlace("gate", w.tx + p, w.ty + q));
+      if (!at2) { say("Hier passt kein Tor, daneben muss eine Reihe frei sein"); play("warn"); }
+      else if (!canPay(buildCost("gate", mods(), S.me.walls))) { say(missing(buildCost("gate", mods(), S.me.walls))); play("warn"); }
+      else { send({ c: "place", ids: [near.id], b: "gate", x: w.tx + at2[0], y: w.ty + at2[1] }); play("build"); select([]); }
+      break;
+    }
+    case "way": send({ c: "tech", id: selB, k: "age", path: v as PathId }); screen.innerHTML = ""; play("tap"); break;
+    case "noway": screen.innerHTML = ""; break;
+    case "folk": showPop(`<div class="folk"><b>${FACTIONS[fac()].name}</b>${traits(FACTIONS[fac()])}${S.me.path.map((w) => `<span class="plus"><b>${PATHS[w].name}:</b> ${PATHS[w].info}</span>`).join("")}</div>`, "folk"); break;
     case "build": {
-      const t = v as BuildingType, d = BUILDINGS[t];
+      const t = v as BuildingType, d = { ...BUILDINGS[t], cost: buildCost(t, mods(), S.me.walls) };
       if (S.me.age < d.age) { say(`${d.name} gibt es ab der ${AGE_NAMES[d.age]}. Entwickle dein Rathaus weiter!`); play("warn"); }
       else if (!canPay(d.cost)) { say(missing(d.cost)); play("warn"); }
       else { startPlacing(t); play("tap"); }
@@ -546,9 +626,9 @@ function act(a: string): void {
     }
     case "place": confirmPlace(); break;
     case "noplace": placing = null; drawPanel(); break;
-    case "train": { const t = v as UnitType; if (!canPay(UNITS[t].cost)) { say(missing(UNITS[t].cost)); play("warn"); } else { send({ c: "train", id: selB, u: t }); play("tap"); } break; }
+    case "train": { const t = v as UnitType, c = unitCost(t, mods()), age = unitAge(t, fac()); if (S.me.age < age) { say(`Dafür brauchst du die ${AGE_NAMES[age]}`); play("warn"); } else if (!canPay(c)) { say(missing(c)); play("warn"); } else { send({ c: "train", id: selB, u: t }); play("tap"); } break; }
     case "auto": send({ c: "auto", id: selB, u: S.own.get(selB)?.auto ? null : (v as UnitType) }); play("tap"); break;
-    case "tech": { const c = techNext(v as TechType); if (c && S.me.age < c.age) { say(`Dafür brauchst du die ${AGE_NAMES[c.age]}`); play("warn"); } else if (c && !canPay(c.cost)) { say(missing(c.cost)); play("warn"); } else { send({ c: "tech", id: selB, k: v as TechType }); play("tap"); } break; }
+    case "tech": { const c = techNext(v as TechType); if (c && S.me.age < c.age) { say(`Dafür brauchst du die ${AGE_NAMES[c.age]}`); play("warn"); } else if (c && !canPay(c.cost)) { say(missing(c.cost)); play("warn"); } else if (v === "age") { drawWays(); play("tap"); } else { send({ c: "tech", id: selB, k: v as TechType }); play("tap"); } break; }
     case "cancel": send({ c: "cancel", id: selB, i }); break;
     case "rally": send({ c: "rallyRes", id: selB, r: (S.own.get(selB)?.rallyRes === v ? null : v) as "food" }); play("tap"); break;
     case "del": if (askDelete) { send({ c: "del", id: selB }); askDelete = false; } else { askDelete = true; drawPanel(); setTimeout(() => { askDelete = false; }, 3000); } break;
@@ -556,12 +636,12 @@ function act(a: string): void {
 
     case "shouts": showPop(SHOUTS.map((s, n) => `<button data-a="shout:${n}">${esc(s)}</button>`).join(""), "shouts"); break;
     case "shout": link?.send({ t: "shout", i }); pop.hidden = true; break;
-    case "menu": showPop(`<button data-a="pause">${S.pause ? "Weiterspielen" : "Pause"}</button><button data-a="mute">${isMuted() ? "Ton einschalten" : "Ton ausschalten"}</button><button data-a="full">Vollbild</button><button data-a="quality">Grafik: ${["einfach", "mittel", "hoch"][scene.quality]}</button><button data-a="help">So geht’s</button>${S.you >= 0 ? `<button class="red" data-a="resign">Aufgeben</button>` : `<button class="red" data-a="leave">Beenden</button>`}`, "menu"); break;
+    case "menu": showPop(`<button data-a="pause">${S.pause ? "Weiterspielen" : "Pause"}</button><button data-a="mute">${isMuted() ? "Ton einschalten" : "Ton ausschalten"}</button><button data-a="full">Vollbild</button><button data-a="quality">Grafik: ${["einfach", "mittel", "hoch"][scene.quality]}</button>${S.you >= 0 ? `<button data-a="folk">Mein Volk</button>` : ""}<button data-a="help">So geht’s</button>${S.you >= 0 ? `<button class="red" data-a="resign">Aufgeben</button>` : `<button class="red" data-a="leave">Beenden</button>`}`, "menu"); break;
     case "pause": link?.send({ t: "pause" }); pop.hidden = true; break;
     case "mute": toggleMute(); pop.hidden = true; break;
     case "full": goFull(); pop.hidden = true; break;
     case "quality": autoQ = false; scene.setQuality((scene.quality + 2) % 3); pop.hidden = true; act("menu"); break;
-    case "help": showPop(`<div style="padding:4px 6px;line-height:1.35">Tippen: auswählen oder Befehl geben<br>Doppelt tippen: alle dieser Art<br>Halten und ziehen oder Rahmen-Knopf: Gruppe auswählen<br>Ziehen: Karte bewegen, zwei Finger: Zoom<br><br>Fußsoldaten schlagen Reiter, Reiter schlagen Bogenschützen, Bogenschützen schlagen Fußsoldaten. Mit jedem Zeitalter werden alle stärker. Katapulte brechen Gebäude.<br><br>Du gewinnst, wenn alle gegnerischen Rathäuser fallen oder dein Weihnachtsbaum 2½ Minuten steht.</div>`, "help"); break;
+    case "help": showPop(`<div style="padding:4px 6px;line-height:1.35">Tippen: auswählen oder Befehl geben<br>Doppelt tippen: alle dieser Art<br>Halten und ziehen oder Rahmen-Knopf: Gruppe auswählen<br>Ziehen: Karte bewegen, zwei Finger: Zoom<br><br>Speere schlagen Reiter und Elefanten, Reiter schlagen Schützen, Schützen schlagen Fußsoldaten, Plänkler schlagen Schützen, Schwerter schlagen Speere. Rammböcke und Katapulte brechen Mauern.<br><br>Mauern: Dorfbewohner wählen, „Befestigung“, dann die Enden der Linie ziehen. Tippe auf eine fertige Mauer, um ein Tor einzusetzen oder alle Mauern auszubauen. Kämpfer in Turm oder Burg: auswählen und darauf tippen.<br><br>Du gewinnst, wenn alle gegnerischen Rathäuser fallen oder dein Weihnachtsbaum 2½ Minuten steht.</div>`, "help"); break;
     case "resign": showPop(`<button data-a="none2">Weiterspielen</button><button class="red" data-a="resign2">Ja, aufgeben</button>`, "resign"); break;
     case "resign2": pop.hidden = true; send({ c: "resign" }); break;
     case "none2": pop.hidden = true; break;
@@ -582,14 +662,29 @@ function missing(c: Cost): string {
 }
 const cost = (c: Cost) => `<span class="c">${c.food ? `<i class="f ${S.me.food < c.food ? "no" : ""}">${c.food}</i>` : ""}${c.wood ? `<i class="w ${S.me.wood < c.wood ? "no" : ""}">${c.wood}</i>` : ""}${c.gold ? `<i class="g ${S.me.gold < c.gold ? "no" : ""}">${c.gold}</i>` : ""}</span>`;
 const cookie = (a: string, img: string, n: string, c: Cost | null, off: boolean, extra = "", cls = "") => `<button class="cookie ${off ? "off" : ""} ${cls}" data-a="${a}"><img src="${icons[img] ?? ""}" alt=""><span class="n">${n}</span>${c ? cost(c) : extra}</button>`;
-function techNext(k: TechType): { cost: Cost; time: number; age: number } | undefined { return TECHS[k].levels[k === "age" ? S.me.age - 1 : S.me[k]]; }
+function techNext(k: TechType): { cost: Cost; time: number; age: number } | undefined { const n = k === "age" ? S.me.age - 1 : S.me[k], l = TECHS[k].levels[n]; return l && { ...l, cost: techCost(k, n, mods()) }; }
+const TECH_ICON: Record<TechType, string> = { age: "age", tools: "villager", weapons: "sword", armor: "knight", walls: "walls", towers: "towers", plough: "farm", cart: "trader", arrows: "archer", horses: "scout", siege: "ram", medicine: "healer" };
+const titleOf = (b: VBuilding) => (b.t === "wall" ? WALL_NAMES[b.lvl] : b.t === "gate" ? GATE_NAMES[b.lvl] : b.t === "tower" ? TOWER_NAMES[b.lvl] : BUILDINGS[b.t].name);
 const xBtn = `<button class="x" data-a="none" aria-label="Auswahl aufheben"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>`;
 
+const price = (c: Cost) => [c.food && `${c.food} Nahrung`, c.wood && `${c.wood} Holz`, c.gold && `${c.gold} Gold`].filter(Boolean).join(", ");
+function ringCost(): string {
+  const v = villagers()[0], tc = [...S.buildings.values()].filter((b) => b.o === S.you && b.t === "tc").sort((a, b) => (v ? Math.hypot(a.x - v.x, a.y - v.y) - Math.hypot(b.x - v.x, b.y - v.y) : 0))[0];
+  if (!tc) return "";
+  const { gates, walls } = wallRing(tc.x, tc.y), n = walls.filter(([x, y]) => S.tileFree(x, y)).length, m = gates.filter(([x, y]) => canPlace("gate", x, y) && !S.buildingAt(x + 0.5, y + 0.5)).length;
+  const w = buildCost("wall", mods(), S.me.walls), g = buildCost("gate", mods(), S.me.walls);
+  return n + m ? price({ wood: (w.wood ?? 0) * n + (g.wood ?? 0) * m, gold: (w.gold ?? 0) * n + (g.gold ?? 0) * m }) : "steht schon";
+}
 let lastPanel = "", lastQuick = "", lastRes = "";
 function drawPanel(): void {
   let h = "";
   const us = selected(), b = S.buildings.get(selB);
-  if (placing) {
+  if (placing?.t === "wall") {
+    const line = wallLine(placing.x, placing.y, placing.x2, placing.y2).filter(([x, y]) => S.tileFree(x, y)), c = buildCost("wall", mods(), S.me.walls), n = line.length;
+    const all = { wood: (c.wood ?? 0) * n, gold: (c.gold ?? 0) * n };
+    h = `<div class="head"><div class="sp"><h3>${WALL_NAMES[S.me.walls]} bauen</h3><p>Ziehe die Enden der Linie. Bäume und Gebäude schließen die Mauer mit ab.</p></div>${xBtn.replace('data-a="none"', 'data-a="noplace"')}</div>
+      <div class="confirm"><button class="plain" data-a="ring">Ring ums Dorf<small>${ringCost()}</small></button><button class="cta" data-a="place" ${n && canPay(c) ? "" : "disabled"}>${n} ${n === 1 ? "Teil" : "Teile"} bauen<small>${price(all)}</small></button></div>`;
+  } else if (placing) {
     const d = BUILDINGS[placing.t], ok = canPlace(placing.t, placing.x, placing.y);
     h = `<div class="head"><div class="sp"><h3>${d.name} bauen</h3><p>${ok ? "Ziehe es an die richtige Stelle" : "Hier ist kein Platz"}</p></div></div>
       <div class="confirm"><button class="plain" data-a="noplace">Abbrechen</button><button class="cta" data-a="place" ${ok ? "" : "disabled"}>Hier bauen</button></div>`;
@@ -598,32 +693,38 @@ function drawPanel(): void {
     for (const u of us) by.set(u.t, (by.get(u.t) ?? 0) + 1);
     const vs = by.get("villager") ?? 0, one = by.size === 1 ? UNITS[us[0].t] : null;
     h = `<div class="head"><div class="who">${[...by].map(([t, n]) => `<span><img src="${icons[t]}" alt="${UNITS[t].name}">${n > 1 ? `<b>${n}</b>` : ""}</span>`).join("")}</div>
-      <div class="sp"><h3>${one ? unitName(us[0].t, S.me.age) : "Truppe"}</h3><p>${vs === us.length ? "Tippe auf Bäume, Beeren oder Gold" : one ? one.info : `${us.length} Figuren`}</p></div>
-      ${vs < us.length ? `<button class="txt" data-a="retreat">Rückzug</button>` : ""}${xBtn}</div>`;
-    if (vs) h += `<div class="row">${BUILD_ORDER.map((t) => { const d = BUILDINGS[t], lock = S.me.age < d.age; return cookie("build:" + t, t, d.name, lock ? null : d.cost, lock || !canPay(d.cost), lock ? `<span class="c">${AGE_NAMES[d.age]}</span>` : ""); }).join("")}</div>`;
+      <div class="sp"><h3>${one ? unitName(us[0].t, S.me.age) : "Truppe"}</h3>${vs === us.length ? `<div class="tabs">${BUILD_TABS.map((t, n) => `<button class="${n === tab ? "on" : ""}" data-a="tab:${n}">${t.name}</button>`).join("")}</div>` : ""}<p>${vs === us.length ? "" : one ? one.info : `${us.length} Figuren`}</p></div>
+      ${vs < us.length ? `<button class="txt ${us.every((u) => holding.has(u.id)) ? "on" : ""}" data-a="hold">Halten</button><button class="txt" data-a="retreat">Rückzug</button>` : ""}${xBtn}</div>`;
+    if (vs) h += `<div class="row">${BUILD_TABS[vs === us.length ? tab : 0].list.map((t) => { const d = { ...BUILDINGS[t], name: t === "wall" ? WALL_NAMES[S.me.walls] : t === "gate" ? GATE_NAMES[S.me.walls] : t === "tower" ? TOWER_NAMES[S.me.towers] : BUILDINGS[t].name, cost: buildCost(t, mods(), S.me.walls) }, lock = S.me.age < d.age; return cookie("build:" + t, t, d.name, lock ? null : d.cost, lock || !canPay(d.cost), lock ? `<span class="c">${AGE_NAMES[d.age]}</span>` : ""); }).join("")}</div>`;
   } else if (b) {
     const d = BUILDINGS[b.t], mine = b.o === S.you, info = S.own.get(b.id);
-    h = `<div class="head"><div class="who"><span><img src="${icons[b.t]}" alt=""></span></div><div class="sp"><h3>${d.name}${mine ? "" : ` von ${esc(S.players[b.o].name)}`}</h3><p>${b.prog < 1 ? `Im Bau: ${Math.floor(b.prog * 100)} %` : info?.held ? `${info.held} Dorfbewohner in Sicherheit` : d.info}</p></div>
+    h = `<div class="head"><div class="who"><span><img src="${icons[b.t]}" alt=""></span></div><div class="sp"><h3>${titleOf(b)}${mine ? "" : ` von ${esc(S.players[b.o].name)}`}</h3><p>${b.prog < 1 ? `Im Bau: ${Math.floor(b.prog * 100)} %` : info?.held ? `${info.held} von ${d.hold} Plätzen besetzt` : d.info}</p></div>
+      ${mine && info?.held && b.t !== "tc" ? `<button class="txt" data-a="eject">Ausrücken</button>` : ""}
       ${mine && (b.t !== "tc" || b.prog < 1) ? `<button class="txt" data-a="del">${askDelete ? "Wirklich?" : b.prog < 1 ? "Abbrechen" : "Abreißen"}</button>` : ""}${xBtn}</div>`;
     if (mine && b.prog >= 1) {
       const q = info?.queue ?? [];
       let c = "";
-      for (const t of d.trains ?? []) {
-        const ud = UNITS[t], lock = S.me.age < ud.age;
-        c += cookie("train:" + t, t, unitName(t, S.me.age), ud.cost, lock || !canPay(ud.cost));
+      const trains = trainsOf(b.t, fac());
+      for (const t of trains) {
+        const ud = { cost: unitCost(t, mods()) }, lock = S.me.age < unitAge(t, fac());
+        c += cookie("train:" + t, t, unitName(t, S.me.age), lock ? null : ud.cost, lock || !canPay(ud.cost), `<span class="c">${AGE_NAMES[unitAge(t, fac())]}</span>`);
       }
       for (const k of Object.keys(TECHS) as TechType[]) {
-        if (TECHS[k].at !== b.t) continue;
+        if (!TECHS[k].at.includes(b.t)) continue;
         const n = techNext(k), busy = [...S.own.values()].some((o) => o.queue.some((e) => e[0] === k));
         if (!n || busy) continue;
-        const nm = k === "age" ? AGE_NAMES[S.me.age + 1] : `${TECHS[k].name} ${S.me[k] + 1}`;
-        c += cookie("tech:" + k, k === "age" ? "age" : k === "tools" ? "villager" : k === "weapons" ? "spear" : "knight", nm, S.me.age < n.age ? null : n.cost, S.me.age < n.age || !canPay(n.cost), `<span class="c">${AGE_NAMES[n.age]}</span>`, k === "age" ? "sel" : "");
+        const nm = k === "age" ? AGE_NAMES[S.me.age + 1] : TECHS[k].names?.[S.me[k]] ?? `${TECHS[k].name}${TECHS[k].levels.length > 1 ? ` ${S.me[k] + 1}` : ""}`;
+        c += cookie("tech:" + k, TECH_ICON[k], nm, S.me.age < n.age ? null : n.cost, S.me.age < n.age || !canPay(n.cost), `<span class="c">${AGE_NAMES[n.age]}</span>`, k === "age" ? "sel" : "");
+      }
+      if (b.t === "wall") c = cookie("gatehere", "gate", "Tor einsetzen", buildCost("gate", mods(), S.me.walls), !canPay(buildCost("gate", mods(), S.me.walls))) + c;
+      if (b.t === "market") for (const r of ["food", "wood"] as const) {
+        const get = sellGold(S.me.rates[r], mods()), pay = buyGold(S.me.rates[r], mods());
+        c += cookie("sell:" + r, r, `${TRADE_LOT} verkaufen`, null, S.me[r] < TRADE_LOT, `<span class="c"><i class="g">+${get}</i></span>`) + cookie("buy:" + r, r, `${TRADE_LOT} kaufen`, { gold: pay }, S.me.gold < pay);
       }
       if (c) h += `<div class="row">${c}</div>`;
-      const main = d.trains?.[0];
+      const main = trains[0];
       if (main || q.length) {
-        const label: Record<string, string> = { age: "age", tools: "villager", weapons: "spear", armor: "knight" };
-        h += `<div class="queue">${q.map((e, n) => `<button data-a="cancel:${n}" aria-label="Abbrechen" style="--p:${n ? 0 : e[1]}%"><img src="${icons[label[e[0]] ?? e[0]]}" alt=""></button>`).join("")}
+        h += `<div class="queue">${q.map((e, n) => `<button data-a="cancel:${n}" aria-label="Abbrechen" style="--p:${n ? 0 : e[1]}%"><img src="${icons[TECH_ICON[e[0] as TechType] ?? e[0]]}" alt=""></button>`).join("")}
           ${main ? `<div class="seg">${b.t === "tc" ? `Neue zu: ${["food", "wood", "gold"].map((r) => `<button class="${info?.rallyRes === r ? "on" : ""}" data-a="rally:${r}"><img src="${icons[r]}" alt="${r}"></button>`).join("")}` : ""}<button class="${info?.auto ? "on" : ""}" data-a="auto:${main}" aria-label="Endlos ausbilden"><svg viewBox="0 0 24 24"><path d="M17 3l4 4-4 4M3 11V9a2 2 0 012-2h16M7 21l-4-4 4-4M21 13v2a2 2 0 01-2 2H3"/></svg></button></div>` : ""}</div>`;
       }
     }
@@ -642,7 +743,7 @@ function drawBars(): void {
   const r = `<span><img src="${icons.food}" alt="Nahrung">${m.food}</span><span><img src="${icons.wood}" alt="Holz">${m.wood}</span><span><img src="${icons.gold}" alt="Gold">${m.gold}</span><span class="${m.pop >= m.cap ? "full" : ""}"><img src="${icons.villager}" alt="Einwohner">${m.pop}/${m.cap}</span>`;
   if (r !== lastRes) $("res").innerHTML = lastRes = r;
   let idle = 0, army = 0, wood = 0;
-  for (const u of S.units.values()) if (mineU(u)) { if (u.t === "villager") { if (u.anim === 0) idle++; wood++; } else if (u.t !== "scout") army++; }
+  for (const u of S.units.values()) if (mineU(u)) { if (u.t === "villager") { if (u.anim === 0) idle++; wood++; } else if (u.t !== "scout" && u.t !== "trader") army++; }
   const w = S.wonder && S.buildings.has(S.wonder.o) ? "" : "";
   const q = `<button class="${idle ? "" : "dim"}" data-a="idle" aria-label="Untätige Dorfbewohner"><svg viewBox="0 0 24 24"><path d="M5 7h7l-7 8h7M14 4h5l-5 6h5"/></svg>${idle ? `<i>${idle}</i>` : ""}</button>
     <button data-a="farmers" aria-label="Alle Dorfbewohner auswählen"><img src="${icons.villager}" alt=""><i class="n">${wood}</i></button>
@@ -730,16 +831,17 @@ $("mapWrap").addEventListener("pointerdown", (e) => { $("mapWrap").setPointerCap
 $("mapWrap").addEventListener("pointermove", (e) => { if (e.buttons) miniMove(e); });
 
 // ---------- Bild für Bild ----------
-let prev = performance.now(), wearAt = 0, fogAt = 0, uiAt = 0, miniAt = 0, slow = 0, frames = 0, autoQ = true;
+let prev = performance.now(), wearAt = 0, gateAt = 0, fogAt = 0, uiAt = 0, miniAt = 0, slow = 0, frames = 0, autoQ = true;
 function unitFrame(u: VUnit, now: number, dt: number): void {
   const k = Math.min(1, (now - u.at) / 115);
   u.x = u.sx + (u.tx - u.sx) * k; u.y = u.sy + (u.ty - u.sy) * k;
+  if (!scene.inView(u.x, u.y)) return;
   let dd = u.tdir - u.dir;
   dd = Math.atan2(Math.sin(dd), Math.cos(dd));
   u.dir += dd * Math.min(1, dt * 12);
   const walking = u.anim === 1;
   u.walk += ((walking ? 1 : 0) - u.walk) * Math.min(1, dt * 10);
-  if (walking) u.phase += dt * S.mv * UNITS[u.t].speed * (u.t === "knight" || u.t === "scout" ? 3.1 : 5.2);
+  if (walking) u.phase += dt * S.mv * UNITS[u.t].speed * (u.t === "elephant" ? 1.9 : UNITS[u.t].mounted ? 3.1 : u.t === "ram" || u.t === "trader" ? 2.4 : 5.2);
   // Laufbild: passender Ablauf und Position darin
   let clip = "idle", p = (now / 5200) % 1;
   const time = now / 1000 + u.id * 0.37;
@@ -760,6 +862,40 @@ function unitFrame(u: VUnit, now: number, dt: number): void {
     }
   }
   scene.unit(u.t, S.stats[u.o]?.[0] ?? 1, u.id, u.x, u.y, u.dir, S.players[u.o].color, clip, p, Math.max(1, Math.ceil(u.hp / 34)));
+}
+
+// ---------- Mauern ----------
+/** Mauerteile werden nur neu zusammengesetzt, wenn sich ein Gebäude ändert */
+type Rampart = { model: string; gate: VBuilding | null; x: number; y: number; ry: number; len: number; b: VBuilding };
+let parts: Rampart[] = [];
+const openGates = new Set<number>();
+function ramparts(): void {
+  const F = S.forts(), s = S.size, out: Rampart[] = [], done = new Set<number>();
+  const at = (x: number, y: number, o: number) => { const b = x >= 0 && y >= 0 && x < s ? F.get(y * s + x) : undefined; return b && S.players[b.o].team === S.players[o].team ? b : undefined; };
+  for (const b of F.values()) {
+    if (done.has(b.id)) continue;
+    done.add(b.id);
+    const w = `w${b.lvl + 1}_`;
+    if (b.t === "gate") {
+      // Ausrichtung nach den Nachbarn: das Tor liegt in der Flucht der Mauer
+      const side = (list: [number, number][]) => list.filter(([x, y]) => at(x, y, b.o));
+      const lr = side([[b.tx - 1, b.ty], [b.tx - 1, b.ty + 1], [b.tx + 2, b.ty], [b.tx + 2, b.ty + 1]]), tb = side([[b.tx, b.ty - 1], [b.tx + 1, b.ty - 1], [b.tx, b.ty + 2], [b.tx + 1, b.ty + 2]]);
+      const flat = lr.length >= tb.length, line = flat ? lr.map((p) => p[1]) : tb.map((p) => p[0]), mid = line.length ? line.reduce((p, q) => p + q, 0) / line.length + 0.5 : flat ? b.y : b.x;
+      out.push({ model: w + "gate", gate: b, x: flat ? b.x : mid, y: flat ? mid : b.y, ry: flat ? 0 : Math.PI / 2, len: 1, b });
+      continue;
+    }
+    const n = (dx: number, dy: number) => at(b.tx + dx, b.ty + dy, b.o);
+    const E = n(1, 0), W = n(-1, 0), N = n(0, -1), Z = n(0, 1);
+    // Schräge Verbindung nur, wo es keine gerade gibt
+    const NE = !N && !E && n(1, -1), SE = !Z && !E && n(1, 1), SW = !Z && !W && n(-1, 1), NW = !N && !W && n(-1, -1);
+    const link = (dx: number, dy: number, ry: number) => out.push({ model: w + "wall", gate: null, x: b.x + dx / 2, y: b.y + dy / 2, ry, len: Math.hypot(dx, dy), b });
+    if (E) link(1, 0, 0); if (Z) link(0, 1, Math.PI / 2); if (SE) link(1, 1, -Math.PI / 4); if (SW) link(-1, 1, Math.PI / 4);
+    if (W?.t === "gate") link(-1, 0, 0); if (N?.t === "gate") link(0, -1, Math.PI / 2);
+    // Pfosten an Enden, Ecken und alle paar Schritte
+    const straight = (E && W && !N && !Z) || (N && Z && !E && !W) || (NE && SW && !NW && !SE) || (NW && SE && !NE && !SW);
+    if (!straight || (b.tx + b.ty) % 7 === 0) out.push({ model: w + "post", gate: null, x: b.x, y: b.y, ry: 0, len: 1, b });
+  }
+  parts = out;
 }
 
 function frame(now: number): void {
@@ -786,8 +922,12 @@ function step(now: number, dt: number): void {
   if (now - wearAt > 700) {
     wearAt = now;
     for (const u of S.units.values()) if (u.anim === 1) scene.tread(u.x, u.y, 0.8, 5);
-    for (const b of S.buildings.values()) if (b.t !== "wonder") scene.tread(b.x, b.y, b.size * 0.92, b.t === "farm" ? 190 : 175);
+    for (const b of S.buildings.values()) if (b.t !== "wonder" && b.t !== "wall") scene.tread(b.x, b.y, b.size * 0.92, b.t === "farm" ? 190 : 175);
     scene.wearChanged();
+  }
+  if (now - gateAt > 250) {
+    gateAt = now; openGates.clear();
+    for (const b of S.buildings.values()) if (b.t === "gate" && b.prog >= 1) for (const u of S.units.values()) if (Math.abs(u.x - b.x) < 2.2 && Math.abs(u.y - b.y) < 2.2 && S.players[u.o].team === S.players[b.o].team) { openGates.add(b.id); break; }
   }
   if (now - fogAt > 200) { fogAt = now; if (!S.all) S.look(); }
   scene.updateFog(S.vis, S.explored, dt, S.all || scene.u.uFogOn.value < 0.5);
@@ -796,14 +936,14 @@ function step(now: number, dt: number): void {
   for (const u of S.units.values()) {
     unitFrame(u, now, dt);
     const on = sel.has(u.id);
-    if (on) scene.ring(u.x, u.y, u.t === "catapult" ? 0.8 : u.t === "knight" || u.t === "scout" ? 0.66 : u.t === "villager" ? 0.4 : 0.56, "#ffe2a8");
-    if (!demo && (on || (u.hurt && now - u.hurt < 4000)) && u.hp < 100) scene.bar(u.x, u.t === "knight" || u.t === "scout" ? 2.1 : 1.65, u.y, 0.9, u.hp / 100, S.ally(u.o) ? 0 : 1);
+    if (on) scene.ring(u.x, u.y, UNITS[u.t].siege || u.t === "elephant" || u.t === "trader" ? 0.8 : UNITS[u.t].mounted ? 0.66 : u.t === "villager" ? 0.4 : 0.56, "#ffe2a8");
+    if (!demo && (on || (u.hurt && now - u.hurt < 4000)) && u.hp < 100) scene.bar(u.x, u.t === "elephant" ? 2.9 : UNITS[u.t].mounted ? 2.1 : 1.65, u.y, 0.9, u.hp / 100, S.ally(u.o) ? 0 : 1);
   }
   for (const b of S.buildings.values()) {
-    scene.building(b.t, b.age, b.tx, b.ty, S.players[b.o].color, b.prog, b.id);
+    if (b.t !== "wall" && b.t !== "gate" && scene.inView(b.x, b.y, 0.25)) scene.building(b.t, b.age, b.tx, b.ty, S.players[b.o].color, b.prog, b.id, b.lvl);
     if (b.id === selB) scene.ring(b.x, b.y, b.size * 0.74, b.o === S.you ? "#ffffff" : "#ff8a7a");
-    if (!demo && b.prog < 1) scene.bar(b.x, 2.6, b.y, 1.6, b.prog, 2);
-    else if (!demo && b.hp < 100 && (b.id === selB || (b.hurt && now - b.hurt < 6000))) scene.bar(b.x, b.t === "tc" ? 4.6 : 2.8, b.y, 2, b.hp / 100, S.ally(b.o) ? 0 : 1);
+    if (!demo && b.prog < 1) scene.bar(b.x, b.t === "wall" ? 1.4 : 2.6, b.y, b.t === "wall" ? 0.7 : 1.6, b.prog, 2);
+    else if (!demo && b.hp < 100 && (b.id === selB || (b.hurt && now - b.hurt < 6000))) scene.bar(b.x, b.t === "tc" ? 4.6 : b.t === "wall" ? 2.1 : 2.8, b.y, b.t === "wall" ? 0.9 : 2, b.hp / 100, S.ally(b.o) ? 0 : 1);
     if (b.prog >= 1 && Math.hypot(b.x - cam.x, b.y - cam.z) < scene.dist) {
       const y = scene.height(b.x, b.y);
       if (b.t === "house" && Math.random() < dt * 1.6) scene.smoke(b.x, y + 1.5, b.y);
@@ -813,16 +953,21 @@ function step(now: number, dt: number): void {
       if (b.hp < 55 && b.t !== "farm" && Math.random() < dt * 9) scene.puff(b.x + (Math.random() - 0.5) * b.size * 0.6, y + 1.1, b.y + (Math.random() - 0.5) * b.size * 0.6, { vy: 1.3, max: 0.7, size: 0.32, grow: -0.2, r: 1, g: 0.5 + Math.random() * 0.3, b: 0.12, a: 0.9 });
     }
   }
+  for (const p of parts) if (scene.inView(p.x, p.y, 0.1)) scene.rampart(p.gate && openGates.has(p.gate.id) ? p.model + "_open" : p.model, p.x, p.y, p.ry, p.len, S.players[p.b.o].color, p.b.prog);
   for (const g of S.gifts.values()) scene.present(g.x, g.y, g.id);
   const rb = S.own.get(selB);
   if (rb?.rally) { const [x, y] = rb.rally; scene.ring(x, y, 0.35 + Math.sin(scene.time * 5) * 0.06, "#ffd05a"); }
   markers = markers.filter((m) => scene.time - m.t < 0.55);
   for (const m of markers) scene.ring(m.x, m.y, 0.75 - (scene.time - m.t) * 1.1, m.color);
-  if (placing) {
+  if (placing?.t === "wall") {
+    for (const [x, y] of wallLine(placing.x, placing.y, placing.x2, placing.y2)) scene.tile(x + 0.5, y + 0.5, S.tileFree(x, y) ? "#7be08a" : "#d8cba8");
+    for (const [x, y] of [[placing.x, placing.y], [placing.x2, placing.y2]]) scene.ring(x + 0.5, y + 0.5, 0.8 + Math.sin(scene.time * 5) * 0.08, "#ffd05a");
+  } else if (placing) {
     const n = BUILDINGS[placing.t].size;
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) scene.tile(placing.x + i + 0.5, placing.y + j + 0.5, S.tileFree(placing.x + i, placing.y + j) ? "#7be08a" : "#ff4a3d");
-    scene.building(placing.t, S.me.age, placing.x, placing.y, S.players[S.you].color, 1, 1);
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) scene.tile(placing.x + i + 0.5, placing.y + j + 0.5, S.tileFree(placing.x + i, placing.y + j) || (placing.t === "gate" && gateSpot(placing.x + i, placing.y + j)) ? "#7be08a" : "#ff4a3d");
+    scene.building(placing.t, S.me.age, placing.x, placing.y, S.players[S.you].color, 1, 1, placing.t === "tower" ? S.me.towers : S.me.walls);
   }
+  iconJobs.shift()?.();
   scene.render(dt);
 
   if (mode === "game" && !hud.hidden) {
