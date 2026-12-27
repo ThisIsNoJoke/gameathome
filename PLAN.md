@@ -1,0 +1,52 @@
+# Plan: zwei Spiele parallel
+
+Stand: 27. Dezember 2026. Regeln zu Ordnern und Branches stehen in [AGENTS.md](AGENTS.md).
+
+## Branches
+
+- `basis`: gemeinsamer Server, Startseite, Regeln. Beide Spiele bauen darauf auf.
+- `winterreich`: Aufbau-Strategie, wird von Markus und seinem Agenten gebaut.
+- `turbo-kartel`: Rennspiel, wird vom zweiten Team mit eigenem Agenten gebaut.
+
+## Einstieg für Turbo Kartel
+
+```sh
+git fetch origin
+git checkout turbo-kartel
+git merge origin/basis        # einmalig, bringt Struktur und Platzhalter
+bun install
+bun run dev                   # http://localhost:3000/g/turbo-kartel/
+```
+
+Hat `turbo-kartel` schon eigenen Code, wandert er beim Merge in diese Ordner:
+
+- Server und Rennlogik nach `src/games/turbo-kartel/`
+- Browser-Code nach `src/games/turbo-kartel/client/`
+- Seite, Bilder und Töne nach `public/games/turbo-kartel/`
+
+Die Platzhalter dort dürfen komplett ersetzt werden. Das Spiel ist bereits in der Startseite und im Server eingetragen.
+Sobald es spielbar ist, `ready: true` in `src/games/turbo-kartel/server.ts` setzen.
+
+### Vorschlag für die ersten Schritte (nicht bindend)
+
+1. Rennlogik als reines TypeScript ohne Browser und ohne Server, damit sie testbar bleibt.
+2. Ein Handy, eine Strecke, Lenken per Daumen. Erst wenn das Fahren Spaß macht, kommt der Rest.
+3. Mehrere Spieler: Server rechnet mit festem Takt, Handys sagen die eigene Bewegung voraus (sonst fühlt sich Lenken träge an).
+   `tickMs` steht im Platzhalter auf 50 ms, für ein Rennspiel sind 33 ms einen Versuch wert.
+4. Gegenstände, Computergegner, Rundenzählung, Siegerehrung.
+5. `three` ist als 3D-Bibliothek schon installiert und darf genutzt werden.
+
+## Stand Winterreich
+
+- [x] Spielregeln: Rohstoffe, Gebäude, Einheiten, drei Zeitalter, Geschenke, Weihnachtsbaum-Sieg
+- [x] Computergegner in drei Stärken, Partien dauern 10 bis 17 Minuten
+- [x] Räume, Lobby, Wiederverbinden, Nebel des Krieges auf dem Server
+- [ ] 3D-Grafik und Animationen
+- [ ] Touch-Steuerung und Oberfläche
+- [ ] Ton
+- [ ] Tests mit mehreren Handys
+
+## Gemeinsam noch offen
+
+- [ ] `basis` nach `main` übernehmen (Pull Request), danach die Spiele
+- [ ] Orb Rush auf der gemeinsamen Schnittstelle, falls sich das lohnt
