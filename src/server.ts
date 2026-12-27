@@ -1,6 +1,8 @@
 // src/server.ts
+import type { ServerWebSocket } from "bun";
 import { ARENA, PULSE_COOLDOWN_TICKS, TICK_RATE, timeLeftSeconds } from "./game/engine";
 import { RoomManager, type ClientData } from "./game/rooms";
+import { closeGameSocket, handleGameRequest, messageGameSocket, openGameSocket, startGames, type GameSocketData } from "./games/host";
 import {
   encodeServerMessage,
   parseClientPing,
@@ -111,12 +113,16 @@ setInterval(() => {
   });
 }, 1000 / TICK_RATE);
 
-const server = Bun.serve<ClientData>({
+const server = Bun.serve<ClientData | GameSocketData>({
   port: PORT,
   hostname: "0.0.0.0",
 
   async fetch(req, srv) {
     const url = new URL(req.url);
+
+    // Alle neueren Spiele: /, /g/<id>/, /ws/<id>, /api/games (siehe src/games/host.ts)
+    const handled = await handleGameRequest(req, url, srv);
+    if (handled !== null) return handled;
 
     if (url.pathname === "/ws") {
       const roleParam = url.searchParams.get("role");
@@ -174,7 +180,9 @@ const server = Bun.serve<ClientData>({
   },
 
   websocket: {
-    open(ws) {
+    open(socket) {
+      if (openGameSocket(socket)) return;
+      const ws = socket as ServerWebSocket<ClientData>;
       const { id, roomCode, role, playerName } = ws.data;
 
       if (role === "screen") {
@@ -195,7 +203,9 @@ const server = Bun.serve<ClientData>({
       );
     },
 
-    message(ws, raw) {
+    message(socket, raw) {
+      if (messageGameSocket(socket, raw)) return;
+      const ws = socket as ServerWebSocket<ClientData>;
       const { id, roomCode, role } = ws.data;
       if (role === "screen") {
         if (parseStartRound(raw)) roomManager.startRound(roomCode);
@@ -214,10 +224,12 @@ const server = Bun.serve<ClientData>({
       roomManager.pushInput(roomCode, id, input);
     },
 
-    close(ws) {
-      roomManager.leave(ws);
+    close(socket) {
+      if (closeGameSocket(socket)) return;
+      roomManager.leave(socket as ServerWebSocket<ClientData>);
     },
   },
 });
 
-console.log(`Party Game Server läuft auf http://0.0.0.0:${server.port} (TV: /tv, Pad: /pad)`);
+startGames();
+console.log(`Party Game Server läuft auf http://0.0.0.0:${server.port} (Spiele: /, Orb Rush: /tv und /pad)`);

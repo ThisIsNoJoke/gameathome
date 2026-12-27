@@ -1,0 +1,84 @@
+// src/games/host.ts — GEMEINSAM (Branch "basis"). Verbindet HTTP und WebSockets mit den Spielen.
+import type { Server, ServerWebSocket } from "bun";
+import { GAMES } from "./registry";
+import type { Conn, GameModule } from "./types";
+
+export type GameSocketData = { game: GameModule; pid: string; room: string; name: string; watch: boolean; conn?: Conn };
+
+const MIME: Record<string, string> = {
+  html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", json: "application/json",
+  svg: "image/svg+xml", png: "image/png", jpg: "image/jpeg", webp: "image/webp", woff2: "font/woff2",
+  mp3: "audio/mpeg", ogg: "audio/ogg", glb: "model/gltf-binary",
+};
+
+async function file(path: string): Promise<Response> {
+  const f = Bun.file(path);
+  if (!(await f.exists())) return new Response("Nicht gefunden", { status: 404 });
+  return new Response(f, { headers: { "Content-Type": MIME[path.slice(path.lastIndexOf(".") + 1)] ?? "application/octet-stream", "Cache-Control": "no-cache" } });
+}
+
+/** null = Anfrage gehört nicht zu den Spielen, der Rest von server.ts ist zuständig */
+export async function handleGameRequest<T>(req: Request, url: URL, srv: Server<T>): Promise<Response | undefined | null> {
+  const path = url.pathname;
+  if (path === "/") return file("./public/start/index.html");
+  if (path === "/api/games") {
+    return Response.json(GAMES.map((g) => ({ id: g.id, title: g.title, tagline: g.tagline, ready: g.ready, rooms: g.rooms() })));
+  }
+
+  const ws = /^\/ws\/([a-z0-9-]+)$/.exec(path);
+  if (ws) {
+    const game = GAMES.find((g) => g.id === ws[1]);
+    if (!game) return new Response("Unbekanntes Spiel", { status: 404 });
+    const q = url.searchParams;
+    const room = (q.get("room") ?? "").toUpperCase(), pid = q.get("pid") ?? "";
+    if (!/^[A-Z0-9]{4}$/.test(room) || !/^[a-zA-Z0-9_-]{4,24}$/.test(pid)) return new Response("room oder pid fehlt", { status: 400 });
+    const data: GameSocketData = { game, room, pid, name: (q.get("name") ?? "").trim().slice(0, 14), watch: q.get("watch") === "1" };
+    return srv.upgrade(req, { data: data as T } as never) ? undefined : new Response("WebSocket fehlgeschlagen", { status: 400 });
+  }
+
+  const g = /^\/g\/([a-z0-9-]+)(\/.*)?$/.exec(path);
+  if (g) {
+    if (!GAMES.some((x) => x.id === g[1])) return new Response("Unbekanntes Spiel", { status: 404 });
+    if (!g[2]) return Response.redirect(`${path}/${url.search}`, 302);
+    const rel = g[2].slice(1) || "index.html";
+    if (rel.includes("..") || !/^[a-zA-Z0-9._/-]+$/.test(rel)) return new Response("Nicht gefunden", { status: 404 });
+    return file(`./public/games/${g[1]}/${rel}`);
+  }
+  return null;
+}
+
+const isGame = (d: unknown): d is GameSocketData => !!d && typeof d === "object" && "game" in d;
+
+/** Fehler in einem Spiel dürfen weder den Server noch das andere Spiel mitreißen */
+function guard(game: GameModule, fn: () => void): void {
+  try { fn(); } catch (err) { console.error(`[${game.id}]`, err); }
+}
+
+export function openGameSocket(ws: ServerWebSocket<unknown>): boolean {
+  const d = ws.data;
+  if (!isGame(d)) return false;
+  d.conn = {
+    pid: d.pid, room: d.room, name: d.name, watch: d.watch,
+    send: (data) => { if (ws.readyState === 1) ws.send(data); },
+  };
+  guard(d.game, () => d.game.open(d.conn!));
+  return true;
+}
+
+export function messageGameSocket(ws: ServerWebSocket<unknown>, raw: string | Uint8Array): boolean {
+  const d = ws.data;
+  if (!isGame(d)) return false;
+  guard(d.game, () => d.game.message(d.conn!, raw));
+  return true;
+}
+
+export function closeGameSocket(ws: ServerWebSocket<unknown>): boolean {
+  const d = ws.data;
+  if (!isGame(d)) return false;
+  guard(d.game, () => d.game.close(d.conn!));
+  return true;
+}
+
+export function startGames(): void {
+  for (const g of GAMES) setInterval(() => guard(g, () => g.tick()), g.tickMs);
+}

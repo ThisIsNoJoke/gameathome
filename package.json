@@ -5,12 +5,20 @@
   "type": "module",
   "scripts": {
     "start": "bun run src/server.ts",
+    "dev": "bun --watch run src/server.ts",
     "typecheck": "tsc --noEmit",
-    "build": "bun build ./src/server.ts --compile --outfile ./dist/party-server"
+    "test": "bun test",
+    "build:client": "bun run scripts/build-client.ts",
+    "build": "bun build ./src/server.ts --compile --outfile ./dist/party-server",
+    "check": "tsc --noEmit && bun test && bun run scripts/build-client.ts"
   },
   "devDependencies": {
+    "@fontsource/alegreya-sans": "^6.0.1",
+    "@fontsource/grenze-gotisch": "^6.0.1",
+    "@types/three": "^0.188.0",
     "bun-types": "latest",
     "qrcode-generator": "^2.0.4",
+    "three": "^0.188.0",
     "typescript": "^5.7.0"
   }
 }

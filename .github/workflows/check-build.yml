@@ -3,7 +3,7 @@ name: Check Build (Bun)
 
 on:
   push:
-    branches: ["main", "master"]
+    branches: ["main", "master", "basis", "winterreich", "turbo-kartel"]
   pull_request:
     branches: ["main", "master"]
 
@@ -30,6 +30,12 @@ jobs:
 
       - name: TypeScript typecheck
         run: bun x tsc --noEmit
+
+      - name: Tests
+        run: bun test
+
+      - name: Build game clients
+        run: bun run build:client
 
       - name: Compile server binary
         run: bun build ./src/server.ts --compile --outfile ./dist/party-server
