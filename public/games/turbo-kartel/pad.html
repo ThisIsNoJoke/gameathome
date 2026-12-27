@@ -96,7 +96,7 @@
     const FEELS = [["Ruhig", 150, 1.9], ["Normal", 120, 1.6], ["Direkt", 90, 1.25]];
     let feel = Number(store.get("kartLenkung") ?? 1);
     if (!FEELS[feel]) feel = 1;
-    const sound = new PadSound(store.get("kartTon") !== "0");
+    const sound = new PadSound(Math.min(2, Number(store.get("kartTon") ?? 1)) || 0);
     // Töne erlaubt der Browser erst nach einer Berührung
     for (const t of ["pointerup", "touchend", "keydown"]) addEventListener(t, () => sound.unlock(), { capture: true, passive: true });
 
@@ -109,9 +109,9 @@
     el("nick").value = name;
     const mark = (box, on) => [...box.children].forEach((b, i) => b.classList.toggle("on", i === on));
     choice(el("feel"), FEELS.map((f) => f[0]), (i) => { feel = i; store.set("kartLenkung", i); mark(el("feel"), i); });
-    choice(el("volume"), ["An", "Aus"], (i) => { sound.on = i === 0; store.set("kartTon", i ? "0" : "1"); mark(el("volume"), i); if (!i) { sound.unlock(); sound.play("strike"); } });
+    choice(el("volume"), ["Aus", "Effekte", "Mit Motor"], (i) => { sound.level = i; store.set("kartTon", i); mark(el("volume"), i); if (i) { sound.unlock(); sound.play("strike"); } });
     mark(el("feel"), feel);
-    mark(el("volume"), sound.on ? 0 : 1);
+    mark(el("volume"), sound.level);
 
     /** Ohne QR-Code geöffnet: laufende Bildschirme im WLAN anbieten */
     async function listRooms() {
@@ -135,7 +135,7 @@
       sock.onopen = () => navigator.wakeLock?.request("screen").catch(() => {});
       sock.onclose = () => {
         if (ws !== sock || full) return;
-        state = null; show();
+        state = null; show(); sound.motor(null);
         el("head").textContent = "Verbindung weg, verbinde neu…";
         retry = setTimeout(connect, 1200);
       };
@@ -166,6 +166,7 @@
       const before = state;
       state = m;
       const racing = show();
+      sound.motor(racing ? m.v : null, m.boost);
       if (before && !el("race").hidden !== !!(before.phase === "playing" || before.phase === "countdown")) release();
       document.body.style.setProperty("--me", m.color);
       el("name").textContent = m.name;

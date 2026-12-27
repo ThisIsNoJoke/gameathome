@@ -33,10 +33,11 @@ const saved = (() => { try { const s = JSON.parse(sessionStorage.getItem("kartGr
 const weak = /smart-?tv|smarttv|tizen|web0s|webos|hbbtv|bravia|aft[a-z]|android tv|googletv|crkey|vidaa|viera/i.test(navigator.userAgent);
 let quality = forced >= 0 ? forced : saved?.quality ?? (weak ? 1 : 2);
 let autoQuality = forced < 0;
-/** Zwischenschritt: Anteil der Bildpunkte einer Stufe */
-let share = forced < 0 && saved?.share === 0.6 ? 0.6 : 1;
-/** Gleichmäßige 30 Bilder statt schwankender 35 bis 45 */
-let halfRate = forced < 0 && saved?.halfRate === true;
+/** Anteil der Bildpunkte einer Stufe, wird im Rennen laufend nachgeregelt */
+const MIN_SHARE = 0.45;
+let share = forced < 0 && saved?.share >= MIN_SHARE && saved.share <= 1 ? saved.share : 1;
+/** Gleichmäßige 30 Bilder statt schwankender 35 bis 45; gilt höchstens für ein Rennen */
+let halfRate = false;
 
 let renderer;
 try {
@@ -86,17 +87,29 @@ function applyDetail() {
   if (bloom) bloom.strength = world.theme.bloom;
 }
 
+/** Kantenlänge des genutzten Bildausschnitts. Ohne Nachbearbeitung bleibt die Bildfläche gleich groß und wird nur
+ *  teilweise bemalt; CSS zieht den Teil auf. So kostet das Nachregeln nichts, neu anlegen würde kurz hängen. */
+let zoom = 1;
+function applyShare() {
+  if (composer) { resize(); return; }
+  zoom = Math.sqrt(share);
+  el("gl").style.width = el("gl").style.height = `${100 / zoom}%`;
+}
+
 function resize() {
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5, Math.sqrt((QUALITY[quality].pixels * share) / (innerWidth * innerHeight))));
+  zoom = 1;
+  el("gl").style.width = el("gl").style.height = "";
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5, Math.sqrt((QUALITY[quality].pixels * (composer ? share : 1)) / (innerWidth * innerHeight))));
   renderer.setSize(innerWidth, innerHeight, false);
   composer?.setPixelRatio(renderer.getPixelRatio());
   composer?.setSize(innerWidth, innerHeight);
+  if (!composer) applyShare();
 }
 addEventListener("resize", resize);
 
 // --- Welt ------------------------------------------------------------------
 let trackIndex = 0, track = null, world = null, fx = null;
-let warm = false; // neue Materialien da: Shader vorab übersetzen
+let warm = false; // Neues in der Szene: vorab übersetzen und hochladen
 const sleds = new Map(), traps = new Map();
 
 function loadTrack(i) {
@@ -154,7 +167,7 @@ function receive(msg) {
     hud.center(String(msg.count));
     sound.event({ t: "count", v: msg.count });
   }
-  if (msg.phase === "countdown" && state?.phase !== "countdown") { settle = now + 2.5; sum = count = 0; before = null; } // Ruckler beim Aufbau zählen nicht
+  if (msg.phase === "countdown" && state?.phase !== "countdown") { settle = now + 1.2; newRace(); }
   if (msg.phase === "playing" && state?.phase === "countdown") {
     hud.center("LOS!");
     sound.event({ t: "count", v: 0 });
@@ -396,12 +409,13 @@ function moveCamera(v, time, dt, aspect) {
 }
 
 function drawViews(target) {
-  const w = target ? target.width : renderer.domElement.width, h = target ? target.height : renderer.domElement.height;
+  const full = target ? target.height : renderer.domElement.height;
+  const w = Math.floor((target ? target.width : renderer.domElement.width) * zoom), h = Math.floor(full * zoom);
   const pr = renderer.getPixelRatio();
   renderer.setRenderTarget(target);
   renderer.autoClear = true;
   views.forEach((v, i) => {
-    const vw = Math.floor(w / cols), vh = Math.floor(h / rows), x = (i % cols) * vw, y = h - (Math.floor(i / cols) + 1) * vh;
+    const vw = Math.floor(w / cols), vh = Math.floor(h / rows), x = (i % cols) * vw, y = full - (Math.floor(i / cols) + 1) * vh;
     if (target) {
       target.viewport.set(x, y, vw, vh);
       target.scissor.set(x, y, vw, vh);
@@ -444,6 +458,7 @@ function frame(stamp = performance.now()) {
   const inRace = state?.phase === "playing" || state?.phase === "countdown";
   if ((!inRace || halfRate) && raw < 0.027) return; // Lobby und Zieltafel: 30 Bilder pro Sekunde reichen
   last = now;
+  const began = performance.now();
   if (!state || !buffer.length || !world) return;
 
   const t = now - offset - delay;
@@ -476,7 +491,7 @@ function frame(stamp = performance.now()) {
   fx.update(dt, now);
 
   // Anzeigen aus Text und Karte müssen nicht mit jedem Bild neu gezeichnet werden
-  const { lite, post } = QUALITY[quality];
+  const { lite } = QUALITY[quality];
   const drawHud = now - hudAt > (lite ? 0.15 : 0.09), drawMap = inRace && now - mapAt > (lite ? 0.12 : 0.06);
   if (drawHud) hudAt = now;
   if (drawMap) mapAt = now;
@@ -490,73 +505,132 @@ function frame(stamp = performance.now()) {
     wrong.set(v.id, against ? (wrong.get(v.id) ?? 0) + dt : 0);
     if (drawHud) hud.update(i, k, state, wrong.get(v.id) > 0.8);
   });
-  for (const k of people) sound.engine(k.id, Math.abs(k.v), k.boost > 0, state.phase === "playing" || state.phase === "countdown", people.length);
+  if (drawHud) for (const k of people) sound.engine(k.id, Math.abs(k.v), { boost: k.boost > 0, air: k.air, kind: world.theme.tractor ? "tractor" : world.theme.country ? "car" : "sled", active: inRace && k.fin === null, count: people.length });
   if (drawMap) hud.map(karts);
 
-  if (warm && !post) renderer.compile(world.scene, views[0].cam); // auch Verstecktes wie Schild und Flammen
-  warm = false;
+  if (warm && !(inRace && state.phase === "playing")) preload();
   if (composer) composer.render(dt);
   else drawViews(null);
 
+  script += (performance.now() - began) / 1000;
   if (inRace && !document.hidden && now > settle) measure(raw, now);
+  else script = 0;
+}
+
+/** Alles einmal winzig zeichnen, auch Verstecktes und noch weit Entferntes: Shader, Formen und Bilder liegen dann
+ *  auf dem Grafikchip, bevor das Rennen läuft. Sonst hakt es jedes Mal, wenn etwas zum ersten Mal ins Bild kommt. */
+function preload() {
+  warm = false;
+  const before = [], swap = [], cam = views[0].cam, map = renderer.shadowMap.autoUpdate;
+  world.scene.traverse((o) => {
+    before.push([o, o.visible, o.frustumCulled]);
+    o.visible = true;
+    o.frustumCulled = false;
+    if (o.userData.lite) swap.push(o);
+  });
+  renderer.shadowMap.autoUpdate = false;
+  renderer.setRenderTarget(composer ? composer.renderTarget1 : null);
+  renderer.setViewport(0, 0, 2, 2);
+  renderer.setScissor(0, 0, 2, 2);
+  renderer.setScissorTest(true);
+  renderer.render(world.scene, cam);
+  for (const o of swap) o.geometry = o.geometry === o.userData.lite ? o.userData.full : o.userData.lite;
+  renderer.render(world.scene, cam);
+  renderer.setScissorTest(false);
+  renderer.setViewport(0, 0, innerWidth, innerHeight);
+  renderer.shadowMap.autoUpdate = map;
+  for (const [o, visible, culled] of before) { o.visible = visible; o.frustumCulled = culled; }
 }
 
 // --- Tempo messen und nachregeln ----------------------------------------------------------
-let sum = 0, count = 0, rate = 0, before = null;
+let frames = [], sum = 0, script = 0, rate = 0, busy = 0;
+let bad = 0, good = 0, before = null, ceiling = 1, sinceRaise = 99;
 
-/** Alle zwei Sekunden: reicht das Tempo? Sonst erst weniger Bildpunkte, dann die nächste Stufe, zuletzt ruhige 30 Bilder */
-function measure(raw, now) {
-  sum += Math.min(raw, 0.5);
-  count++;
-  if (sum < 2) return;
-  const mean = sum / count;
-  sum = count = 0;
-  rate = Math.round(1 / mean);
-  if (!autoQuality) return;
-  if (halfRate ? mean < 1 / 24 : mean < 1 / 45) { before = null; return; }
-  const tier = quality;
-  if (before && mean > before.mean * 0.92 && before.quality === quality && !halfRate) {
-    // Weniger Bildpunkte halfen nicht: Es bremst der Prozessor. Schärfe zurück, dafür gleichmäßig.
-    share = before.share;
-    halfRate = true;
-  } else if (!halfRate && mean < 1 / 31 && quality <= 1 && share < 1) halfRate = true; // 30 gehen sicher: nicht noch gröber
-  else {
-    const old = { mean, quality, share };
-    if (share === 1) share = 0.6;
-    else if (quality > 0) { quality--; share = 1; }
-    else { if (halfRate) return; halfRate = true; }
-    before = old;
-  }
-  settle = now + 1.5;
-  remember();
-  if (quality !== tier) applyQuality(); else resize();
+/** Der Countdown ist die Messstrecke: jedes Rennen bekommt wieder die Chance auf volle Bildrate */
+function newRace() {
+  frames = [];
+  sum = script = bad = good = 0;
+  before = null;
+  ceiling = 1;
+  halfRate = false;
 }
 
-const remember = () => { try { sessionStorage.setItem("kartGrafik", JSON.stringify({ quality, share, halfRate })); } catch { /* egal */ } };
+/** Jede Sekunde. Geregelt wird über die Zahl der Bildpunkte, das geht ohne Aussetzer; die Stufe wechselt nur im Notfall. */
+function measure(raw, now) {
+  frames.push(raw);
+  sum += raw;
+  if (sum < 1) return;
+  const n = frames.length;
+  // Die langsamsten 10 % zählen nicht: einzelne Aussetzer sagen nichts über das Tempo
+  const kept = frames.sort((a, b) => a - b).slice(0, Math.max(1, Math.ceil(n * 0.9)));
+  const mean = kept.reduce((a, b) => a + b, 0) / kept.length, own = script / n;
+  rate = Math.round(1 / mean);
+  busy = Math.round(own * 1000);
+  frames = [];
+  sum = script = 0;
+  sinceRaise++;
+  if (!autoQuality || halfRate) return;
+
+  if (mean < 1 / 45) {
+    bad = 0;
+    before = null;
+    // Läuft es länger flüssig, vorsichtig wieder schärfer werden
+    if (++good >= 8 && share < ceiling - 0.01) { share = Math.min(ceiling, share * 1.15); good = 0; sinceRaise = 0; applyShare(); remember(); }
+    return;
+  }
+  good = 0;
+  if (++bad < 2) return;
+  bad = 0;
+  if (sinceRaise < 5) ceiling = share / 1.15; // das war zu viel, in diesem Rennen nicht noch einmal
+  if (own > 0.02 || (before && mean > before.mean * 0.93)) {
+    // Weniger Bildpunkte helfen nicht: Es bremst der Prozessor. Schärfe zurück, dafür gleichmäßige 30 Bilder.
+    if (before) share = before.share;
+    halfRate = true;
+    applyShare();
+  } else if (share > MIN_SHARE) {
+    before = { mean, share };
+    share = Math.max(MIN_SHARE, share * Math.max(0.6, Math.min(0.88, 1 / 52 / mean)));
+    applyShare();
+  } else if (quality > 0 && (state.phase === "countdown" || mean > 1 / 28)) {
+    quality--;
+    share = quality ? 1 : 0.8;
+    before = null;
+    settle = now + 1;
+    applyQuality();
+  } else halfRate = true;
+  remember();
+}
+
+const remember = () => { try { sessionStorage.setItem("kartGrafik", JSON.stringify({ quality, share })); } catch { /* egal */ } };
 
 /** Knopf zeigt Stufe, Auflösung und zuletzt gemessene Bilder pro Sekunde: hilft, wenn es auf einem Fernseher hakt */
 setInterval(() => {
-  const { width, height } = renderer.domElement;
-  const text = `Grafik (Q): ${QUALITY[quality].name} · ${width}×${height}${rate ? ` · ${rate} Bilder/s` : ""}`, b = document.querySelector('[data-act="quality"]');
+  const width = Math.floor(renderer.domElement.width * zoom), height = Math.floor(renderer.domElement.height * zoom);
+  const text = `Grafik (Q): ${QUALITY[quality].name} · ${width}×${height}${rate ? ` · ${rate} Bilder/s · Skript ${busy} ms` : ""}`, b = document.querySelector('[data-act="quality"]');
   if (b.textContent !== text) b.textContent = text;
+  const mute = document.querySelector('[data-act="sound"]'), label = !sound.running ? "Ton an (OK oder M)" : sound.muted ? "Ton an (M)" : "Ton aus (M)";
+  if (mute.textContent !== label) mute.textContent = label;
 }, 1000);
 
 // --- Bedienung ---------------------------------------------------------------------------
 const actions = {
-  sound() { if (!sound.ctx) sound.start(); else sound.toggle(); document.querySelector('[data-act="sound"]').textContent = sound.muted ? "Ton an (M)" : "Ton aus (M)"; },
+  sound() { if (!sound.running) sound.start(); else sound.toggle(); },
   quality() { autoQuality = false; share = 1; halfRate = false; quality = (quality + QUALITY.length - 1) % QUALITY.length; remember(); applyQuality(); el("status").textContent = `Grafik: ${QUALITY[quality].name}`; setTimeout(() => (el("status").textContent = ""), 1500); },
   full() { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.(); },
 };
 for (const b of document.querySelectorAll("[data-act]")) b.onclick = () => actions[b.dataset.act]();
+// Viele Fernseher erlauben Ton sofort, die übrigen nach dem ersten Druck auf die Fernbedienung
+sound.start();
 addEventListener("keydown", (e) => {
   const k = e.key.toLowerCase();
+  if (k !== "m" && !sound.running) sound.start();
   if (k === "m") actions.sound();
   if (k === "q") actions.quality();
   if (k === "f") actions.full();
 });
-el("start").onclick = el("next").onclick = () => { if (!sound.ctx) actions.sound(); send({ type: "start_round" }); };
+el("start").onclick = el("next").onclick = () => { sound.start(); send({ type: "start_round" }); };
 
 applyQuality();
 connect();
 frame();
-if (params.has("debug")) window.__kart = { sleds, renderer, get scene() { return world.scene; }, get bloom() { return bloom; }, get state() { return state; }, get views() { return views; }, get tempo() { return { quality, share, halfRate, rate, delay, jitter }; } };
+if (params.has("debug")) window.__kart = { sleds, renderer, get scene() { return world.scene; }, get bloom() { return bloom; }, get state() { return state; }, get views() { return views; }, get tempo() { return { quality, share, halfRate, rate, busy, delay, jitter }; } };

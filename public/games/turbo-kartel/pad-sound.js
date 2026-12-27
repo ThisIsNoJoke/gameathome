@@ -1,10 +1,11 @@
 // Klänge auf dem Handy-Controller: nur was einen selbst betrifft. Alles live erzeugt, keine Tondateien.
 export class PadSound {
-  constructor(on) { this.on = on; this.last = {}; }
+  /** level: 0 = aus, 1 = Effekte, 2 = Effekte und Motor */
+  constructor(level) { this.level = level; this.last = {}; }
 
   /** Nach einer Berührung aufrufen, vorher bleibt der Browser stumm */
   unlock() {
-    if (!this.on) return;
+    if (!this.level) return;
     if (!this.ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
@@ -43,8 +44,29 @@ export class PadSound {
     s.start(at, Math.random() * 0.3, len + 0.02);
   }
 
+  /** Leises Brummen; höher gestimmt als am Fernseher, weil Handylautsprecher Tiefes verschlucken. null = Motor aus */
+  motor(speed, boost) {
+    if (this.level < 2 || speed === null) {
+      if (this.engine) { const { o, g } = this.engine; g.gain.setTargetAtTime(0, this.ctx.currentTime, 0.08); o.stop(this.ctx.currentTime + 0.5); this.engine = null; }
+      return;
+    }
+    if (this.ctx?.state !== "running") return;
+    const c = this.ctx, t = c.currentTime;
+    if (!this.engine) {
+      const o = c.createOscillator(), f = c.createBiquadFilter(), g = c.createGain();
+      o.type = "sawtooth"; f.type = "lowpass"; f.Q.value = 1; g.gain.value = 0;
+      o.connect(f).connect(g).connect(this.out);
+      o.start();
+      this.engine = { o, f, g };
+    }
+    const load = Math.min(1.4, speed / 38);
+    this.engine.o.frequency.setTargetAtTime(90 + load * 90 + (boost ? 30 : 0), t, 0.12);
+    this.engine.f.frequency.setTargetAtTime(420 + load * 380 + (boost ? 300 : 0), t, 0.12);
+    this.engine.g.gain.setTargetAtTime(0.05 + load * 0.03, t, 0.15);
+  }
+
   play(name, value) {
-    if (!this.on || this.ctx?.state !== "running") return;
+    if (!this.level || this.ctx?.state !== "running") return;
     const now = this.ctx.currentTime;
     if (now - (this.last[name] ?? -1) < 0.08) return; // Schleifen an der Wand rattert sonst
     this.last[name] = now;
@@ -57,7 +79,7 @@ export class PadSound {
       case "wave": this.tone(75, 380, 0.5, "sine", 0.7); this.hiss(400, 2200, 0.45, 0.35); break;
       case "trap": this.tone(520, 180, 0.16, "square", 0.2); this.tone(1200, 1200, 0.05, "square", 0.15, 0.18); break;
       case "boost": this.hiss(500, 3000, 0.45, 0.45); this.tone(180, 720, 0.4, "sawtooth", 0.14); break;
-      case "spark": this.tone(700 + value * 130, 1000 + value * 170, 0.09, "triangle", 0.3); break;
+      case "spark": { const f = [262, 294, 330, 392, 440][value - 1] ?? 440; this.tone(f, f, 0.2, "sine", 0.4); this.tone(f * 1.5, f * 1.5, 0.12, "sine", 0.12); break; }
       case "trick": this.tone(500, 1500, 0.22, "triangle", 0.3); break;
       case "fall": this.tone(700, 90, 1, "triangle", 0.35); break;
       case "bump": this.hiss(420, 160, 0.12, 0.45); break;
