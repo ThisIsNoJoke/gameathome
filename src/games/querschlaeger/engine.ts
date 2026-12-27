@@ -12,14 +12,23 @@ const MAX_HP = 3;
 const RESPAWN = 3;
 /** Geschosse: 0 normal, danach Fundstücke. Abpraller gelten auch für den Schützen: Eigentreffer sind möglich */
 export const SHOTS = [
-  { name: "Granate", speed: 8.5, bounces: 2, damage: 1, reload: 0.55, live: 4 },
-  { name: "Flummi", speed: 10.5, bounces: 6, damage: 1, reload: 0.4, live: 6 },
-  { name: "Fächer", speed: 9, bounces: 1, damage: 1, reload: 0.8, live: 9 },
-  { name: "Brocken", speed: 6.5, bounces: 1, damage: 2, reload: 0.9, live: 3 },
+  { name: "Granate", speed: 5.5, bounces: 2, damage: 1, reload: 0.7, live: 3, blast: 0 },
+  { name: "Flummi", speed: 6.8, bounces: 6, damage: 1, reload: 0.5, live: 5, blast: 0 },
+  { name: "Fächer", speed: 5.8, bounces: 1, damage: 1, reload: 0.9, live: 9, blast: 0 },
+  { name: "Brocken", speed: 4.4, bounces: 1, damage: 2, reload: 1, live: 3, blast: 0 },
+  { name: "Rakete", speed: 6, bounces: 0, damage: 2, reload: 1.1, live: 2, blast: 1.5 },
+  { name: "Lenkrakete", speed: 4.3, bounces: 0, damage: 1, reload: 1.3, live: 2, blast: 1.1 },
+  { name: "Mine", speed: 0, bounces: 0, damage: 2, reload: 0.8, live: 3, blast: 1.5 },
 ];
-/** Fundstücke: 1 bis 3 Munition, 4 Schild, 5 Turbo, 6 Reparatur */
-export const PICKUPS = ["", "Flummi", "Fächer", "Brocken", "Schild", "Turbo", "Reparatur"];
-const AMMO = [0, 10, 6, 4];
+export const HOMING = 5, MINE = 6;
+/** Fundstücke: erst die Munition wie in SHOTS, dann 7 Schild, 8 Turbo, 9 Reparatur */
+export const PICKUPS = ["", "Flummi", "Fächer", "Brocken", "Rakete", "Lenkrakete", "Mine", "Schild", "Turbo", "Reparatur"];
+export const SHIELD = 7, TURBO = 8, REPAIR = 9;
+const AMMO = [0, 10, 6, 4, 3, 2, 3];
+/** Wie oft etwas erscheint, Reihenfolge wie PICKUPS */
+const PICK_WEIGHTS = [0, 2, 2, 2, 4, 3, 2, 2, 2, 2];
+/** Lenkraketen: Drehung pro Sekunde und Sichtweite. Hinter Wänden verlieren sie ihr Ziel */
+const TURN = 2.3, SEEK = 9, HOMING_LIFE = 6, MINE_ARM = 1, MINE_LIFE = 30;
 
 export type Tank = {
   x: number; y: number; dir: number; aim: number; hp: number; alive: boolean; out: boolean; back: number; safe: number; reload: number; kills: number; deaths: number;
@@ -113,7 +122,14 @@ export class Querschlaeger implements Match {
 
   private shoot(i: number): void {
     const t = this.tanks[i], kind = t.shot, type = SHOTS[kind];
-    if (t.reload > 0 || this.shells.filter((s) => s.owner === i).length >= type.live) return;
+    if (t.reload > 0 || this.shells.filter((s) => s.owner === i && s.kind === kind).length >= type.live) return;
+    if (kind === MINE) {
+      t.reload = type.reload; t.safe = 0;
+      this.shells.push({ id: this.nextId++, x: t.x, y: t.y, vx: 0, vy: 0, kind, left: 0, owner: i, age: 0 });
+      if (--t.ammo <= 0) t.shot = 0;
+      this.events.push(["mine", i]);
+      return;
+    }
     // Rohr steckt in der Wand: nicht hindurchschießen
     const mx = t.x + Math.cos(t.aim) * 0.6, my = t.y + Math.sin(t.aim) * 0.6;
     if (this.wall(mx, my)) return;
@@ -124,6 +140,41 @@ export class Querschlaeger implements Match {
     }
     if (kind && --t.ammo <= 0) t.shot = 0;
     this.events.push(["shot", i, kind]);
+  }
+
+  /** Freie Sicht zwischen zwei Punkten */
+  sees(x: number, y: number, u: number, v: number): boolean {
+    const n = Math.ceil(Math.hypot(u - x, v - y) / 0.2);
+    for (let k = 1; k < n; k++) if (this.wall(x + ((u - x) * k) / n, y + ((v - y) * k) / n)) return false;
+    return true;
+  }
+
+  /** Lenkrakete dreht sich zum nächsten sichtbaren Gegner */
+  private seek(s: Shell): void {
+    let best = SEEK, to = NaN;
+    this.tanks.forEach((t, i) => {
+      const d = Math.hypot(t.x - s.x, t.y - s.y);
+      if (!t.alive || t.hidden || t.safe > 0 || this.team(i) === this.team(s.owner) || d >= best || !this.sees(s.x, s.y, t.x, t.y)) return;
+      best = d; to = Math.atan2(t.y - s.y, t.x - s.x);
+    });
+    if (Number.isNaN(to)) return;
+    const now = Math.atan2(s.vy, s.vx), off = Math.atan2(Math.sin(to - now), Math.cos(to - now)), a = now + Math.max(-TURN * DT, Math.min(TURN * DT, off)), v = SHOTS[s.kind].speed;
+    s.vx = Math.cos(a) * v; s.vy = Math.sin(a) * v;
+  }
+
+  /** Explosion: direkter Treffer voll, wer danebensteht einen Schaden. Wände schützen, Holz zerbricht */
+  private explode(s: Shell, direct: number): void {
+    const r = SHOTS[s.kind].blast, at = (v: number) => Math.round(v * 100) / 100;
+    this.events.push(["boom", at(s.x), at(s.y), r]);
+    this.tanks.forEach((t, i) => {
+      if (!t.alive || t.safe > 0 || Math.hypot(t.x - s.x, t.y - s.y) > r || !this.sees(s.x, s.y, t.x, t.y)) return;
+      if (i !== s.owner && this.team(i) === this.team(s.owner) && this.settings.friendly !== "an") return;
+      this.hurt(i, s.owner, i === direct ? SHOTS[s.kind].damage : 1);
+    });
+    this.cells.forEach((c, k) => {
+      if (c !== "x" || Math.hypot((k % this.w) + 0.5 - s.x, Math.floor(k / this.w) + 0.5 - s.y) > r) return;
+      this.cells[k] = "."; this.changed = true; this.events.push(["wood", k]);
+    });
   }
 
   private hurt(i: number, by: number, damage: number): void {
@@ -154,7 +205,7 @@ export class Querschlaeger implements Match {
       const pad = this.pads.find((p) => p.item && Math.hypot((p.c % this.w) + 0.5 - t.x, Math.floor(p.c / this.w) + 0.5 - t.y) < 0.75);
       if (pad) this.pick(t, i, pad);
     });
-    for (const p of this.pads) if (!p.item && this.time >= p.at) p.item = 1 + Math.floor(this.random() * 6);
+    for (const p of this.pads) if (!p.item && this.time >= p.at) p.item = this.roll();
     this.fly();
     this.finish();
   }
@@ -180,9 +231,14 @@ export class Querschlaeger implements Match {
     }
   }
 
+  private roll(): number {
+    let r = this.random() * PICK_WEIGHTS.reduce((a, b) => a + b, 0);
+    return Math.max(1, PICK_WEIGHTS.findIndex((w) => (r -= w) < 0));
+  }
+
   private pick(t: Tank, i: number, pad: { item: number; at: number }): void {
     const k = pad.item;
-    if (k <= 3) { t.shot = k; t.ammo = AMMO[k]; } else if (k === 4) t.shield = true; else if (k === 5) t.turbo = 7; else t.hp = MAX_HP;
+    if (k < SHIELD) { t.shot = k; t.ammo = AMMO[k]; } else if (k === SHIELD) t.shield = true; else if (k === TURBO) t.turbo = 7; else t.hp = MAX_HP;
     pad.item = 0; pad.at = this.time + 9 + this.random() * 6;
     this.events.push(["item", i, k]);
   }
@@ -191,6 +247,16 @@ export class Querschlaeger implements Match {
     const gone = new Set<Shell>();
     for (const s of this.shells) {
       s.age += DT;
+      if (s.kind === MINE) {
+        const foot = this.tanks.findIndex((t, i) => t.alive && t.safe <= 0 && this.team(i) !== this.team(s.owner) && Math.hypot(t.x - s.x, t.y - s.y) < 0.75);
+        if (s.age > MINE_LIFE) gone.add(s);
+        else if (s.age > MINE_ARM && foot >= 0) { gone.add(s); this.explode(s, foot); }
+        continue;
+      }
+      if (s.kind === HOMING) {
+        if (s.age > HOMING_LIFE) { gone.add(s); this.explode(s, -1); continue; }
+        this.seek(s);
+      }
       const steps = 2;
       for (let k = 0; k < steps && !gone.has(s); k++) {
         const on = this.advance(s, DT / steps, (x, y) => {
@@ -201,19 +267,20 @@ export class Querschlaeger implements Match {
           this.damage.set(c, n);
           if (n >= 2) { this.cells[c] = "."; this.changed = true; this.events.push(["wood", c]); }
         });
-        if (!on) { gone.add(s); break; }
+        if (!on) { gone.add(s); if (SHOTS[s.kind].blast) this.explode(s, -1); break; }
         const hit = this.tanks.findIndex((t, i) => t.alive && (i !== s.owner || s.age > 0.18) && Math.hypot(t.x - s.x, t.y - s.y) < HIT);
         if (hit < 0) continue;
         const mate = hit !== s.owner && this.team(hit) === this.team(s.owner);
         if (mate && this.settings.friendly !== "an") continue; // fliegt durch Mitspieler hindurch
         gone.add(s);
-        if (this.tanks[hit].safe <= 0) this.hurt(hit, s.owner, SHOTS[s.kind].damage); else this.events.push(["wall", s.x, s.y]);
+        if (SHOTS[s.kind].blast) this.explode(s, hit);
+        else if (this.tanks[hit].safe <= 0) this.hurt(hit, s.owner, SHOTS[s.kind].damage); else this.events.push(["wall", s.x, s.y]);
       }
     }
-    // Geschosse verschiedener Teams heben sich auf
+    // Geschosse verschiedener Teams heben sich auf; Raketen und Minen lassen sich so abschießen
     for (let a = 0; a < this.shells.length; a++) for (let b = a + 1; b < this.shells.length; b++) {
       const p = this.shells[a], q = this.shells[b];
-      if (this.team(p.owner) !== this.team(q.owner) && !gone.has(p) && !gone.has(q) && Math.hypot(p.x - q.x, p.y - q.y) < 0.28) { gone.add(p); gone.add(q); this.events.push(["clash", Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100]); }
+      if (this.team(p.owner) !== this.team(q.owner) && !gone.has(p) && !gone.has(q) && Math.hypot(p.x - q.x, p.y - q.y) < 0.28) { gone.add(p); gone.add(q); this.events.push(["clash", Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100]); for (const s of [p, q]) if (SHOTS[s.kind].blast) this.explode(s, -1); }
     }
     if (gone.size) this.shells = this.shells.filter((s) => !gone.has(s));
   }
@@ -238,7 +305,7 @@ export class Querschlaeger implements Match {
     return {
       ...board, tm: r(this.time < 0 ? this.time : Math.max(0, this.limit - this.time)), sc: this.mode === "leben" ? [this.lives(0), this.lives(1)] : this.score, over: this.over, win: this.winner,
       p: this.tanks.map((t) => [r(t.x), r(t.y), r(t.dir), r(t.aim), t.alive ? t.hp : 0, t.safe > 0 ? 1 : 0, t.shield ? 1 : 0, t.turbo > 0 ? 1 : 0, t.hidden ? 1 : 0, t.shot, t.ammo, t.kills, t.deaths, t.alive || t.out ? 0 : r(t.back), t.out ? 1 : 0]),
-      b: this.shells.map((s) => [s.id, r(s.x), r(s.y), s.kind, this.team(s.owner), s.left]),
+      b: this.shells.map((s) => [s.id, r(s.x), r(s.y), s.kind, this.team(s.owner), r(Math.atan2(s.vy, s.vx))]),
       i: this.pads.flatMap((p) => (p.item ? [p.c, p.item] : [])), ev,
     };
   }

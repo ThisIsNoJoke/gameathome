@@ -6,6 +6,7 @@ Zwei Panzerteams, bis zu 8 Panzer, freie Plätze fahren Computer. Jeder wählt s
 - Ein Panzer hält drei Treffer aus und kommt nach 3 Sekunden zurück. Ein Eigentor zählt für den Gegner.
 - **Karten:** Fabrikhof, Kanal, Irrgarten, Oase, Prallkammer oder Zufall. Holz zerbricht, über Wasser fliegen nur Geschosse, Gebüsch versteckt.
 - **Kisten:** Flummi (6 Abpraller), Fächer (3 Schüsse), Brocken (doppelter Schaden), Schild, Turbo, Reparatur.
+- **Sprengkraft:** Rakete (explodiert beim Aufprall), Lenkrakete (folgt sichtbaren Gegnern), Mine (scharf nach 1 Sekunde). Wände schützen, Holz zerbricht, die eigene Explosion trifft auch den Schützen. Alles lässt sich abschießen.
 - **Einstellbar:** Ziel (Abschüsse oder je 3 Leben), Spielzeit, Mitspieler treffen an/aus, Stärke jedes Computers.
 
 **Steuerung:** links fahren, rechts zielen, weit ziehen feuert. Am PC: WASD, Maus zielt, Klick feuert.
@@ -13,7 +14,7 @@ Zwei Panzerteams, bis zu 8 Panzer, freie Plätze fahren Computer. Jeder wählt s
 | Datei | Inhalt |
 |---|---|
 | `maps.ts` | Karten als Text, neue einfach ergänzen, die Tests prüfen sie |
-| `engine.ts` | Regeln und Geschosse (`SHOTS`) |
+| `engine.ts` | Regeln, Geschosse (`SHOTS`), Häufigkeit der Kisten (`PICK_WEIGHTS`) |
 | `bots.ts` | Computerpanzer: ausweichen, über Bande schießen |
 | `client/main.ts` | Zeichnen und Ton |
 
