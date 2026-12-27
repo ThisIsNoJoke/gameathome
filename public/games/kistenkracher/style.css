@@ -1,0 +1,7 @@
+/* Schrift: Lilita One, OFL 1.1, siehe title-LICENSE.txt */
+@font-face { font-family: "Lilita One"; src: url(title.woff2) format("woff2"); font-display: swap; }
+:root {
+  --title: "Lilita One", system-ui, sans-serif; --round: 12px;
+  --back: #17323a; --card: #21454f; --row: #2b5661; --btn: #3a6c78; --ink: #f7f1df; --soft: #a9c9cc;
+  --accent: #ffb52e; --on-accent: #2b1a05; --second: #7fd6c9;
+}

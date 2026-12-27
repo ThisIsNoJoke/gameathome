@@ -1,7 +1,9 @@
 // src/games/registry.ts — GEMEINSAM (Branch "basis"). Liste aller Spiele.
-// Beide Spiele sind schon eingetragen: Für die Arbeit an einem Spiel muss diese Datei nicht geändert werden.
+// Reihenfolge = Reihenfolge auf der Startseite.
 import type { GameModule } from "./types";
+import kistenkracher from "./kistenkracher/server";
+import querschlaeger from "./querschlaeger/server";
 import turboKartel from "./turbo-kartel/server";
 import winterreich from "./winterreich/server";
 
-export const GAMES: readonly GameModule[] = [winterreich, turboKartel];
+export const GAMES: readonly GameModule[] = [winterreich, turboKartel, kistenkracher, querschlaeger];

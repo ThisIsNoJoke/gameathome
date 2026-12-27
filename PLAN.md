@@ -47,6 +47,12 @@ Sobald es spielbar ist, `ready: true` in `src/games/turbo-kartel/server.ts` setz
 - [x] Automatische Tests, simulierte Partie mit zwei Handys und Fernseher
 - [ ] Probespiel auf echten Handys, danach Balancing in `defs.ts`
 
+## Kistenkracher und Querschläger
+
+- [x] Spielregeln, Computergegner in drei Stärken, Touch-Steuerung, Ton, Tests
+- [x] Gemeinsamer Baukasten für kleine Echtzeitspiele: Räume, Aufstellung, Steuerung (`src/kit/`)
+- [ ] Probespiel auf echten Handys
+
 ## Startseite
 
 - [x] Sessions, QR-Beitritt, persönliche Links, Abstimmung, Rückkehr zur Auswahl (`src/party/`, `public/start/`)
