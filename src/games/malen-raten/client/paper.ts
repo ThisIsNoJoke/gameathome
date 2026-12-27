@@ -35,7 +35,7 @@ export class Paper {
     }
   }
 
-  /** Zeichnet den Strich ab Stelle `from` weiter, mit weichen Kurven durch die Mittelpunkte */
+  /** Zeichnet den Strich ab Stelle `from` weiter, mit weichen Kurven und scharfen Ecken */
   private stroke(o: Ink, from: number): void {
     const g = this.g, n = o as unknown as number[];
     g.strokeStyle = INKS[n[1]]; g.lineWidth = SIZES[n[2]];
@@ -44,6 +44,9 @@ export class Paper {
       const x = n[i], y = n[i + 1];
       if (i === 3) { g.moveTo(x, y); g.lineTo(x + 0.01, y); continue; }
       const px = n[i - 2], py = n[i - 1], first = i === 5, ax = first ? px : (n[i - 4] + px) / 2, ay = first ? py : (n[i - 3] + py) / 2;
+      // An Ecken gerade weiter: Eine Kurve würde sie abschneiden und einen Stummel stehen lassen
+      const ux = px - ax, uy = py - ay, vx = x - px, vy = y - py;
+      if (first || ux * vx + uy * vy < 0.85 * Math.hypot(ux, uy) * Math.hypot(vx, vy)) { g.moveTo(px, py); g.lineTo(x, y); continue; }
       g.moveTo(ax, ay); g.quadraticCurveTo(px, py, (px + x) / 2, (py + y) / 2); g.lineTo(x, y);
     }
     g.stroke();
