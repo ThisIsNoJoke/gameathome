@@ -1,4 +1,3 @@
-// src/games/turbo-kartel/client/main.ts — Einstieg im Browser.
-// PLATZHALTER aus dem Branch "basis". "bun run build:client" macht daraus public/games/turbo-kartel/app.js.
-document.body.textContent = "Turbo Kartel ist noch in Arbeit.";
-export {};
+// src/games/turbo-kartel/client/main.ts — Einstieg der TV-Ansicht.
+// Die Handy-Steuerung (public/games/turbo-kartel/pad.html) braucht kein Bundle.
+import "./tv.js";

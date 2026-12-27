@@ -1,0 +1,31 @@
+# Turbo Kartel
+
+3D-Rennen mit Schwebeschlitten: Der Fernseher zeigt den Splitscreen, die Handys sind die Controller.
+Strecken, Figuren, Module und Musik sind Eigenentwicklungen und entstehen im Code (keine Bild- oder Tondateien).
+
+## Spielen
+
+1. `bun run start`, am Fernseher oder Laptop `/g/turbo-kartel/` öffnen.
+2. QR-Code mit dem Handy scannen, Pilot und Strecke wählen, START drücken (Handy oder TV).
+3. Gas gibt der Schlitten selbst. Links lenken, rechts DRIFT, BREMSE und Modul.
+
+- **Funken:** 5 Stück laden ein Modul auf (Turbo, Magnetfalle, Greifhaken, Schallwelle, Schild).
+- **Drift:** in der Kurve halten, beim Loslassen gibt es Schub (drei Stufen, Farbe der Funken).
+- **Trick:** in der Luft DRIFT antippen, bei der Landung gibt es Schub.
+- Bots füllen auf 6 Fahrer auf, bis zu 10 Menschen. Punkte zählen über die Rennen weiter.
+
+TV-Tasten: `M` Ton, `Q` Grafikstufe, `F` Vollbild. URL: `?q=low|mid|high` legt die Grafikstufe fest,
+sonst regelt sie bei Rucklern selbst herunter. `?watch=1` erzwingt die TV-Ansicht auf kleinen Touch-Geräten.
+Controller am Laptop testen: `pad.html?room=ABCD`, Pfeiltasten, Leertaste (Drift), Enter (Modul).
+
+## Aufbau
+
+| Datei | Inhalt |
+|---|---|
+| `track.ts` | Strecken und ihre Mathematik, von Server und TV gemeinsam genutzt |
+| `engine.ts` | Rennlogik und Bots, ohne Netzwerk (30 Ticks/s) |
+| `host.ts` | Räume, Wiederverbinden, Nachrichten |
+| `client/tv.js` | Netzwerk, Kameras, Splitscreen; dazu `world` (Kulisse), `sled` (Schlitten), `fx`, `hud`, `audio` |
+| `public/games/turbo-kartel/pad.html` | Controller, ohne Build |
+
+Neue Strecke: Eintrag in `TRACKS` in `track.ts`. Die Tests prüfen Kurvenradien, Überschneidungen und ob Bots ins Ziel kommen.

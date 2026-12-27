@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <title>Turbo Kartel — Controller</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, -apple-system, sans-serif; --me: #ff7a3d; --sun: #ffd166; }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    [hidden] { display: none !important; }
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #0c0a1a; color: #fff; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; overscroll-behavior: none; }
+    body { display: flex; flex-direction: column; gap: 10px; padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
+    header { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 15px; }
+    #swatch { width: 14px; height: 22px; border-radius: 4px; transform: skewX(-12deg); background: var(--me); flex: none; }
+    #name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #info { margin-left: auto; font-size: 20px; font-weight: 900; font-style: italic; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    #info:empty { display: none; }
+    #ping { font-size: 12px; opacity: .65; font-weight: 500; white-space: nowrap; }
+    button { font: inherit; color: inherit; touch-action: none; cursor: pointer; }
+
+    #race { flex: 1; min-height: 0; display: grid; grid-template-columns: 1.15fr 1fr; gap: 12px; }
+    #steer { position: relative; border-radius: 22px; background: #1a1633; border: 2px solid #3a3266; touch-action: none; overflow: hidden; }
+    #steer::before { content: "◀   LENKEN   ▶"; position: absolute; inset: auto 0 14px; text-align: center; font-weight: 700; font-size: 13px; color: #9d94cf; white-space: pre; }
+    #fill { position: absolute; top: 0; bottom: 0; left: 50%; width: 50%; background: var(--me); opacity: .28; transform-origin: left; transform: scaleX(0); }
+    #knob { position: absolute; left: 50%; top: 50%; width: 84px; height: 84px; margin: -42px; border-radius: 50%; background: var(--me); border: 5px solid #ffffffcc; pointer-events: none; }
+    #buttons { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1.35fr; gap: 12px; min-height: 0; }
+    #buttons button { border-radius: 22px; border: 2px solid #ffffff33; font-weight: 900; font-style: italic; font-size: clamp(15px, 4.4vmin, 26px); background: #1a1633; min-width: 0; min-height: 0; }
+    #buttons button.down { transform: scale(.96); filter: brightness(1.35); }
+    #item { display: grid; place-items: center; }
+    #item svg { width: min(64px, 60%); height: auto; }
+    #item.full { background: #5b3b00; border-color: var(--sun); }
+    #cells { display: flex; gap: 5px; transform: skewX(-12deg); }
+    #cells i { width: 11px; height: 26px; border-radius: 3px; background: #0c0a1a; border: 2px solid #ffffff44; }
+    #cells i.on { background: var(--sun); border-color: #fff3c4; }
+    #drift { grid-column: 1 / 3; background: #27406b !important; border-color: #7fb0ff !important; }
+    #drift[data-l="1"] { background: #0f766e !important; border-color: #5eead4 !important; }
+    #drift[data-l="2"] { background: #a85a00 !important; border-color: #ffb020 !important; }
+    #drift[data-l="3"] { background: #a11a83 !important; border-color: #ff4fd8 !important; }
+
+    #lobby { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 14px; justify-content: safe center; max-width: 560px; width: 100%; margin: 0 auto; }
+    #lobby button, #lobby input { touch-action: manipulation; }
+    .row { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
+    label { font-size: 13px; font-weight: 600; color: #b9b1e6; display: block; margin-bottom: 6px; }
+    input { width: 100%; font: inherit; font-size: 18px; font-weight: 700; color: #fff; background: #1a1633; border: 2px solid #3a3266; border-radius: 12px; padding: 11px 14px; user-select: text; -webkit-user-select: text; }
+    .row button { background: #1a1633; border: 2px solid #3a3266; border-radius: 12px; padding: 11px 4px; font-weight: 700; font-size: clamp(11px, 3.3vw, 15px); }
+    .row button.on { background: var(--me); color: #0c0a1a; border-color: #fff; }
+    #go { background: var(--sun); color: #0c0a1a; border: 0; border-radius: 16px; padding: 16px; font-size: 24px; font-weight: 900; font-style: italic; position: sticky; bottom: 0; flex: none; }
+    #head { font-size: 26px; font-weight: 900; font-style: italic; margin: 0; }
+    @media (max-height: 460px) { #lobby { gap: 8px; max-width: 720px; } body.ready #head { display: none; } #setup > div { margin-bottom: 8px !important; } #go { padding: 9px; } .row button, input { padding-block: 8px; } }
+    @media (orientation: portrait) { #race { grid-template-columns: 1fr; grid-template-rows: 1fr 1.2fr; } #steer { order: 2; } }
+  </style>
+</head>
+<body>
+  <header><span id="swatch"></span><span id="name">Turbo Kartel</span><span id="ping"></span><span id="info"></span></header>
+
+  <main id="lobby">
+    <p id="head">Verbinde…</p>
+    <div id="roomBox" hidden><label for="room">Raumcode vom TV</label><input id="room" maxlength="4" autocomplete="off" autocapitalize="characters" /><div class="row" id="open" style="margin-top:10px"></div></div>
+    <div id="setup" hidden>
+      <div style="margin-bottom:14px"><label for="nick">Dein Name</label><input id="nick" maxlength="14" autocomplete="off" /></div>
+      <label>Pilot</label><div class="row" id="pilots" style="margin-bottom:14px"></div>
+      <div id="trackBox"><label>Strecke</label><div class="row" id="tracks"></div></div>
+    </div>
+    <button id="go" type="button" hidden>START</button>
+  </main>
+
+  <main id="race" hidden>
+    <div id="steer"><div id="fill"></div><div id="knob"></div></div>
+    <div id="buttons">
+      <button id="brake" type="button">BREMSE</button>
+      <button id="item" type="button" aria-label="Modul einsetzen"></button>
+      <button id="drift" type="button">DRIFT</button>
+    </div>
+  </main>
+
+  <script type="module">
+    import { ITEM_ICONS, PILOT_NAMES } from "./icons.js";
+    const el = (id) => document.getElementById(id);
+    const store = { get: (k) => { try { return sessionStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { sessionStorage.setItem(k, v); } catch {} } };
+    const params = new URLSearchParams(location.search);
+    let room = (params.get("room") || "").toUpperCase(), name = params.get("name") || store.get("kartName") || "";
+    const pid = store.get("kartPid") || "p" + Array.from({ length: 12 }, () => Math.floor(Math.random() * 36).toString(36)).join("");
+    store.set("kartPid", pid);
+    let ws = null, retry = 0, seq = 0, steer = 0, lastPing = 0, state = null, itemShown;
+    const held = { drift: false, brake: false, item: false };
+    const taps = { drift: 0, item: 0 }; // kurze Tipper mindestens ein paar Pakete lang halten
+    const send = (m) => { if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m)); };
+    const buzz = (p) => navigator.vibrate?.(p);
+
+    const choice = (box, labels, onPick) => box.replaceChildren(...labels.map((l, i) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.textContent = l; b.onclick = () => onPick(i);
+      return b;
+    }));
+    choice(el("pilots"), PILOT_NAMES, (i) => { store.set("kartPilot", i); send({ type: "pilot", pilot: i }); });
+    el("nick").value = name;
+
+    /** Ohne QR-Code geöffnet: laufende Bildschirme im WLAN anbieten */
+    async function listRooms() {
+      const games = await fetch("/api/games").then((r) => r.json()).catch(() => []);
+      if (room) return;
+      const open = games.find((g) => g.id === "turbo-kartel")?.rooms ?? [];
+      choice(el("open"), open.map((r) => r.code), (i) => join(open[i].code));
+      setTimeout(() => { if (!room) listRooms(); }, 3000);
+    }
+    function join(code) { room = code; history.replaceState(null, "", `?room=${room}`); connect(); }
+
+    function connect() {
+      clearTimeout(retry);
+      if (ws) { const old = ws; ws = null; old.close(); }
+      el("roomBox").hidden = Boolean(room);
+      if (!room) { el("head").textContent = "Mitfahren"; listRooms(); return; }
+      const q = new URLSearchParams({ room, pid });
+      if (name) q.set("name", name);
+      const sock = (ws = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws/turbo-kartel?${q}`));
+      let full = false;
+      sock.onopen = () => navigator.wakeLock?.request("screen").catch(() => {});
+      sock.onclose = () => {
+        if (ws !== sock || full) return;
+        state = null; show();
+        el("head").textContent = "Verbindung weg, verbinde neu…";
+        retry = setTimeout(connect, 1200);
+      };
+      sock.onmessage = (ev) => {
+        const m = JSON.parse(ev.data);
+        if (m.type === "full") { full = true; el("head").textContent = "Dieser Raum ist voll."; }
+        else if (m.type === "join") {
+          choice(el("tracks"), m.tracks, (i) => send({ type: "track", index: i }));
+          const p = store.get("kartPilot");
+          if (p !== null) send({ type: "pilot", pilot: Number(p) });
+        } else if (m.type === "pong") el("ping").textContent = `${Math.round(performance.now() - m.t)} ms`;
+        else if (m.type === "pad_state") update(m);
+      };
+    }
+
+    function show() {
+      const racing = state && (state.phase === "countdown" || state.phase === "playing") && !state.fin;
+      el("race").hidden = !racing;
+      el("lobby").hidden = Boolean(racing);
+      el("setup").hidden = !state;
+      document.body.classList.toggle("ready", state?.phase === "lobby");
+      el("go").hidden = !state || (state.phase !== "lobby" && state.phase !== "finished");
+      return racing;
+    }
+
+    function update(m) {
+      const before = state;
+      state = m;
+      const racing = show();
+      if (before && !el("race").hidden !== !!(before.phase === "playing" || before.phase === "countdown")) release();
+      document.body.style.setProperty("--me", m.color);
+      el("name").textContent = m.name;
+      if (racing) {
+        el("info").textContent = m.phase === "countdown" ? `Start in ${m.count}` : `${m.place}. von ${m.total} · Runde ${m.lap}/${m.laps}`;
+        el("drift").dataset.l = m.lvl;
+        if (m.lvl > (before?.lvl ?? 0)) buzz(20 + m.lvl * 10);
+        const key = m.item ?? m.sparks;
+        if (key !== itemShown) {
+          itemShown = key;
+          el("item").classList.toggle("full", Boolean(m.item));
+          el("item").innerHTML = m.item ? ITEM_ICONS[m.item] : `<span id="cells">${[0, 1, 2, 3, 4].map((i) => `<i class="${i < m.sparks ? "on" : ""}"></i>`).join("")}</span>`;
+        }
+      } else {
+        el("info").textContent = m.points ? `${m.points} P` : "";
+        el("head").textContent = m.phase === "lobby" ? "Bereit?" : m.phase === "finished" ? `${m.place}. Platz!` : `Im Ziel: Platz ${m.place}`;
+        el("go").textContent = m.phase === "finished" ? "NÄCHSTES RENNEN" : "START";
+        el("trackBox").hidden = m.phase !== "lobby";
+        [...el("pilots").children].forEach((b, i) => b.classList.toggle("on", i === m.pilot));
+        [...el("tracks").children].forEach((b, i) => b.classList.toggle("on", i === m.track));
+      }
+      for (const e of m.events) {
+        if (e.t === "hit") buzz([90, 40, 90]);
+        else if (e.t === "boost") buzz(45);
+        else if (e.t === "spark") buzz(12);
+        else if (e.t === "bump" || e.t === "land") buzz(30);
+        else if (e.t === "fall" || e.t === "hook") buzz(140);
+        else if (e.t === "finish") buzz([60, 60, 60, 60, 200]);
+      }
+    }
+
+    setInterval(() => {
+      const now = performance.now();
+      send({ dx: steer, dy: 0, action: held.item || taps.item > now, drift: held.drift || taps.drift > now, brake: held.brake, seq: ++seq });
+      if (now - lastPing > 2000) { lastPing = now; send({ type: "ping", t: now }); }
+    }, 1000 / 30);
+
+    // Lenken: relativ zum Punkt, an dem der Daumen aufsetzt
+    const pad = el("steer");
+    let finger = null, origin = 0;
+    const paint = (px = 0) => {
+      el("knob").style.transform = `translateX(${px}px)`;
+      el("fill").style.transform = `scaleX(${steer})`;
+    };
+    pad.addEventListener("pointerdown", (e) => { finger = e.pointerId; origin = e.clientX; pad.setPointerCapture(finger); });
+    pad.addEventListener("pointermove", (e) => {
+      if (e.pointerId !== finger) return;
+      const range = Math.min(90, pad.clientWidth * 0.32);
+      let off = e.clientX - origin;
+      if (Math.abs(off) > range) { origin += off - Math.sign(off) * range; off = Math.sign(off) * range; }
+      const v = off / range;
+      steer = Math.abs(v) < 0.07 ? 0 : Math.sign(v) * Math.abs(v) ** 1.25;
+      paint(off);
+    });
+    const endSteer = (e) => { if (e.pointerId === finger) { finger = null; steer = 0; paint(); } };
+    pad.addEventListener("pointerup", endSteer);
+    pad.addEventListener("pointercancel", endSteer);
+
+    for (const id of ["drift", "brake", "item"]) {
+      const b = el(id);
+      b.addEventListener("pointerdown", (e) => { e.preventDefault(); b.setPointerCapture(e.pointerId); held[id] = true; if (id in taps) taps[id] = performance.now() + 80; b.classList.add("down"); });
+      for (const t of ["pointerup", "pointercancel"]) b.addEventListener(t, () => { held[id] = false; b.classList.remove("down"); });
+    }
+    function release() {
+      finger = null; steer = 0; paint();
+      for (const id of ["drift", "brake", "item"]) { held[id] = false; el(id).classList.remove("down"); }
+    }
+    addEventListener("contextmenu", (e) => e.preventDefault());
+
+    // Tastatur (zum Testen am Laptop): Pfeile/WASD, Leertaste = Drift, Enter = Modul
+    const keys = { ArrowLeft: "l", a: "l", ArrowRight: "r", d: "r", ArrowDown: "brake", s: "brake", " ": "drift", Enter: "item" };
+    const down = new Set();
+    const onKey = (e, on) => {
+      const k = keys[e.key];
+      if (!k || e.repeat || el("race").hidden) return;
+      e.preventDefault();
+      if (k in held) held[k] = on;
+      else { on ? down.add(k) : down.delete(k); steer = (down.has("r") ? 1 : 0) - (down.has("l") ? 1 : 0); paint(steer * 60); }
+    };
+    addEventListener("keydown", (e) => onKey(e, true));
+    addEventListener("keyup", (e) => onKey(e, false));
+
+    el("room").addEventListener("input", (e) => {
+      const v = e.target.value.trim().toUpperCase();
+      if (/^[A-Z0-9]{4}$/.test(v)) join(v);
+    });
+    el("nick").addEventListener("change", (e) => { name = e.target.value.trim().slice(0, 14); store.set("kartName", name); connect(); });
+    el("go").onclick = () => send({ type: "start_round" });
+    connect();
+  </script>
+</body>
+</html>
