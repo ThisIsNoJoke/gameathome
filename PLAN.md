@@ -53,6 +53,11 @@ Sobald es spielbar ist, `ready: true` in `src/games/turbo-kartel/server.ts` setz
 - [x] Gemeinsamer Baukasten für kleine Echtzeitspiele: Räume, Aufstellung, Steuerung (`src/kit/`)
 - [ ] Probespiel auf echten Handys
 
+## Malen und Raten
+
+- [x] Regeln, Begriffe in 20 Kategorien, Malen am Handy, Galerie, Tests
+- [ ] Probespiel auf echten Handys
+
 ## Zappelbude
 
 - [x] Tanzschritte, Wertung, vier eigene Lieder, eigene Musikdateien mit Takterkennung, Takt klopfen für Musik von woanders
