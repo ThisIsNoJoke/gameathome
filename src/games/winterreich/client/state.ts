@@ -1,14 +1,18 @@
 // client/state.ts — was dieses Gerät gerade über die Partie weiß
-import { BUILDINGS, UNITS, type BuildingType, type UnitType } from "../defs";
+import { BUILDINGS, PATH_KEYS, TECH_KEYS, UNITS, type BuildingType, type PathId, type UnitType } from "../defs";
 import { BUILDING_KEYS, UNIT_KEYS, type SnapMsg, type StartMsg } from "../host";
 
 export type VUnit = {
   id: number; t: UnitType; o: number; x: number; y: number; sx: number; sy: number; tx: number; ty: number; at: number;
   dir: number; tdir: number; hp: number; anim: number; carry: number; phase: number; walk: number; beat: number; hurt: number;
 };
-export type VBuilding = { id: number; t: BuildingType; o: number; tx: number; ty: number; size: number; x: number; y: number; hp: number; prog: number; age: number; busy: boolean; hurt: number };
+export type VBuilding = { id: number; t: BuildingType; o: number; tx: number; ty: number; size: number; x: number; y: number; hp: number; prog: number; age: number; busy: boolean; hurt: number;
+  /** Ausbaustufe bei Mauern, Toren und Türmen */ lvl: number };
 export type VGift = { id: number; x: number; y: number };
 export type OwnInfo = { queue: [string, number][]; rally: [number, number] | 0; rallyRes: string | 0; auto: string | 0; held: number };
+
+type Techs = Record<(typeof TECH_KEYS)[number], number>;
+const noTech = (): Techs => Object.fromEntries(TECH_KEYS.map((k) => [k, 0])) as Techs;
 
 export class State {
   you = -1;
@@ -25,7 +29,7 @@ export class State {
   nodeAt = new Map<number, { id: number; t: number }>();
   vis = new Uint8Array(1);
   explored = new Uint8Array(1);
-  me = { food: 0, wood: 0, gold: 0, pop: 0, cap: 0, age: 1, tools: 0, weapons: 0, armor: 0, bell: 0 };
+  me = { food: 0, wood: 0, gold: 0, pop: 0, cap: 0, age: 1, bell: 0, rates: { food: 100, wood: 100 }, path: [] as PathId[], ...noTech() };
   stats: number[][] = [];
   tick = 0;
   pause = false;
@@ -47,7 +51,7 @@ export class State {
 
   apply(m: SnapMsg, now: number): void {
     this.tick = m.k; this.pause = m.pause; this.stats = m.pl;
-    if (m.me) { const [food, wood, gold, pop, cap, age, tools, weapons, armor, bell] = m.me; this.me = { food, wood, gold, pop, cap, age, tools, weapons, armor, bell }; }
+    if (m.me) { const [food, wood, gold, pop, cap, age, bell, rf, rw, ways, ...tech] = m.me; this.me = { food, wood, gold, pop, cap, age, bell, rates: { food: rf, wood: rw }, path: PATH_KEYS.filter((_, i) => ways & (1 << i)), ...noTech() }; TECH_KEYS.forEach((k, i) => { this.me[k] = tech[i]; }); }
     for (const id of m.r) { this.units.delete(id); this.buildings.delete(id); this.gifts.delete(id); this.own.delete(id); }
     for (const a of m.e as number[][]) {
       if (a[1] === 0) {
@@ -61,11 +65,18 @@ export class State {
           u.sx = u.x; u.sy = u.y; u.tx = x; u.ty = y; u.at = now; u.tdir = d; u.hp = hp; u.anim = anim; u.carry = carry; u.o = o;
         }
       } else if (a[1] === 1) {
-        const [id, , t, o, tx, ty, hp, prog, age, busy] = a, type = BUILDING_KEYS[t], size = BUILDINGS[type].size, old = this.buildings.get(id);
-        this.buildings.set(id, { id, t: type, o, tx, ty, size, x: tx + size / 2, y: ty + size / 2, hp, prog: prog / 100, age, busy: busy === 1, hurt: old && hp < old.hp ? now : old?.hurt ?? 0 });
+        const [id, , t, o, tx, ty, hp, prog, age, busy, lvl] = a, type = BUILDING_KEYS[t], size = BUILDINGS[type].size, old = this.buildings.get(id);
+        this.buildings.set(id, { id, t: type, o, tx, ty, size, x: tx + size / 2, y: ty + size / 2, hp, prog: prog / 100, age, busy: busy === 1, lvl, hurt: old && hp < old.hp ? now : old?.hurt ?? 0 });
       } else if (a[1] === 3) this.gifts.set(a[0], { id: a[0], x: a[4] / 32, y: a[5] / 32 });
     }
     for (const b of m.b) this.own.set(b[0] as number, { queue: b[1] as [string, number][], rally: b[2] as [number, number] | 0, rallyRes: b[3] as string | 0, auto: b[4] as string | 0, held: b[5] as number });
+  }
+
+  /** Kachel → Gebäude, für Mauern, die ihre Nachbarn kennen müssen */
+  forts(): Map<number, VBuilding> {
+    const m = new Map<number, VBuilding>();
+    for (const b of this.buildings.values()) if (b.t === "wall" || b.t === "gate") for (let y = 0; y < b.size; y++) for (let x = 0; x < b.size; x++) m.set((b.ty + y) * this.size + b.tx + x, b);
+    return m;
   }
 
   /** Sicht aus den eigenen und verbündeten Figuren berechnen (der Server filtert mit derselben Regel) */

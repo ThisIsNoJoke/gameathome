@@ -7,6 +7,7 @@ Gebäude ausgetauscht werden sollen.
 git clone --depth 1 --filter=blob:none https://github.com/0ad/0ad   # mehrere GB
 pip install numpy pillow lxml
 ZEROAD=0ad python3 build.py ausgabe/     # danach den Inhalt nach public/games/winterreich/world/ kopieren
+npm i meshoptimizer && node lod.mjs ausgabe/   # einfache Fassungen für Massenszenen anhängen
 ```
 
 - `resolve.py` setzt eine Figur aus Körper, Kopf, Helm, Schild und Waffe zusammen

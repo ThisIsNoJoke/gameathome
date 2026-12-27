@@ -1,6 +1,6 @@
 // client/scene.ts — Darstellung: Gelände, Figuren, Nebel des Krieges, Effekte, Kamera
 import * as THREE from "three";
-import { TEAM_COLORS, type BuildingType, type UnitType, BUILDINGS } from "../defs";
+import { TEAM_COLORS, type BuildingType, type UnitType, BUILDINGS, CLASS } from "../defs";
 import { noise } from "../map";
 import type { Assets } from "./assets";
 import type { Model } from "./geo";
@@ -138,14 +138,18 @@ s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <comm
 }
 
 function soldierModel(t: UnitType, age: number, lead: boolean): string {
-  if (t === "spear") return age === 1 ? "spear1" : (lead ? "captain" : "spear") + (age <= 3 ? age : "");
+  if (t === "spear") return age === 1 ? "spear1" : age <= 3 ? (lead ? "captain" : "spear") + age : "spear";
+  if (t === "sword") return age <= 2 ? "sword2" : age === 3 ? "sword3" : "captain";
+  if (t === "skirm") return age <= 2 ? "skirm2" : age === 3 ? "skirm3" : "skirm";
   if (t === "archer") return age <= 2 ? "archer2" : age === 3 ? "archer3" : "archer";
   if (t === "knight") return age <= 3 ? "knight3" : "knight";
   if (t === "scout") return age === 2 || age === 3 ? "scout2" : "scout";
   return t;
 }
 /** Frühzeit, Griechen und Römer haben eigene Bauten (a1_ bis a3_). Fehlt einer, gilt der der Ritterzeit. */
-function buildingModel(a: Assets, t: BuildingType, age: number, id: number): string {
+function buildingModel(a: Assets, t: BuildingType, age: number, id: number, lvl = 0): string {
+  if (t === "wall" || t === "gate") return `w${lvl + 1}_${t}`;
+  if (t === "tower" && lvl) return `t${lvl + 1}_tower`;
   if (age <= 3) {
     const n = `a${age}_${t}`;
     if (t === "house" && id % 3 === 0 && a.models[n + "2"]) return n + "2";
@@ -158,6 +162,8 @@ function buildingModel(a: Assets, t: BuildingType, age: number, id: number): str
 export class ModelBatch {
   n = 0;
   meshes: THREE.InstancedMesh[] = [];
+  private index: { full: THREE.BufferAttribute; low: THREE.BufferAttribute | null }[] = [];
+  private isLow = false;
   private mat4: THREE.InstancedBufferAttribute;
   private team: THREE.InstancedBufferAttribute;
   private anim: THREE.InstancedBufferAttribute;
@@ -174,13 +180,20 @@ export class ModelBatch {
       im.customDepthMaterial = modelMaterial(a, name, part.arr, u, o, true);
       im.frustumCulled = false; im.castShadow = im.receiveShadow = true; im.count = 0;
       this.meshes.push(im);
+      this.index.push({ full: g.index!, low: part.low });
     }
   }
+  /** Zwischen voller und einfacher Fassung wechseln */
+  detail(low: boolean): void {
+    if (low === this.isLow) return;
+    this.isLow = low;
+    this.meshes.forEach((im, i) => { const q = this.index[i]; im.geometry.setIndex(low && q.low ? q.low : q.full); });
+  }
   begin(): void { this.n = 0; }
-  add(x: number, y: number, z: number, ry: number, s: number, team: THREE.Color, a0 = 1, a1 = 1, a2 = 0, a3 = 0, sy = s): void {
+  add(x: number, y: number, z: number, ry: number, s: number, team: THREE.Color, a0 = 1, a1 = 1, a2 = 0, a3 = 0, sy = s, sx = s): void {
     if (this.n >= this.cap) return;
     const m = this.mat4.array as Float32Array, i = this.n * 16, c = Math.cos(ry) * s, q = Math.sin(ry) * s;
-    m[i] = c; m[i + 1] = 0; m[i + 2] = -q; m[i + 3] = 0; m[i + 4] = 0; m[i + 5] = sy; m[i + 6] = 0; m[i + 7] = 0;
+    m[i] = (c / s) * sx; m[i + 1] = 0; m[i + 2] = (-q / s) * sx; m[i + 3] = 0; m[i + 4] = 0; m[i + 5] = sy; m[i + 6] = 0; m[i + 7] = 0;
     m[i + 8] = q; m[i + 9] = 0; m[i + 10] = c; m[i + 11] = 0; m[i + 12] = x; m[i + 13] = y; m[i + 14] = z; m[i + 15] = 1;
     this.team.setXYZ(this.n, team.r, team.g, team.b);
     this.anim.setXYZW(this.n++, a0, a1, a2, a3);
@@ -403,12 +416,14 @@ export class Scene {
     this.a = a;
     const add = (n: string, cap: number, o: ModelOpt) => { const b = new ModelBatch(a, n, cap, this.u, o); this.models[n] = b; for (const m of b.meshes) this.scene.add(m); };
     const man: ModelOpt = { skin: true, snow: 0, relief: 0, shine: 0.16 };
-    for (const n of ["villager", "villagerF", "villager2", "villagerF2", "villager3", "villagerF3", "captain", "captain2", "captain3"]) add(n, 420, man);
-    for (const n of ["spear", "archer", "spear1", "spear2", "spear3", "archer2", "archer3"]) add(n, 900, man);
-    for (const n of ["knight", "scout", "knight3", "scout2"]) add(n, 260, man);
+    for (const n of ["villager", "villagerF", "villager2", "villagerF2", "villager3", "villagerF3", "captain", "captain2", "captain3", "healer"]) add(n, 420, man);
+    for (const n of ["spear", "archer", "spear1", "spear2", "spear3", "archer2", "archer3", "sword2", "sword3", "skirm", "skirm2", "skirm3", "crossbow"]) add(n, 600, man);
+    for (const n of ["knight", "scout", "knight3", "scout2", "horsearcher"]) add(n, 260, man);
+    add("elephant", 90, man); add("trader", 90, man); add("ram", 80, { ...man, shine: 0.05 });
     add("catapult", 80, { ...man, shine: 0.05 });
     const house: ModelOpt = { skin: false, snow: 0.92, relief: 0.05, build: true, shine: 0.04 };
-    for (const n of ["tc1", "tc3", "house1", "house2", "depot", "barracks", "range", "stable", "workshop", "smithy", "tower"]) add(n, 90, house);
+    for (const n of ["tc1", "tc3", "house1", "house2", "depot", "barracks", "range", "stable", "workshop", "smithy", "tower", "t2_tower", "t3_tower", "castle", "market", "temple"]) add(n, 90, house);
+    for (const k of [1, 2, 3]) { const w = { ...house, snow: k === 1 ? 0.35 : 0.8 }; add(`w${k}_wall`, 1200, w); add(`w${k}_post`, 500, w); add(`w${k}_gate`, 40, w); add(`w${k}_gate_open`, 40, w); }
     for (const n in a.models) if (/^a[123]_/.test(n)) add(n, 90, { ...house, snow: 0.8 });
     add("farm", 120, { ...house, snow: 0.25, relief: 0 });
     const tree: ModelOpt = { skin: false, snow: 0.12, relief: 0, leaf: true, shine: 0 };
@@ -634,23 +649,49 @@ export class Scene {
   private mat4 = new THREE.Matrix4();
 
   /** clip läuft von 0 bis 1 durch, men = sichtbare Kämpfer eines Trupps */
+  /** Liegt die Stelle im Bild? Alles andere wird gar nicht erst gezeichnet */
+  inView(x: number, z: number, pad = 0): boolean {
+    const q = this.v3.set(x, 0.8, z).project(this.camera), m = 1.12 + pad;
+    return q.z < 1 && q.x > -m && q.x < m && q.y > -m - 0.12 && q.y < m;
+  }
+  /** Stufe der Massenszene: 0 volle Trupps, 1 einfache Figuren, 2 kleinere Trupps, 3 je eine Figur */
+  crowd = 0;
+  private troops = 0;
+  private sortCrowd(): void {
+    const n = this.troops, limit = [[0, 30, 70], [34, 80, 150], [70, 140, 240]][this.quality], down = 0.8;
+    const want = n > limit[2] ? 3 : n > limit[1] ? 2 : n > limit[0] || this.dist > 34 ? 1 : 0;
+    // Erst wieder feiner zeichnen, wenn deutlich weniger los ist, sonst flackert es an der Grenze
+    if (want > this.crowd || (want < this.crowd && n < limit[this.crowd - 1] * down)) this.crowd = want;
+    else if (this.crowd === 1 && want === 0 && this.dist < 31 && n <= limit[0]) this.crowd = 0;
+    const far = this.dist > 33 || this.quality === 0;
+    for (const k in this.models) {
+      const skin = !!this.a.models[k].clips, m = this.models[k];
+      m.detail(skin ? this.crowd > 0 || this.quality === 0 : far);
+      if (skin) m.shadows(this.crowd < (this.quality > 1 ? 3 : 2));
+    }
+    this.troops = 0;
+  }
+
   unit(t: UnitType, age: number, id: number, x: number, z: number, dir: number, team: number, clip: string, p: number, men: number): void {
     const put = (model: string, px: number, pz: number, off: number, s: number, d: number) => {
       const c = this.a.models[model].clips!, [start, n] = c[clip] ?? c.idle, f = ((((p + off) % 1) + 1) % 1) * n, i = Math.floor(f);
       this.models[model].add(px, this.height(px, pz), pz, -d, s, this.teams[team], start + i, start + ((i + 1) % n), f - i, 0);
     };
     const jit = (id * 0.618) % 1;
+    this.troops++;
+    if (this.crowd > 1) men = Math.min(men, this.crowd > 2 ? 1 : 2);
     if (t === "villager") put((id % 2 ? "villager" : "villagerF") + (age === 2 || age === 3 ? age : ""), x, z, jit, 1.16 + jit * 0.06, dir);
-    else if (t === "spear" || t === "archer") {
+    else if (CLASS[t] === "foot" || CLASS[t] === "shot") {
       const c = Math.cos(dir), q = Math.sin(dir);
-      const spots = t === "spear" ? [[0.24, 0], [-0.19, 0.31], [-0.19, -0.31]] : [[0.12, 0.24], [0.12, -0.24], [-0.24, 0]];
-      for (let k = 0; k < Math.min(men, this.quality === 0 ? 1 : 3); k++) {
-        const [a, b] = this.quality === 0 ? [0, 0] : spots[k], j = ((id * 7 + k * 13) % 10) * 0.006;
+      const spots = CLASS[t] === "foot" ? [[0.24, 0], [-0.19, 0.31], [-0.19, -0.31]] : [[0.12, 0.24], [0.12, -0.24], [-0.24, 0]];
+      const one = this.quality === 0 || this.crowd > 2;
+      for (let k = 0; k < Math.min(men, one ? 1 : 3); k++) {
+        const [a, b] = one ? [0, 0] : spots[k], j = ((id * 7 + k * 13) % 10) * 0.006;
         put(soldierModel(t, age, k === 0), x + c * (a + j) - q * b, z + q * (a + j) + c * b, jit + k * (clip === "attack" ? 0.12 : 0.31), 1.08 + j, dir + (j - 0.03) * 3);
       }
-    } else put(soldierModel(t, age, false), x, z, t === "catapult" ? 0 : jit, 1.1, dir);
+    } else put(soldierModel(t, age, false), x, z, t === "catapult" || t === "ram" ? 0 : jit, 1.1, dir);
   }
-  building(t: BuildingType, lvl: number, tx: number, ty: number, team: number, prog: number, id = 0): void {
+  building(t: BuildingType, lvl: number, tx: number, ty: number, team: number, prog: number, id = 0, fort = 0): void {
     const n = BUILDINGS[t].size, x = tx + n / 2, z = ty + n / 2, y = this.height(x, z), col = this.teams[team], h = BUILDING_HEIGHT[t];
     if (t === "wonder") {
       const s = 2.55 * Math.max(0.12, prog);
@@ -658,7 +699,7 @@ export class Scene {
       if (prog >= 1) this.ornaments.add(x, y, z, 0, 1, col);
       else this.scaf.add(x, y - 0.1, z, 0, n * 0.8, this.white, 0, 0, -1, 0, 5);
     } else {
-      const m = buildingModel(this.a, t, lvl, id);
+      const m = buildingModel(this.a, t, lvl, id, fort);
       this.models[m].add(x, y, z, t === "house" && id % 2 ? Math.PI / 2 : 0, 1, col, prog, h);
       if (prog < 1 && t !== "farm") this.scaf.add(x, y - 0.1, z, 0, n * 0.96, this.white, 0, 0, -1, 0, h * 0.8);
     }
@@ -667,6 +708,10 @@ export class Scene {
       this.banner.add(x + k, this.height(x + k, z + k), z + k, -Math.PI / 4, big, col);
       if (t === "tc" || t === "wonder") for (const [a, b] of [[k, -k], [-k, k]]) this.banner.add(x + a, this.height(x + a, z + b), z + b, -Math.PI / 4, big, col);
     }
+  }
+  /** Mauerteil: Stück zwischen zwei Kacheln, Pfosten oder Tor */
+  rampart(model: string, x: number, z: number, ry: number, len: number, team: number, prog: number): void {
+    this.models[model].add(x, this.height(x, z) - 0.08, z, ry, 1, this.teams[team], prog, this.a.models[model].hi[1], 0, 0, 1, len);
   }
   private big: { x: number; y: number; z: number; s: number }[] = [];
   present(x: number, z: number, id: number): void {
@@ -842,54 +887,62 @@ export class Scene {
     g.instanceCount = this.barN;
     this.bars.visible = this.barN > 0;
     g.getAttribute("iPos").needsUpdate = true; g.getAttribute("iBar").needsUpdate = true;
+    this.sortCrowd();
     this.effects(dt);
     this.placeCamera();
     this.renderer.render(this.scene, this.camera);
   }
 
-  /** Kleine Bilder der Modelle für Knöpfe und Menüs */
-  portraits(team: number, age: number): Record<string, string> {
-    const out: Record<string, string> = {}, S = 144, old = this.u.uFogOn.value;
+  /** Kleine Bilder der Modelle für Knöpfe und Menüs. Jeder Auftrag zeichnet eines, so lassen sie sich über mehrere Bilder verteilen */
+  portraits(team: number, age: number, walls: number, towers: number, out: Record<string, string>): (() => void)[] {
+    const S = 144, jobs: (() => void)[] = [];
     const sc = new THREE.Scene(), cam = new THREE.PerspectiveCamera(24, 1, 0.1, 60);
     sc.add(new THREE.HemisphereLight("#dbe8ff", "#9c8f9f", 2));
     const l = new THREE.DirectionalLight("#ffe2ba", 3); l.position.set(1, 4, 5); sc.add(l);
-    this.u.uFogOn.value = 0;
-    this.renderer.setPixelRatio(1); this.renderer.setSize(S, S, false);
-    this.renderer.setClearColor(0, 0);
+    const paper = document.createElement("canvas"), pen = paper.getContext("2d")!;
+    paper.width = paper.height = S;
     const snap = (key: string, meshes: THREE.Object3D[], h: number, w: number) => {
       sc.add(...meshes);
       const r = Math.max(h, w * 1.05) * 0.5;
       cam.position.set(0, h * 0.5 + r * 1.7, r * 4.7); cam.lookAt(0, h * 0.47, 0);
-      this.renderer.render(sc, cam);
-      out[key] = this.canvas.toDataURL("image/png");
+      // In die Ecke der Spielfläche zeichnen und gleich abholen. Das nächste Bild übermalt sie wieder
+      const R = this.renderer, k = R.getPixelRatio(), old = this.u.uFogOn.value, side = Math.min(S, this.canvas.width, this.canvas.height);
+      this.u.uFogOn.value = 0;
+      R.setViewport(0, 0, side / k, side / k); R.setScissor(0, 0, side / k, side / k); R.setScissorTest(true); R.setClearColor(0, 0);
+      R.render(sc, cam);
+      pen.clearRect(0, 0, S, S); pen.drawImage(this.canvas, 0, this.canvas.height - side, side, side, 0, 0, S, S);
+      out[key] = paper.toDataURL("image/png");
+      R.setScissorTest(false); R.setViewport(0, 0, this.canvas.width / k, this.canvas.height / k);
+      this.u.uFogOn.value = old;
       sc.remove(...meshes);
     };
-    const model = (key: string, name: string, h: number, w: number, ry: number, clip?: string, at = 0) => {
-      const b = new ModelBatch(this.a, name, 1, this.u, { skin: !!clip, snow: 0.15, relief: 0, shine: 0.2, leaf: name.startsWith("tree") || name === "bush", ore: name === "mine1", build: !clip && (key === "age" || !!BUILDINGS[key as BuildingType]) && key !== "wonder" });
+    const model = (key: string, name: string, h: number, w: number, ry: number, clip?: string, at = 0) => { jobs.push(() => {
+      const b = new ModelBatch(this.a, name, 1, this.u, { skin: !!clip, snow: 0.15, relief: 0, shine: 0.2, leaf: name.startsWith("tree") || name === "bush", ore: name === "mine1", build: !clip && (key === "age" || key === "walls" || key === "towers" || !!BUILDINGS[key as BuildingType]) && key !== "wonder" });
       const c = clip ? this.a.models[name].clips![clip][0] + at : 1;
       b.begin(); b.add(0, 0, 0, ry, 1, this.teams[team], c, clip ? c : 9); b.end();
       snap(key, b.meshes, h, w);
       for (const m of b.meshes) { m.geometry.dispose(); m.dispose(); }
-    };
+    }); };
     const A = this.a, sol = (t: UnitType) => soldierModel(t, age, true);
     model("villager", "villager" + (age === 2 || age === 3 ? age : ""), 1.25, 0.8, -0.9, "walk", 3);
     model("spear", sol("spear"), 1.4, 0.9, -0.9, "idle"); model("archer", sol("archer"), 1.25, 1, -0.9, "attack", 6);
     model("knight", sol("knight"), 1.9, 1.7, -0.7, "idle"); model("scout", sol("scout"), 1.75, 1.6, -0.7, "idle"); model("catapult", "catapult", 1.3, 2.1, -0.7, "idle");
+    model("sword", sol("sword"), 1.4, 1, -0.9, "attack", 4); model("skirm", sol("skirm"), 1.4, 1.1, -0.9, "attack", 5); model("crossbow", "crossbow", 1.35, 1.1, -0.9, "attack", 4); model("healer", "healer", 1.35, 0.9, -0.9, "attack", 5);
+    model("horsearcher", "horsearcher", 1.9, 1.7, -0.7, "idle"); model("elephant", "elephant", 2.7, 2.4, -0.7, "idle"); model("ram", "ram", 1.7, 2.2, -0.7, "idle"); model("trader", "trader", 1.3, 1.5, -0.7, "idle");
     for (const t of Object.keys(BUILDINGS) as BuildingType[]) {
       if (t === "wonder") continue;
-      const n = buildingModel(A, t, t === "tc" ? age : Math.max(age, BUILDINGS[t].age), 1);
-      model(t, n, Math.max(0.4, A.models[n].hi[1]), BUILDINGS[t].size * 1.08, t === "farm" ? 0.4 : 0);
+      const n = buildingModel(A, t, t === "tc" ? age : Math.max(age, BUILDINGS[t].age), 1, t === "tower" ? towers : walls);
+      model(t, n, Math.max(0.4, A.models[n].hi[1]), BUILDINGS[t].size * 1.08, t === "farm" ? 0.4 : t === "wall" || t === "gate" ? 0.35 : 0);
     }
+    for (const [k, n] of [["walls", `w${Math.min(3, walls + 2)}_gate`], ["towers", `t${Math.min(3, towers + 2)}_tower`]]) model(k, n, A.models[n].hi[1], k === "walls" ? 2.8 : 1.6, 0.35);
     const next = buildingModel(A, "tc", Math.min(5, age + 1), 1);
     model("age", next, A.models[next].hi[1], 4.4, 0);
     model("wonder", "tree2", 3.2, 1.6, 0);
-    for (const [k, g] of [["food", foodModel()], ["wood", woodModel()], ["gold", goldModel()]] as [string, Model][]) {
+    for (const [k, g] of [["food", foodModel()], ["wood", woodModel()], ["gold", goldModel()]] as [string, Model][]) jobs.push(() => {
       const b = new Batch(g.build(), 1, this.uMat, null);
       b.begin(); b.add(0, 0, 0, 0.5, 1, this.white); b.end();
       snap(k, [b.mesh], 0.62, 0.8);
-    } model("wonder", "tree2", 3.2, 1.6, 0);
-    this.u.uFogOn.value = old;
-    this.resize();
-    return out;
+    });
+    return jobs;
   }
 }
