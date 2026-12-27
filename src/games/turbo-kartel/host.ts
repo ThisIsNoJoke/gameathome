@@ -105,7 +105,7 @@ export class KartGame {
         h: r3(wrapAngle(k.h)),
         v: r2(k.v),
         s: r2(k.s),
-        steer: r2(k.input.steer),
+        steer: r2(k.wheel),
         air: k.air,
         drift: k.drift,
         lvl: driftLevel(k),

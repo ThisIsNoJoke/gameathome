@@ -16,8 +16,13 @@ Strecken, Figuren, Module und Musik sind Eigenentwicklungen und entstehen im Cod
 - Punkte zählen über die Rennen weiter.
 
 TV-Tasten: `M` Ton, `Q` Grafikstufe, `F` Vollbild. Es gibt vier Stufen: sparsam, niedrig, mittel, hoch (nur hier Schatten).
-Fernseher-Browser starten auf niedrig, alles andere auf mittel. Bei Rucklern (unter 45 Bildern pro Sekunde) regelt das Spiel
-im Rennen selbst herunter. URL: `?q=eco|low|mid|high` legt die Stufe fest. `?watch=1` erzwingt die TV-Ansicht auf kleinen Touch-Geräten.
+Fernseher-Browser (Tizen, webOS, Android TV …) starten auf niedrig, alles andere auf mittel. Die beiden unteren Stufen nutzen
+einen eigenen Weg (`client/lite.js`): einfache Beleuchtung, Muster aus einer Textur, dafür 720p statt 540p.
+Unter 45 Bildern pro Sekunde regelt das Spiel nach: weniger Bildpunkte, dann die nächste Stufe, zuletzt gleichmäßige 30 Bilder.
+Der Grafik-Knopf zeigt Stufe, Auflösung und die zuletzt gemessenen Bilder pro Sekunde (nach dem Rennen ablesen).
+URL: `?q=eco|low|mid|high` legt die Stufe fest. `?watch=1` erzwingt die TV-Ansicht auf kleinen Touch-Geräten.
+Am Handy lassen sich Lenkung (Ruhig, Normal, Direkt) und Ton einstellen. Das Handy spielt nur, was einen selbst betrifft:
+Treffer kassiert, Gegner erwischt, Haken im Anflug, Schild, Funken, Schub.
 Controller am Laptop testen: `pad.html?room=ABCD`, Pfeiltasten, Leertaste (Drift), Enter (Modul).
 
 ## Aufbau
@@ -27,8 +32,8 @@ Controller am Laptop testen: `pad.html?room=ABCD`, Pfeiltasten, Leertaste (Drift
 | `track.ts` | Strecken und ihre Mathematik, von Server und TV gemeinsam genutzt |
 | `engine.ts` | Rennlogik und Bots, ohne Netzwerk (30 Ticks/s) |
 | `host.ts` | Räume, Wiederverbinden, Nachrichten |
-| `client/tv.js` | Netzwerk, Kameras, Splitscreen; dazu `world`, `forest` und `scenery` (Kulissen), `sled` und `roadster` (Fahrzeuge), `fx`, `hud`, `audio` |
-| `public/games/turbo-kartel/pad.html` | Controller, ohne Build |
+| `client/tv.js` | Netzwerk, Kameras, Splitscreen; dazu `world`, `forest` und `scenery` (Kulissen), `sled` und `roadster` (Fahrzeuge), `fx`, `hud`, `audio`, `lite` (Rendering für Fernseher) |
+| `public/games/turbo-kartel/pad.html` | Controller, ohne Build; Klänge in `pad-sound.js` |
 
 Strecken: Dämmerinseln, Neonhafen, Polarlicht-Pass, Herbstwald, Glutschlucht, Perlengrund, Aschekrater.
 Tempo der Grafik: Stufen und Pixel-Obergrenze stehen in `QUALITY` (`tv.js`). `scatter` und `buildLand` zerlegen die Kulisse in

@@ -27,6 +27,8 @@ export class Hud {
     this.views = views.map((v, i) => {
       const box = div(`view${views.length > 1 ? " split" : ""}${v.mode === "chase" ? "" : " cam"}`, el("views"));
       Object.assign(box.style, { left: `${((i % cols) / cols) * 100}%`, top: `${(Math.floor(i / cols) / rows) * 100}%`, width: `${100 / cols}%`, height: `${100 / rows}%` });
+      box.style.setProperty("--w", `${1 / cols}vw`); // 1 % der Ansicht
+      box.style.setProperty("--h", `${1 / rows}vh`);
       if (v.mode !== "chase") return { tag: v.mode === "watch" ? div("tag", box) : null };
       const h = { box, note: div("note", box), who: div("who", box), lap: div("lap", box), place: div("place", box), speed: div("speed", box), mod: div("module", box) };
       h.cells = div("cells", h.mod);
