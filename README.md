@@ -3,8 +3,20 @@
 Spiele für zu Hause: Ein Handy ist der Server, alle anderen machen im selben WLAN im Browser mit.
 
 ```sh
-bun run start    # dann http://<handy-ip>:3000 öffnen
+bun run start    # dann http://localhost:3000 öffnen
 ```
+
+## Ein Spieleabend
+
+1. Startseite `/` auf Fernseher, Laptop oder Host-Handy öffnen. Die Session `HAUS` ist immer da, mit „Neue Session“ kommen weitere dazu.
+2. Alle scannen den QR-Code, geben ihren Namen ein und bekommen einen persönlichen Link (`/join/HAUS?p=…`). Damit kommt man jederzeit als man selbst zurück.
+3. Alle stimmen am Handy ab. Die Mehrheit gewinnt, bei Gleichstand entscheidet das Los. Haben alle gewählt, geht es nach 6 Sekunden los, hat die Hälfte gewählt, nach 30.
+4. Alle Geräte springen von selbst ins gewählte Spiel. Zurück zur Auswahl: am Handy links auf den kleinen Reiter tippen, die Mehrheit muss zustimmen.
+
+Turbo Kartel und Orb Rush brauchen einen gemeinsamen Bildschirm mit offener Startseite, Winterreich nicht.
+
+**Handys kommen nicht drauf?** Hängt der Server in mehreren Netzen (z. B. WLAN und Hotspot), auf der Startseite das richtige antippen.
+Eine feste Adresse geht mit `ADVERTISE_HOST=192.168.1.5 bun run start`.
 
 | Spiel | Adresse | Branch |
 |---|---|---|

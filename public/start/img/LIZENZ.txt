@@ -1,0 +1,3 @@
+winterreich.webp: Bildschirmfoto aus Winterreich. Modelle und Texturen darin stammen aus 0 A.D.
+(Wildfire Games), CC BY-SA 3.0, https://creativecommons.org/licenses/by-sa/3.0/
+Das Bild steht unter derselben Lizenz. Einzelheiten: public/games/winterreich/world/LIZENZ.txt

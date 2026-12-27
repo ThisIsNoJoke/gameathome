@@ -1,5 +1,6 @@
 // src/games/host.ts — GEMEINSAM (Branch "basis"). Verbindet HTTP und WebSockets mit den Spielen.
 import type { Server, ServerWebSocket } from "bun";
+import { handlePartyRequest, page, party } from "../party/server";
 import { GAMES } from "./registry";
 import type { Conn, GameModule } from "./types";
 
@@ -14,20 +15,27 @@ const MIME: Record<string, string> = {
 async function file(path: string): Promise<Response> {
   const f = Bun.file(path);
   if (!(await f.exists())) return new Response("Nicht gefunden", { status: 404 });
+  if (path.endsWith(".html")) return page(path);
   return new Response(f, { headers: { "Content-Type": MIME[path.slice(path.lastIndexOf(".") + 1)] ?? "application/octet-stream", "Cache-Control": "no-cache" } });
 }
 
 /** null = Anfrage gehört nicht zu den Spielen, der Rest von server.ts ist zuständig */
 export async function handleGameRequest<T>(req: Request, url: URL, srv: Server<T>): Promise<Response | undefined | null> {
   const path = url.pathname;
+  const handled = await handlePartyRequest(req, url);
+  if (handled) return handled;
   if (path === "/") return file("./public/start/index.html");
+  if (/^\/join\/[A-Za-z0-9]{4}$/.test(path)) return file("./public/start/join.html");
+  if (path === "/party.js") return file("./public/start/party.js");
+  const asset = /^\/start\/([a-z0-9-]+(?:\/[a-z0-9-]+)?\.[a-z0-9]+)$/.exec(path);
+  if (asset) return file(`./public/start/${asset[1]}`);
   if (path === "/api/games") {
     return Response.json(GAMES.map((g) => ({ id: g.id, title: g.title, tagline: g.tagline, ready: g.ready, rooms: g.rooms() })));
   }
 
   const ws = /^\/ws\/([a-z0-9-]+)$/.exec(path);
   if (ws) {
-    const game = GAMES.find((g) => g.id === ws[1]);
+    const game = ws[1] === party.id ? party : GAMES.find((g) => g.id === ws[1]);
     if (!game) return new Response("Unbekanntes Spiel", { status: 404 });
     const q = url.searchParams;
     const room = (q.get("room") ?? "").toUpperCase(), pid = q.get("pid") ?? "";
@@ -80,5 +88,5 @@ export function closeGameSocket(ws: ServerWebSocket<unknown>): boolean {
 }
 
 export function startGames(): void {
-  for (const g of GAMES) setInterval(() => guard(g, () => g.tick()), g.tickMs);
+  for (const g of [...GAMES, party]) setInterval(() => guard(g, () => g.tick()), g.tickMs);
 }

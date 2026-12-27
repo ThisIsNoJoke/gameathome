@@ -1,9 +1,10 @@
 // src/server.ts
 import type { ServerWebSocket } from "bun";
-import { networkInterfaces } from "node:os";
 import { ARENA, PULSE_COOLDOWN_TICKS, TICK_RATE, timeLeftSeconds } from "./game/engine";
 import { RoomManager, type ClientData } from "./game/rooms";
 import { closeGameSocket, handleGameRequest, messageGameSocket, openGameSocket, startGames, type GameSocketData } from "./games/host";
+import { addresses, PORT } from "./net";
+import { page } from "./party/server";
 import {
   encodeServerMessage,
   parseClientPing,
@@ -11,8 +12,6 @@ import {
   parseStartRound,
   type Role,
 } from "./protocol/messages";
-
-const PORT = Number(process.env.PORT ?? 3000);
 
 const roomManager = new RoomManager();
 
@@ -25,35 +24,6 @@ const MIME_TYPES: Record<string, string> = {
   ".ico": "image/x-icon",
   ".json": "application/json; charset=utf-8",
 };
-
-function detectLanIps(): string[] {
-  const override = process.env.ADVERTISE_HOST?.trim();
-  if (override) return [override.replace(/^https?:\/\//, "").split("/")[0]];
-
-  try {
-    const out = Bun.spawnSync({ cmd: ["ifconfig"], stdout: "pipe", stderr: "ignore" });
-    const text = new TextDecoder().decode(out.stdout);
-    const found: string[] = [];
-    for (const block of text.split(/\n(?=\S)/)) {
-      const iface = /^(\S+):/.exec(block)?.[1] ?? "";
-      if (iface === "lo") continue;
-      const m = /\binet\s+(\d+\.\d+\.\d+\.\d+)\b/.exec(block);
-      if (m && !found.includes(m[1])) {
-        // WLAN-Interfaces bevorzugen (Hotspot / LAN), z. B. wlan0 vor Mobilfunk
-        if (/^(wlan|swlan|ap)/.test(iface)) found.unshift(m[1]);
-        else found.push(m[1]);
-      }
-    }
-    if (found.length) return found;
-  } catch {
-    // ifconfig fehlt: unten geht es ohne weiter
-  }
-  try {
-    return Object.values(networkInterfaces()).flatMap((l) => l ?? []).filter((a) => a.family === "IPv4" && !a.internal).map((a) => a.address);
-  } catch {
-    return []; // Android sperrt das je nach Version
-  }
-}
 
 function locationHost(req: Request): string {
   return new URL(req.url).host;
@@ -155,31 +125,20 @@ const server = Bun.serve<ClientData | GameSocketData>({
       return Response.json({ ok: true });
     }
 
-    if (url.pathname === "/api/info") {
-      const ips = detectLanIps();
-      const lanIp = ips[0] ?? null;
-      return Response.json({
-        port: PORT,
-        lanIp,
-        ipAddresses: ips,
-        advertisedHost: lanIp ? `${lanIp}:${PORT}` : locationHost(req),
-      });
-    }
-
     if (url.pathname === "/diag") {
-      const ips = detectLanIps();
+      const ips = addresses().map((a) => a.ip);
       return new Response(
-        `<!doctype html><meta charset="utf-8"><title>Orb Rush — Diagnose</title>` +
+        `<!doctype html><meta charset="utf-8"><title>Spieleabend: Diagnose</title>` +
         `<body style="font-family:system-ui;background:#070b14;color:#e5eefb;padding:24px">` +
         `<h1 style="color:#a3e635">✅ Server erreichbar!</h1>` +
         `<p>Host: ${locationHost(req)} · LAN-/Hotspot-IP: ${ips.join(", ") || "unbekannt"} · Port: ${PORT}</p>` +
-        `<p><a style="color:#22d3ee" href="/tv">Zum TV-Bildschirm</a></p></body>`,
+        `<p><a style="color:#22d3ee" href="/">Zur Spielauswahl</a></p></body>`,
         { headers: { "Content-Type": "text/html; charset=utf-8" } }
       );
     }
 
     if (url.pathname === "/tv" || url.pathname === "/pad" || url.pathname.startsWith("/tv/") || url.pathname.startsWith("/pad/")) {
-      return serveStatic(url.pathname);
+      return /^\/(tv|pad)\/?$/.test(url.pathname) ? page(`./public/${url.pathname.split("/")[1]}/index.html`) : serveStatic(url.pathname);
     }
 
     return new Response("Not found", { status: 404 });
