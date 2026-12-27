@@ -57,6 +57,7 @@ button:disabled { opacity: .5; cursor: default; }
 .video #video { visibility: visible; } .video #title { display: none; } .video #stop { right: calc(2.5vw + max(356px, 36vw) + 1.5vh); }
 .video #big { right: calc(2.5vw + max(356px, 36vw)); font-size: 34vh; } .video #big.text { font-size: 7vh; padding-left: 2vw; padding-top: 30vh; }
 .video #tap { margin: 0; left: 2.5vw; top: 14vh; right: auto; bottom: auto; width: calc(95vw - max(356px, 36vw) - 8vh - 34px); padding: 3vh; z-index: 1; } .video #tap h2 { font-size: 5vh; } .video #dots { flex-wrap: wrap; }
+.stage.video #tap:not([hidden]) ~ #big.text { align-items: end; padding: 0 2vw 3vh; font-size: 5.5vh; }
 #ytbox { border: 0; border-radius: 18px; background: var(--cream); color: var(--ink); width: min(92vw, 480px); padding: 22px; font-size: 17px; } #ytbox::backdrop { background: #2b1620b0; } #ytbox form { display: grid; gap: 12px; } #ytbox h2 { font-size: 30px; line-height: 1; } #ytbox label { display: grid; gap: 6px; font-weight: 700; } #ytbox form > div { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } #ytbox button { border-radius: 12px; padding: 12px; background: #2b162014; font-size: 18px; } #ytbox .go { background: var(--red); color: var(--paper); font-size: 20px; }
 #stop { position: fixed; right: 2.5vw; top: 14vh; width: 6vh; height: 6vh; min-width: 34px; min-height: 34px; border-radius: 50%; background: #2b1620b0; color: var(--cream); }
 @media (orientation: portrait) {
