@@ -11,12 +11,12 @@ Sie sehen einander nicht. Diese Datei sorgt dafür, dass sie sich nicht in die Q
 | `turbo-kartel` | Rennspiel | `src/games/turbo-kartel/`, `public/games/turbo-kartel/`, `tests/turbo-kartel*` |
 | `basis` | nur Gemeinsames | alles Übrige (siehe unten) |
 
-**Erste Handlung in jeder Sitzung:** `git branch --show-current` ausführen und nur in den Ordnern dieses Branches arbeiten.
+**Erste Handlung in jeder Sitzung:** `git branch --show-current` ausführen, [PLAN.md](PLAN.md) lesen und nur in den Ordnern dieses Branches arbeiten.
 
 ## Gemeinsame Dateien
 
 `src/server.ts`, `src/games/{types,registry,host}.ts`, `scripts/`, `public/start/`, `package.json`, `bun.lock`,
-`tsconfig.json`, `.github/`, `README.md`, `AGENTS.md`, `CLAUDE.md` und das ältere Spiel Orb Rush
+`tsconfig.json`, `.github/`, `README.md`, `PLAN.md`, `AGENTS.md`, `CLAUDE.md` und das ältere Spiel Orb Rush
 (`src/game/`, `src/protocol/`, `public/tv/`, `public/pad/`).
 
 Auf einem Spiel-Branch werden sie **nicht** geändert. Wenn es doch nötig ist (neue Abhängigkeit, neue Server-Funktion):

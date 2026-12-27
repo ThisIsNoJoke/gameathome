@@ -12,7 +12,7 @@ bun run start    # dann http://<handy-ip>:3000 öffnen
 | Turbo Kartel (Rennspiel) | `/g/turbo-kartel/` | `turbo-kartel` |
 | Orb Rush | `/tv` und `/pad` | `main` |
 
-**Wer hier mitentwickelt, liest zuerst [AGENTS.md](AGENTS.md):** Dort steht, wer welche Ordner und Branches bearbeitet.
+**Wer hier mitentwickelt, liest zuerst [AGENTS.md](AGENTS.md)** (wer welche Ordner und Branches bearbeitet) **und [PLAN.md](PLAN.md)** (Stand und nächste Schritte).
 
 **Präsentation (GitHub Pages):** https://ThisIsNoJoke.github.io/gameathome/ (leitet auf die Offline-Folien unter `slides/` weiter; direkt: https://ThisIsNoJoke.github.io/gameathome/slides/)
 
