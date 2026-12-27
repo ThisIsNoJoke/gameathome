@@ -36,6 +36,7 @@ export function online(room: string, name: string, watch: boolean, on: Handler, 
 /** Lokaler Raum im selben Gerät. watch=true für die lebende Kulisse auf der Startseite */
 export function local(name: string, watch: boolean, on: Handler): Link {
   const host = new GameHost("SOLO");
+  host.scenery = watch;
   host.join("me", name, watch, (s) => on(JSON.parse(s)));
   let at = performance.now();
   const loop = setInterval(() => {

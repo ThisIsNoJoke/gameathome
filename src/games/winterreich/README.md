@@ -8,7 +8,12 @@ Aufbau-Strategie für 1 bis 6 Spieler. Jedes Handy ist ein vollwertiger Spieler,
 2. „Neue Runde mit anderen“. Die anderen scannen den QR-Code im selben WLAN oder Hotspot.
 3. Computergegner und Teams einstellen, starten.
 
-Fernseher: im Browser `http://<handy-ip>:3000/g/winterreich/?room=CODE&watch=1`. Er zeigt die ganze Karte, also auch die Gegner.
+Fernseher: im Browser `http://<handy-ip>:3000/g/winterreich/?room=CODE&watch=1`.
+
+Er zeigt zuerst nur Eckdaten je Spieler: Zeitalter, Einwohner, Gesammeltes, Besiegte und wer schon wen gefunden hat.
+Sobald jeder Mensch alle Gegner entdeckt hat, erscheint eine gezeichnete Karte mit Dörfern und Truppenbewegungen.
+Abgelegene Gebäude fehlen darauf, bis ein Gegner sie gesehen hat. Standorte schickt der Server vorher an keinen Zuschauer,
+`watch=1` taugt also nicht zum Spicken.
 
 ## Aufbau
 
@@ -21,7 +26,7 @@ Fernseher: im Browser `http://<handy-ip>:3000/g/winterreich/?room=CODE&watch=1`.
 | `ai.ts` | Computergegner, nutzt dieselben Befehle wie Menschen |
 | `host.ts` | Lobby, Wiederverbinden, schickt jedem nur, was er sehen darf |
 | `server.ts` | Anschluss an den gemeinsamen Server |
-| `client/` | `main.ts` Steuerung und Oberfläche, `scene.ts` Darstellung, `assets.ts` lädt Modelle, `models.ts` Zusatzteile, `audio.ts` Töne |
+| `client/` | `main.ts` Steuerung und Oberfläche, `tv.ts` Fernseher, `scene.ts` Darstellung, `assets.ts` lädt Modelle, `models.ts` Zusatzteile, `audio.ts` Töne |
 | `tools/` | wandelt Modelle aus 0 A.D. um, nur bei Änderungen nötig |
 
 Im Solo-Modus läuft `host.ts` direkt im Browser, deshalb gibt es nur eine Spiellogik.

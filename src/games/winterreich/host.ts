@@ -1,8 +1,8 @@
 // src/games/winterreich/host.ts — Lobby + laufende Partie, unabhängig vom Transport.
 // Auf dem Server hängt ein WebSocket dran, im Solo-Modus ein direkter Funktionsaufruf.
 import { Bot } from "./ai";
-import { BUILDINGS, MAX_PLAYERS, SHOUTS, TICK_RATE, UNITS, type BotLevel, type BuildingType, type UnitType } from "./defs";
-import { Game, type Building, type Command, type GameEvent } from "./sim";
+import { BUILDINGS, MAX_PLAYERS, SHOUTS, TICK_RATE, UNITS, WONDER_SECONDS, type BotLevel, type BuildingType, type UnitType } from "./defs";
+import { Game, type Building, type Command, type GameEvent, type Unit } from "./sim";
 
 export const UNIT_KEYS = Object.keys(UNITS) as UnitType[];
 export const BUILDING_KEYS = Object.keys(BUILDINGS) as BuildingType[];
@@ -20,8 +20,32 @@ export type SnapMsg = {
   me?: number[]; pl: number[][]; pause: boolean;
 };
 
+/** Für Fernseher und Zuschauer: Standorte erst, wenn sich alle gefunden haben */
+export type TvMsg = {
+  t: "tv"; k: number; pause: boolean; size: number; open: boolean;
+  players: StartMsg["players"]; pl: number[][];
+  /** Je Spieler die Nummern der gefundenen Gegner, null bei Computern */
+  met: (number[] | null)[];
+  /** [Spieler, Sekunden bis zum Sieg] */
+  wonder: [number, number] | null;
+  v: (string | number)[][];
+  /** Ein Zeichen je Feld: 0 Schnee, 1 Eis, 2 Tanne, 3 Beeren, 4 Gold. Nur bei Änderung */
+  map?: string;
+  /** Gebäude: Art, Spieler, Feld x, Feld y, Baufortschritt in % */
+  b: number[][];
+  /** Truppen: Kennung, Spieler, x, y, Anzahl, Marschrichtung (-1 = steht), kämpft (0/1) */
+  a: number[][];
+};
+
 const NODE_KEYS = ["tree", "bush", "mine"];
 const OFFLINE_BOT_MS = 25_000;
+const TV_EVERY = 5; // Takte
+/** Ereignisse ohne Ortsangabe bzw. mit einem Ort, den ohnehin alle erfahren */
+const PUBLIC_EVENTS = new Set<string | number>(["chat", "news", "age", "sleigh", "wonder", "win"]);
+/** So weit um ein entdecktes Gebäude herum gilt das Dorf als bekannt */
+const VILLAGE = 16;
+/** Kämpfer in diesem Abstand zählen als eine Truppe */
+const TROOP = 5;
 
 export class GameHost {
   seats: Seat[] = [];
@@ -30,7 +54,13 @@ export class GameHost {
   bots: Bot[] = [];
   paused = false;
   emptySince: number | null = Date.now();
+  /** Lebende Kulisse der Startseite: darf alles sehen */
+  scenery = false;
   private standIns = new Map<number, Bot>();
+  /** Wer hat wen gefunden, und welche Gebäude kennt mindestens ein Gegner? */
+  private met: Set<number>[] = [];
+  private spotted = new Set<number>();
+  private open = false;
 
   constructor(public code: string) {}
 
@@ -140,6 +170,9 @@ export class GameHost {
     this.bots = this.seats.flatMap((s, i) => (s.bot ? [new Bot(this.game!, i, s.bot)] : []));
     this.standIns.clear();
     this.paused = false;
+    this.met = this.seats.map(() => new Set());
+    this.spotted.clear();
+    this.open = false;
     for (const c of this.clients.values()) this.sync(c);
     this.lobby();
     return null;
@@ -164,6 +197,7 @@ export class GameHost {
     c.known.clear();
     c.synced = true;
     const you = this.seats.findIndex((s) => s.pid === c.pid);
+    if (you < 0 && !this.scenery) return this.screen(c, []);
     const msg: StartMsg = {
       t: "start", you, size: g.map.size, seed: g.map.seed, terrain: g.map.terrain.join(""), starts: g.map.starts,
       nodes: g.nodes.map((n) => [n.id, NODE_KEYS.indexOf(n.t), n.tx, n.ty]),
@@ -191,8 +225,68 @@ export class GameHost {
     this.flush();
   }
 
+  /** Alle gefunden? Einmal aufgedeckt bleibt die Karte offen */
+  private discover(): void {
+    const g = this.game!, S = g.map.size;
+    g.players.forEach((p, i) => {
+      if (!p.alive) return;
+      for (const b of g.buildings) {
+        if (g.ally(i, b.o) || (this.met[i].has(b.o) && this.spotted.has(b.id))) continue;
+        for (let y = b.ty; y < b.ty + b.size; y++) for (let x = b.tx; x < b.tx + b.size; x++) if (g.vis[i][y * S + x]) { this.met[i].add(b.o); this.spotted.add(b.id); }
+      }
+    });
+    const alive = g.players.map((_, i) => i).filter((i) => g.players[i].alive);
+    const people = alive.filter((i) => this.seats[i].pid); // Computer haben nichts zu verbergen
+    this.open ||= g.winner >= 0 || (people.length ? people : alive).every((i) => alive.every((o) => g.ally(i, o) || this.met[i].has(o)));
+  }
+
+  private screen(c: Client, events: (string | number)[][]): void {
+    const g = this.game!, tree = g.buildings.find((b) => b.t === "wonder" && b.prog >= 1);
+    const msg: TvMsg = {
+      t: "tv", k: g.tick, pause: this.paused, size: g.map.size, open: this.open, v: events, b: [], a: [],
+      players: g.players.map(({ name, color, team, bot }) => ({ name, color, team, bot })), pl: this.stats(),
+      met: this.seats.map((s, i) => (s.pid ? [...this.met[i]] : null)),
+      wonder: tree ? [tree.o, Math.max(0, Math.ceil(WONDER_SECONDS - (g.time - tree.since)))] : null,
+    };
+    if (this.open) {
+      const cells = [...g.map.terrain].map(String);
+      for (const n of g.nodes) cells[n.ty * g.map.size + n.tx] = String(NODE_KEYS.indexOf(n.t) + 2);
+      const map = cells.join("");
+      if (c.known.get("map") !== map) { c.known.set("map", map); msg.map = map; }
+      const known = g.buildings.filter((b) => this.spotted.has(b.id));
+      // Versteckte Außenposten bleiben geheim, bis sie jemand sieht
+      msg.b = g.buildings.filter((b) => g.winner >= 0 || known.some((q) => q.o === b.o && Math.hypot(q.x - b.x, q.y - b.y) < VILLAGE))
+        .map((b) => [BUILDING_KEYS.indexOf(b.t), b.o, b.tx, b.ty, Math.floor(b.prog * 100)]);
+      msg.a = this.troops();
+    }
+    c.send(JSON.stringify(msg));
+  }
+
+  /** Kämpfer zu Truppen zusammenfassen; Späher und Dorfbewohner zählen nicht */
+  private troops(): number[][] {
+    let out: { id: number; o: number; list: Unit[] }[] = [];
+    for (const u of this.game!.units) {
+      if (u.inside || u.t === "scout" || !UNITS[u.t].military) continue;
+      const near = out.filter((q) => q.o === u.o && q.list.some((v) => Math.hypot(v.x - u.x, v.y - u.y) < TROOP));
+      if (near.length) out = out.filter((q) => !near.includes(q));
+      out.push({ id: Math.min(u.id, ...near.map((q) => q.id)), o: u.o, list: [u, ...near.flatMap((q) => q.list)] });
+    }
+    return out.map(({ id, o, list }) => {
+      const mean = (f: (u: Unit) => number, of = list) => of.reduce((n, u) => n + f(u), 0) / of.length;
+      const going = list.filter((u) => u.anim === 1);
+      const dir = going.length * 2 > list.length ? Math.atan2(mean((u) => Math.sin(u.dir), going), mean((u) => Math.cos(u.dir), going)) : null;
+      const round = (v: number) => Math.round(v * 100) / 100;
+      return [id, o, round(mean((u) => u.x)), round(mean((u) => u.y)), list.length, dir === null ? -1 : round((dir + 2 * Math.PI) % (2 * Math.PI)), list.some((u) => u.anim === 6) ? 1 : 0];
+    });
+  }
+
+  private stats(): number[][] {
+    return this.game!.players.map((p) => [p.age, p.alive ? 1 : 0, p.pop, Math.round(p.stats.gathered), p.stats.kills, p.stats.lost, p.stats.gifts]);
+  }
+
   private flush(): void {
     const g = this.game!;
+    if (g.tick % TV_EVERY === 0 || g.winner >= 0) this.discover();
     const S = g.map.size;
     const enc = new Map<number, string>();
     const raw = new Map<number, (number | string)[]>();
@@ -209,11 +303,16 @@ export class GameHost {
 
     const events = g.events, gone = g.gone;
     g.events = []; g.gone = [];
-    const pl = g.players.map((p) => [p.age, p.alive ? 1 : 0, p.pop, Math.round(p.stats.gathered), p.stats.kills, p.stats.lost, p.stats.gifts]);
+    const pl = this.stats();
 
     for (const c of this.clients.values()) {
       if (!c.synced) continue;
       const you = this.seats.findIndex((s) => s.pid === c.pid);
+      if (you < 0 && !this.scenery) {
+        const shown = events.filter((ev) => ev.to === -1 && PUBLIC_EVENTS.has(ev.d[0])).map((ev) => ev.d);
+        if (shown.length || this.paused || g.tick % TV_EVERY === 0) this.screen(c, shown);
+        continue;
+      }
       const all = you < 0 || g.winner >= 0 || !g.players[you].alive;
       const vis = all ? null : g.vis[you];
       const e: (number | string)[][] = [], r: number[] = [];
