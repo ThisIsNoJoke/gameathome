@@ -372,6 +372,7 @@ export class Scene {
   teams = TEAM_COLORS.map((c) => new THREE.Color(c));
   white = new THREE.Color("#ffffff");
   size = 64;
+  /** Woran sich die geladene Karte erkennen lässt */ seed = 0;
   target = new THREE.Vector3(32, 0, 32);
   dist = 26;
   time = 0;
@@ -555,7 +556,7 @@ export class Scene {
 
   // ---------- Karte ----------
   loadMap(size: number, terrain: string, starts: { x: number; y: number }[], nodes: number[][], seed: number): void {
-    this.size = size;
+    this.size = size; this.seed = seed;
     this.u.uSize.value = size;
     if (this.root) { this.scene.remove(this.root); this.root.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); }); }
     this.root = new THREE.Group();
@@ -730,6 +731,12 @@ export class Scene {
     return (h[j * n + i] * (1 - a) + h[j * n + i + 1] * a) * (1 - b) + (h[(j + 1) * n + i] * (1 - a) + h[(j + 1) * n + i + 1] * a) * b;
   }
 
+  /** Neuer Bewuchs auf demselben Gelände, viel billiger als loadMap */
+  plant(nodes: number[][]): void {
+    this.nodes.clear(); this.shots = []; this.puffs = []; this.dead = []; this.falling = []; this.blazes = [];
+    for (const [id, t, x, y] of nodes) this.nodes.set(id, { t, x, y });
+    this.nodesDirty = true;
+  }
   removeNode(id: number): { t: number; x: number; y: number } | null {
     const n = this.nodes.get(id);
     if (!n) return null;
@@ -811,7 +818,7 @@ export class Scene {
     // Erst wieder feiner zeichnen, wenn deutlich weniger los ist, sonst flackert es an der Grenze
     if (want > this.crowd || (want < this.crowd && n < limit[this.crowd - 1] * down)) this.crowd = want;
     else if (this.crowd === 1 && want === 0 && this.dist < 31 && n <= limit[0]) this.crowd = 0;
-    const far = this.dist > 33 || this.quality === 0;
+    const far = this.dist > 33 || this.quality === 0 || !!this.eye; // Wald ist aus der Ich-Perspektive nur Kulisse
     for (const k in this.models) {
       const skin = !!this.a.models[k].clips, m = this.models[k];
       m.detail(skin ? this.crowd > (this.eye ? 1 : 0) || this.quality === 0 : far);

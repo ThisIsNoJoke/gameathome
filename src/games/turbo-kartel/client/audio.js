@@ -171,6 +171,8 @@ export class Sound {
       case "land": this.tone(130, 45, 0.18, "sine", 0.5); break;
       case "trick": this.tone(500, 1500, 0.25, "triangle", 0.22); break;
       case "bump": this.hiss(260, 0.13, 0.4); break;
+      case "shot": this.tone(1000, 130, 0.22, "square", 0.13); this.hiss(1800, 0.2, 0.35); break;
+      case "oil": this.tone(360, 80, 0.3, "sine", 0.35); this.tone(260, 60, 0.3, "sine", 0.3, t + 0.13); break;
       case "trap": this.tone(320, 160, 0.2, "square", 0.12); break;
       case "lap": [0, 7, 12].forEach((n, i) => this.tone(hz(69 + n), hz(69 + n), 0.2, "triangle", 0.25, t + i * 0.1)); break;
       case "finish": [0, 4, 7, 12, 16].forEach((n, i) => this.tone(hz(64 + n), hz(64 + n), 0.35, "square", 0.13, t + i * 0.11)); break;

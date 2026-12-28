@@ -33,6 +33,7 @@ export class State {
   stats: number[][] = [];
   tick = 0;
   pause = false;
+  /** So lange gleitet eine Figur zur nächsten gemeldeten Stelle, in ms */ lag = 115;
   wonder: { o: number; x: number; y: number; tick: number } | null = null;
 
   start(m: StartMsg): void {
@@ -42,7 +43,7 @@ export class State {
     this.vis = new Uint8Array(m.size * m.size);
     this.explored = new Uint8Array(m.size * m.size);
     for (let i = 0; i < m.explored.length; i++) if (m.explored[i] === "1") this.explored[i] = 1;
-    this.wonder = null; this.tick = 0; this.pause = false;
+    this.wonder = null; this.lag = 115; this.tick = 0; this.pause = false;
   }
 
   get all(): boolean { return this.you < 0; }

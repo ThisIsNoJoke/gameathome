@@ -665,7 +665,7 @@ export class Game {
     for (const u of this.units) if (!u.inside) this.cells[((u.y / CELL) | 0) * this.cw + ((u.x / CELL) | 0)].push(u);
   }
 
-  private near(x: number, y: number, r: number, fn: (u: Unit) => void): void {
+  near(x: number, y: number, r: number, fn: (u: Unit) => void): void {
     const x0 = Math.max(0, ((x - r) / CELL) | 0), x1 = Math.min(this.cw - 1, ((x + r) / CELL) | 0);
     const y0 = Math.max(0, ((y - r) / CELL) | 0), y1 = Math.min(this.cw - 1, ((y + r) / CELL) | 0);
     for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) for (const u of this.cells[cy * this.cw + cx]) fn(u);

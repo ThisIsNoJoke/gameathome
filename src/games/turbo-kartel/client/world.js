@@ -191,7 +191,7 @@ function makeSea(th, cx, cz) {
 }
 
 /** Zieht ein Querprofil [[d, y], ...] an der Strecke entlang; Attribut aTrack = (d, s). */
-function ribbon(t, profile, { skip = () => false, from = 0, to = t.length, sub = 2 } = {}) {
+function ribbon(t, profile, { skip = () => false, from = 0, to = t.length, sub = 1 } = {}) {
   const pos = [], tr = [], idx = [];
   const step = t.step / sub;
   const count = Math.max(1, Math.round((to - from) / step));
@@ -471,19 +471,17 @@ export function buildWorld(track) {
 
   if (th.fence) { // zwei Holzlatten je Seite
     const wood = new THREE.MeshStandardMaterial({ color: th.rail, roughness: 0.9, side: THREE.DoubleSide });
-    for (const side of [-1, 1]) for (const y of [0.42, 0.88]) {
-      const d = side * (E + 0.05), rail = new THREE.Mesh(ribbon(track, [[d, y], [d, y + 0.24]], { skip: noRail }), wood);
-      rail.castShadow = shadows;
-      scene.add(rail);
-    }
+    const rail = new THREE.Mesh(mergeGeometries([-1, 1].flatMap((side) => [0.42, 0.88].map((y) => ribbon(track, [[side * (E + 0.05), y], [side * (E + 0.05), y + 0.24]], { skip: noRail })))), wood);
+    rail.castShadow = shadows;
+    scene.add(rail);
   } else if (country) { // Leitplanken aus Blech
     const steel = new THREE.MeshStandardMaterial({ color: th.rail, metalness: 0.75, roughness: 0.42, side: THREE.DoubleSide });
-    for (const side of [-1, 1]) {
+    const rail = new THREE.Mesh(mergeGeometries([-1, 1].map((side) => {
       const o = side * (E + 0.15), i = side * (E + 0.02);
-      const rail = new THREE.Mesh(ribbon(track, [[o, 0.5], [i, 0.58], [i, 0.68], [o, 0.76], [i, 0.84], [i, 0.94], [o, 1.02]], { skip: noRail }), steel);
-      rail.castShadow = shadows;
-      scene.add(rail);
-    }
+      return ribbon(track, [[o, 0.5], [i, 0.58], [i, 0.68], [o, 0.76], [i, 0.84], [i, 0.94], [o, 1.02]], { skip: noRail });
+    })), steel);
+    rail.castShadow = shadows;
+    scene.add(rail);
   } else for (const side of [-1, 1]) {
     const c = side < 0 ? th.neonL : th.neonR;
     const o = side * (E + 0.15);
@@ -649,21 +647,33 @@ export function buildWorld(track) {
   const chunks = scene.children.filter((m) => m.userData.far);
   // Unbewegtes nicht in jedem Bild neu berechnen
   for (const m of scene.children) if (m.userData.far || (m.isMesh && m !== sky && !m.userData.moves && !m.isInstancedMesh)) { m.updateMatrix(); m.matrixAutoUpdate = false; }
-  let reach = 1000, near = 120;
+  const lands = scene.children.filter((m) => m.userData.land);
+  let reach = 1000, near = 120, small = 1, horizon = Infinity;
+  scene.matrixWorldAutoUpdate = false; // einmal je Bild (settle), nicht einmal je Ansicht
 
   return {
     scene, theme: th, sparkPos,
+    /** Lage aller Dinge für dieses Bild festschreiben, vor der ersten Ansicht aufrufen */
+    settle() { scene.updateMatrixWorld(); },
     focusSun(p) {
       sun.target.position.copy(p);
       sun.position.copy(p).addScaledVector(sunDir, 120);
+      sun.target.updateMatrixWorld();
+      sun.updateMatrixWorld();
     },
     setPointScale(v) { if (flakes) flakes.material.uniforms.scale.value = v; },
     setShadows(on) { sun.castShadow = on; },
-    /** Feinheit der Muster, Sichtweite (1 = bis der Nebel alles schluckt) und Spiegelungen */
-    setDetail({ noise, view, reflections, lite }, split) {
+    /** Feinheit der Muster, Sichtweite (1 = bis der Nebel alles schluckt) und Spiegelungen.
+     *  thin 0 bis 3: im Splitscreen und auf schwachen Geräten rückt der Nebel näher, dahinter wird nichts gezeichnet */
+    setDetail({ noise, view, reflections, lite }, thin) {
       octaves.value = noise;
-      reach = (2.1 / th.fogDensity) * view * (split ? 0.7 : 1);
-      near = split || lite ? 70 : 120;
+      const density = th.fogDensity * [1, 1.25, 1.6, 2][thin];
+      scene.fog.density = density;
+      if (sea.material.uniforms) sea.material.uniforms.dens.value = density;
+      reach = (2.1 / density) * (thin ? Math.min(view, 0.8) : view);
+      horizon = thin ? 2.1 / density : Infinity;
+      near = thin > 1 ? -Infinity : thin || lite ? 70 : 120;
+      small = [1, 0.7, 0.5, 0.35][thin];
       scene.environment = reflections ? this.envTarget.texture : null;
       ambient.intensity = power * (reflections ? 1 : 1.3);
     },
@@ -671,9 +681,11 @@ export function buildWorld(track) {
     setLite(on) { useLite(scene, on); },
     followCamera(p) {
       sky.position.copy(p);
+      sky.updateMatrixWorld();
+      for (const m of lands) m.visible = m.geometry.boundingSphere.center.distanceTo(p) - m.geometry.boundingSphere.radius < horizon;
       for (const m of chunks) {
         const gap = m.boundingSphere.center.distanceTo(p) - m.boundingSphere.radius;
-        m.visible = gap < Math.min(reach, m.userData.far);
+        m.visible = gap < Math.min(reach, m.userData.far * small);
         if (m.userData.lite) m.geometry = gap > near ? m.userData.lite : m.userData.full;
       }
     },
