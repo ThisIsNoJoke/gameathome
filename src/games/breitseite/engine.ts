@@ -25,7 +25,7 @@ export type Fort = Unit & { lane: number };
 export type Quest = { kind: number; round: number; at: number; until: number; team: number; progress: number; carrier: number; target: number };
 export type Hero = Unit & {
   i: number; dir: number; speed: number; alive: boolean; back: number; hull: number; gold: number; kills: number; deaths: number; dealt: number;
-  slots: { g: number; level: number; wait: number }[]; cool: number; active: number; /** Feuerbefehl eines Flaggschiffs */ fury: number; recall: number; quiet: number; push: Map<number, number>;
+  slots: { g: number; level: number; wait: number }[]; cool: number; active: number; /** Feuerbefehl eines Leuchtschiffs */ fury: number; recall: number; quiet: number; push: Map<number, number>;
   mx: number; my: number; /** Nummer der letzten Eingabe */ seq: number; use: boolean; home: boolean; mind: Mind;
 };
 type Shot = { left: number; target: Unit; x: number; y: number; damage: number; team: number; hero: number; g: number; siege: number; gun?: Gun };

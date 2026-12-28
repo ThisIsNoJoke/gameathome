@@ -14,10 +14,10 @@ Die Karte bestimmt die Zahl der Teams. Bei drei und vier Teams kämpft jedes geg
 
 | Weg | Grundschiff | Varianten |
 |---|---|---|
-| Jagd | Korvette | Klipper (am schnellsten), Kaperschiff (Dauerfeuer) |
-| Panzer | Eisenkahn | Panzerschiff (hält am meisten aus), Rammbock (Rammstoß) |
-| Kanonen | Fregatte | Dreimaster (Flutwelle), Linienschiff (sieben Plätze) |
-| Helfer | Versorger | Werftschiff (repariert alle), Flaggschiff (Feuerbefehl) |
+| Jagd | Korvette | Katamaran (am schnellsten), Langschiff (Dauerfeuer) |
+| Panzer | Eisenkahn | Schildkröte (hält am meisten aus), Bollwerk (Rammstoß) |
+| Kanonen | Fregatte | Dschunke (Flutwelle), Raddampfer (sieben Plätze) |
+| Helfer | Versorger | Rochen (U-Boot, repariert alle), Leuchtschiff (Feuerbefehl) |
 
 - **Türme** schießen zuerst auf Truppen. Die Festung ist geschützt, bis in einer Straße alle Türme gefallen sind.
 - **Sturm:** Nach 60 % der Zeit sind beide Festungen offen und alle Mauern nehmen 2,5-fachen Schaden, gegen Ende bis zum 6,5-fachen. Läuft die Zeit ab, gewinnt, wessen Bauwerke besser dastehen, bei Gleichstand zählen versenkte Schiffe.
@@ -51,7 +51,10 @@ Am PC: Mausrad zoomt, WASD oder Maustaste halten, Leertaste Fähigkeit, E zum Ha
 | `pack.ts` | Binärformat der Stände: nur Änderungen, meist ein Byte je Wert |
 | `client/helm.ts` | eigenes Schiff vorausberechnen: es folgt dem Daumen sofort, der Server behält recht |
 | `client/main.ts` | Bildaufbau, Kamera, Ton |
-| `client/art.ts`, `client/icons.ts` | Schiffe, Landschaften (`LOOK`), Festungen, Zeichen |
+| `client/models.ts` | die acht Endvarianten: Umriss, Waffenplätze, Bewegung |
+| `client/foam.ts` | Kielwasser je Schiff, Stärke im Menü einstellbar |
+| `client/paint.ts` | gemeinsame Pinsel: Grundformen, fertige Bilder, Rumpf, Segel |
+| `client/art.ts`, `client/icons.ts` | klassische Segler, Waffen, Truppen, Landschaften (`LOOK`), Festungen, Zeichen |
 | `client/shop.ts` | Werft: Reiter, kurze Karten, Einzelheiten im Info-Fenster |
 
 Räume, Aufstellung und Steuerung kommen aus `src/kit/`. Schrift: Alfa Slab One (OFL 1.1).

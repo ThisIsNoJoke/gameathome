@@ -103,3 +103,5 @@ body:not(.playing) #shopBtn, body:not(.playing) #shop { display: none; }
 /* Querformat: Platz für die Karten */
 @media (max-height: 460px) { #shop .where { min-height: 30px; padding-bottom: 4px; } #shop .slots { padding-bottom: 6px; } .slots li { height: 42px; } .slots .ico { width: 20px; height: 20px; } #shop nav { padding-bottom: 6px; } #shop .info { max-height: 92%; } }
 @media (prefers-reduced-motion: reduce) { #shopBtn.hint { animation: none; } }
+.ship .buy img { display: block; margin: 0 0 2px -4px; }
+#shop .info header img { margin: 4px 0 0; }

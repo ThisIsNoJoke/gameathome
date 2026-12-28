@@ -2,30 +2,11 @@
 import { layer, shade } from "../../../kit/client";
 import { GEAR, HULLS, MAX_LEVEL } from "../defs";
 import type { Land, SeaMap } from "../maps";
+import { waves } from "./foam";
 import { GEAR_COLOR } from "./icons";
-
-export type G = CanvasRenderingContext2D;
-export const disc = (g: G, x: number, y: number, r: number, c: string) => { g.fillStyle = c; g.beginPath(); g.arc(x, y, Math.max(0, r), 0, 7); g.fill(); };
-export const box = (g: G, x: number, y: number, w: number, h: number, r: number, c: string) => { g.fillStyle = c; g.beginPath(); g.roundRect(x, y, w, h, r); g.fill(); };
-const hash = (x: number, y: number) => { const r = Math.sin(x * 127.1 + y * 311.7) * 43758.5; return r - Math.floor(r); };
-
-// ---------- Fertige Bilder ----------
-// Ein Schiff besteht aus Dutzenden Formen, spät in der Partie sind über hundert unterwegs. Was sich nicht ändert, wird einmal gemalt.
-const stamps = new Map<string, CanvasImageSource & { width: number; height: number }>();
-let fine = 32;
-/** Bildpunkte je Einheit, in groben Stufen, damit Zoomen nicht ständig neu malt */
-export function detail(px: number): void { fine = Math.min(108, Math.ceil(14 * 1.5 ** Math.max(0, Math.ceil(Math.log(px / 14) / Math.log(1.5))))); }
-/** Als ImageBitmap zeichnet der Browser schneller. Ältere iPhones können das nicht, dort bleibt es ein Canvas */
-function frozen(c: HTMLCanvasElement) {
-  try { const o = new OffscreenCanvas(c.width, c.height); o.getContext("2d")!.drawImage(c, 0, 0); return o.transferToImageBitmap(); } catch { return c; }
-}
-/** Bild von w mal h Einheiten, Mitte im Ursprung */
-function stamp(g: G, key: string, w: number, h: number, paint: (g: G) => void): void {
-  const name = `${key} ${fine}`;
-  let c = stamps.get(name);
-  if (!c) { if (stamps.size > 300) stamps.clear(); stamps.set(name, (c = frozen(layer(Math.ceil(w * fine), Math.ceil(h * fine), (q) => { q.scale(fine, fine); q.translate(w / 2, h / 2); paint(q); })))); }
-  g.drawImage(c, -w / 2, -h / 2, c.width / fine, c.height / fine);
-}
+import { MODELS } from "./models";
+import { body, box, detail, disc, fine, hash, hullPath, sail, stamp, type G } from "./paint";
+export { box, detail, disc, type G } from "./paint";
 
 type Look = { water: string; dark: string; light: string; lane: string; shallow: string[]; surf: string; bank: string; bank2: string; ground: string; ground2: string };
 const LOOK: Record<Land, Look> = {
@@ -180,44 +161,10 @@ export function harbor(g: G, x: number, y: number, team: number, c: string, open
   if (!open) { g.save(); g.strokeStyle = "rgba(200,240,255,.75)"; g.lineWidth = 0.13; g.setLineDash([0.9, 0.5]); g.lineDashOffset = clock * 0.5; g.beginPath(); g.arc(x, y, 5.3, 0, 7); g.stroke(); g.restore(); }
 }
 
-/** Rumpfumriss von oben: spitzer Bug, volle Mitte, gerades Heck */
-function hullPath(g: G, len: number, wid: number): void {
-  const l = len / 2, w = wid / 2;
-  g.beginPath(); g.moveTo(l, 0); g.bezierCurveTo(l * 0.82, -w * 0.42, l * 0.5, -w * 0.98, l * 0.02, -w); g.bezierCurveTo(-l * 0.4, -w * 1.02, -l * 0.75, -w * 0.9, -l * 0.94, -w * 0.66); g.quadraticCurveTo(-l * 1.02, 0, -l * 0.94, w * 0.66);
-  g.bezierCurveTo(-l * 0.75, w * 0.9, -l * 0.4, w * 1.02, l * 0.02, w); g.bezierCurveTo(l * 0.5, w * 0.98, l * 0.82, w * 0.42, l, 0); g.closePath();
-}
-/** Rumpf mit Bordwand, Reling und Deck. Licht kommt von links oben auf dem Bild, der Rumpf dreht sich aber, darum nur sanft */
-function body(g: G, l: number, w: number, side: string, band: string, deck: string, trim: string, steel: boolean): void {
-  const fill = (k: number, q: number, c: string | CanvasGradient) => { g.save(); g.scale(k, q); hullPath(g, l, w); g.restore(); g.fillStyle = c; g.fill(); };
-  const across = (a: string, b: string) => { const f = g.createLinearGradient(0, -w / 2, 0, w / 2); f.addColorStop(0, a); f.addColorStop(0.5, b); f.addColorStop(1, a); return f; };
-  fill(1, 1, shade(side, -0.35)); fill(0.985, 0.95, side); fill(0.96, 0.87, across(shade(band, -0.22), shade(band, 0.12))); fill(0.915, 0.735, trim); fill(0.895, 0.69, across(shade(deck, -0.24), shade(deck, 0.1)));
-  g.save(); g.scale(0.895, 0.69); hullPath(g, l, w); g.restore(); g.save(); g.clip();
-  // Planken, jede etwas anders, mit versetzten Stößen
-  const n = Math.max(5, Math.round(w * 7)), h = (w * 0.72) / n;
-  for (let k = 0; k < n; k++) {
-    const y = -w * 0.36 + k * h;
-    if (!steel) { g.fillStyle = hash(k, l) > 0.5 ? "rgba(255,226,170,.13)" : "rgba(70,34,10,.1)"; g.fillRect(-l / 2, y, l, h); }
-    g.fillStyle = steel ? "rgba(26,34,40,.4)" : "rgba(74,40,16,.55)"; g.fillRect(-l / 2, y, l, 0.022);
-    for (let x = -l / 2 + hash(l, k) * 0.7; x < l / 2; x += 0.75) g.fillRect(x, y, 0.022, h);
-  }
-  g.restore();
-}
-/** Segel quer zum Schiff, bläht sich mit der Fahrt nach vorn: Tuch mit Streifen, Nähten und Rah */
-function sail(g: G, x: number, half: number, blow: number, c: string, stripe = "#f6ecd2"): void {
-  const cloth = (dx: number, dy: number) => { g.beginPath(); g.moveTo(x + dx, -half + dy); g.bezierCurveTo(x + blow * 1.55 + dx, -half * 0.62 + dy, x + blow * 1.55 + dx, half * 0.62 + dy, x + dx, half + dy); g.quadraticCurveTo(x + blow * 0.28 + dx, dy, x + dx, -half + dy); g.closePath(); };
-  cloth(-0.1, 0.09); g.fillStyle = "rgba(10,16,20,.28)"; g.fill();
-  const f = g.createLinearGradient(x, 0, x + blow * 1.2, 0); f.addColorStop(0, shade(c, -0.22)); f.addColorStop(0.55, c); f.addColorStop(1, shade(c, 0.32));
-  cloth(0, 0); g.fillStyle = f; g.fill(); g.save(); g.clip();
-  g.globalAlpha = 0.88; g.fillStyle = stripe; for (const q of [-0.5, 0.5]) g.fillRect(x - 0.1, q * half - half * 0.13, blow * 1.8 + 0.2, half * 0.26); g.globalAlpha = 1;
-  g.fillStyle = "rgba(40,24,12,.18)"; for (const q of [-0.75, -0.25, 0.25, 0.75]) g.fillRect(x - 0.1, q * half - 0.012, blow * 1.8 + 0.2, 0.024);
-  g.restore();
-  cloth(0, 0); g.strokeStyle = shade(c, -0.45); g.lineWidth = 0.03; g.stroke();
-  // Rah und Mast
-  g.lineCap = "round"; g.strokeStyle = "#3a2413"; g.lineWidth = 0.1; g.beginPath(); g.moveTo(x, -half - 0.05); g.lineTo(x, half + 0.05); g.stroke(); g.strokeStyle = "#8c5f36"; g.lineWidth = 0.045; g.beginPath(); g.moveTo(x - 0.015, -half); g.lineTo(x - 0.015, half); g.stroke();
-  disc(g, x, 0, 0.125, "#3a2413"); disc(g, x - 0.02, -0.02, 0.085, "#b98450");
-}
 /** Platz k von n an Deck */
 export function mount(hull: number, k: number): { x: number; y: number } {
+  const at = MODELS[hull]?.mounts[k];
+  if (at) { const z = MODELS[hull].scale; return { x: at[0] * z, y: at[1] * z }; }
   const h = HULLS[hull], n = h.slots, row = Math.floor(k / 2), rows = Math.ceil(n / 2);
   return { x: h.len * (0.24 - (rows > 1 ? row / (rows - 1) : 0) * 0.56), y: (n % 2 && k === n - 1 ? 0 : k % 2 ? 1 : -1) * h.wid * 0.25 };
 }
@@ -229,19 +176,14 @@ function gunShape(g: G, w: number, kick: number): void {
   if (w === 2) { disc(g, 0, 0, 0.21, "#3a2a22"); disc(g, 0.02 + b, 0, 0.15, c); disc(g, 0.04 + b, 0, 0.07, "#ffe08a"); return; }
   box(g, -0.12 + b, -0.09, 0.58, 0.18, 0.05, "#20262a"); box(g, -0.1 + b, -0.08, 0.54, 0.08, 0.03, "#6f7a80"); box(g, 0.36 + b, -0.11, 0.1, 0.22, 0.03, c); disc(g, 0, 0, 0.13, "#343c41");
 }
-export type HeroLook = { hull: number; sl: number[]; color: string; own: string; dir: number; aims: number[]; kicks: number[]; speed: number; iron: boolean; frozen: boolean };
-export function hero(g: G, o: HeroLook, clock: number): void {
+export type HeroLook = { hull: number; sl: number[]; color: string; own: string; dir: number; aims: number[]; kicks: number[]; speed: number; iron: boolean; frozen: boolean; /** Läuft mit der Fahrt weiter und treibt Ruder, Schaufeln und Flossen */ phase: number };
+/** Die Segler: Schaluppe und die vier Grundschiffe */
+function classic(g: G, o: HeroLook, planks: boolean, big: number, puff: number, blow: number): void {
   const h = HULLS[o.hull], steel = !!h.steel, l = h.len, w = h.wid;
-  g.save(); g.translate(0.14, 0.2); g.rotate(o.dir); stamp(g, `schatten ${o.hull}`, l + 0.2, w + 0.2, (g) => { hullPath(g, l, w); g.fillStyle = "rgba(4,34,48,.38)"; g.fill(); }); g.restore();
-  g.save(); g.rotate(o.dir);
-  const planks = o.sl.some((s) => Math.floor(s / 10) === 6);
-  // Bugwelle
-  if (o.speed > 1) { g.strokeStyle = "#e9fbf7"; g.lineCap = "round"; for (const q of [-1, 1]) for (const k of [0, 1]) { g.globalAlpha = Math.min(0.75, o.speed * 0.13) * (k ? 0.5 : 1); g.lineWidth = 0.1 - k * 0.03; g.beginPath(); g.moveTo(l * (0.5 - k * 0.06), q * (0.07 + k * 0.1)); g.quadraticCurveTo(l * 0.3, q * w * (0.5 + k * 0.14), l * (0.02 - k * 0.1) + Math.sin(clock * 9 + q + k) * 0.06, q * w * (0.58 + k * 0.18)); g.stroke(); } g.globalAlpha = 1; }
-  const grand = h.from > 0, gold = "#e9c266", trim = grand ? gold : steel ? "#aeb9be" : "#e6cd9a";
+  const trim = steel ? "#aeb9be" : "#e6cd9a";
   stamp(g, `rumpf ${o.hull} ${o.color} ${planks}`, l * 1.4, w * 1.3, (g) => {
     // Bugspriet mit Takelage
     g.lineCap = "round"; g.strokeStyle = "#3a2413"; g.lineWidth = 0.12; g.beginPath(); g.moveTo(l * 0.4, 0); g.lineTo(l * 0.62, 0); g.stroke(); g.strokeStyle = "#8c5f36"; g.lineWidth = 0.055; g.beginPath(); g.moveTo(l * 0.4, -0.01); g.lineTo(l * 0.62, -0.01); g.stroke();
-    if (h.ability === "ramme") { g.fillStyle = "#56626a"; g.beginPath(); g.moveTo(l * 0.68, 0); g.lineTo(l * 0.36, -w * 0.3); g.lineTo(l * 0.36, w * 0.3); g.fill(); g.fillStyle = "#dbe4e8"; g.beginPath(); g.moveTo(l * 0.67, 0); g.lineTo(l * 0.38, -w * 0.24); g.lineTo(l * 0.4, 0); g.fill(); g.fillStyle = "#9babb3"; g.beginPath(); g.moveTo(l * 0.67, 0); g.lineTo(l * 0.38, w * 0.24); g.lineTo(l * 0.4, 0); g.fill(); }
     body(g, l, w, steel ? "#48545c" : "#5d3a20", o.color, steel ? "#8b979e" : "#c99a62", trim, steel);
     // Stückpforten auf dem Farbband
     const ports = Math.round(l * 2.1);
@@ -251,23 +193,50 @@ export function hero(g: G, o: HeroLook, clock: number): void {
     box(g, -l * 0.455, -w * 0.29, l * 0.165, w * 0.58, 0.09, "rgba(20,12,6,.35)"); box(g, -l * 0.46, -w * 0.28, l * 0.155, w * 0.56, 0.08, steel ? "#5f6c74" : "#8d5a30"); box(g, -l * 0.445, -w * 0.24, l * 0.125, w * 0.48, 0.05, steel ? "#73828a" : "#a9713f");
     g.fillStyle = trim; g.fillRect(-l * 0.312, -w * 0.28, 0.045, w * 0.56);
     g.strokeStyle = "#f3dfb2"; g.lineWidth = 0.035; g.beginPath(); for (let k = 0; k < 4; k++) { const a = k * 0.785; g.moveTo(-l * 0.36 - Math.cos(a) * 0.12, -Math.sin(a) * 0.12); g.lineTo(-l * 0.36 + Math.cos(a) * 0.12, Math.sin(a) * 0.12); } g.stroke(); g.beginPath(); g.arc(-l * 0.36, 0, 0.085, 0, 7); g.stroke();
-    for (const q of grand ? [-1, 0, 1] : [0]) { disc(g, -l * 0.485, q * w * 0.22, 0.09, "#4a3010"); disc(g, -l * 0.485, q * w * 0.22, 0.06, "#ffe08a"); }
+    disc(g, -l * 0.485, 0, 0.09, "#4a3010"); disc(g, -l * 0.485, 0, 0.06, "#ffe08a");
     // Luke in der Mitte
     box(g, l * 0.02, -0.15, 0.32, 0.3, 0.03, "#3c2615"); g.strokeStyle = steel ? "#a9b5bb" : "#b98450"; g.lineWidth = 0.03; g.beginPath(); for (const k of [0.08, 0.16, 0.24]) { g.moveTo(l * 0.02 + k, -0.13); g.lineTo(l * 0.02 + k, 0.13); g.moveTo(l * 0.02 + 0.02, k - 0.16); g.lineTo(l * 0.02 + 0.3, k - 0.16); } g.stroke();
-    if (grand) { g.strokeStyle = gold; g.lineWidth = 0.05; for (const q of [-1, 1]) { g.beginPath(); g.moveTo(l * 0.47, q * 0.03); g.quadraticCurveTo(l * 0.41, q * w * 0.06, l * 0.4, q * w * 0.15); g.stroke(); } disc(g, l * 0.475, 0, 0.06, gold); }
     if (h.path === 3) { disc(g, l * 0.3, 0, 0.21, "#2b6f45"); disc(g, l * 0.3, 0, 0.18, "#eef8f5"); g.fillStyle = "#2f9e55"; g.fillRect(l * 0.3 - 0.045, -0.13, 0.09, 0.26); g.fillRect(l * 0.3 - 0.13, -0.045, 0.26, 0.09); }
     // Eichenplanken sieht man am Rumpf
     if (planks) for (const q of [-1, 1]) for (let k = 0; k < 5; k++) box(g, -l * 0.36 + k * l * 0.105, q * w * 0.475 - 0.055, l * 0.095, 0.11, 0.02, k % 2 ? "#d8a566" : "#c08d4f");
   });
-  const puff = Math.round(Math.min(0.3, o.speed * 0.06) / 0.05), blow = 0.26 + puff * 0.055, big = o.sl.some((s) => Math.floor(s / 10) === 7) ? 1.15 : 1;
   stamp(g, `segel ${o.hull} ${o.color} ${big} ${puff}`, l * 1.4, w * 2, (g) => {
-    const at = (k: number) => l * (h.masts === 1 ? 0.02 : 0.24 - (k / (h.masts - 1)) * 0.46), half = (k: number) => w * (h.masts === 3 && k === 1 ? 0.74 : 0.62) * big;
+    const at = (k: number) => l * (h.masts === 1 ? 0.02 : 0.24 - (k / (h.masts - 1)) * 0.46), half = w * 0.62 * big;
     // Wanten von den Masten zur Bordwand, dazu das Klüversegel am Bug
     g.strokeStyle = "rgba(38,24,12,.55)"; g.lineWidth = 0.022; g.beginPath(); for (let k = 0; k < h.masts; k++) for (const q of [-1, 1]) for (const d of [-0.2, -0.32]) { g.moveTo(at(k), 0); g.lineTo(at(k) + d, q * w * 0.44); } g.moveTo(at(0), 0); g.lineTo(l * 0.62, 0); g.stroke();
-    const c = shade(o.color, 0.1), dark = h.ability === "salve" && h.path === 0;
+    const c = shade(o.color, 0.1);
     if (h.masts > 1) { g.fillStyle = shade(o.color, 0.3); g.beginPath(); g.moveTo(l * 0.6, 0); g.quadraticCurveTo(l * 0.45, w * 0.17, l * 0.33, w * 0.16); g.quadraticCurveTo(l * 0.42, w * 0.04, l * 0.6, 0); g.fill(); g.strokeStyle = shade(o.color, -0.4); g.lineWidth = 0.02; g.stroke(); }
-    for (let k = h.masts - 1; k >= 0; k--) sail(g, at(k), half(k), blow, dark ? shade(o.color, -0.38) : c, dark ? shade(o.color, 0.1) : undefined);
+    for (let k = h.masts - 1; k >= 0; k--) sail(g, at(k), half, blow, c);
   });
+}
+export function hero(g: G, o: HeroLook, clock: number): void {
+  const h = HULLS[o.hull], l = h.len, w = h.wid, m = MODELS[o.hull], planks = o.sl.some((s) => Math.floor(s / 10) === 6);
+  /** Umriss für Schatten, Frost und Eisenmantel */
+  const outline = (g: G, k: number) => { if (m) { g.save(); g.scale(m.scale * k, m.scale * k); m.shape(g); g.restore(); } else hullPath(g, l * k, w * (k > 1 ? k * 1.08 : 1)); };
+  const [bw, bh] = m ? [m.box[0] * m.scale, m.box[1] * m.scale] : [l + 0.2, w + 0.2];
+  g.save(); g.translate(0.14, 0.2); g.rotate(o.dir); stamp(g, `schatten ${o.hull}`, bw, bh, (g) => { outline(g, 1); g.fillStyle = "rgba(4,34,48,.38)"; g.fill(); }); g.restore();
+  g.save(); g.rotate(o.dir);
+  // Bugwelle: Breite, Form und Zahl hängen am Rumpf
+  if (o.speed > 1 && waves.power) {
+    const z = m?.scale ?? 1, power = waves.power;
+    g.strokeStyle = "#e9fbf7"; g.lineCap = "round";
+    const bows = m?.bow ?? [[l / 2, 0, w * 0.58]], long = l * (m ? 0.4 : 0.48);
+    for (let k = 0; k < (power > 1 ? 3 : 2); k++) {
+      g.globalAlpha = Math.min(0.75, o.speed * 0.13) * [1, 0.5, 0.35][k] * Math.min(1.2, 0.4 + power * 0.6); g.lineWidth = (0.1 - k * 0.025) * (0.7 + power * 0.3); g.beginPath();
+      for (const [x, y, wide] of bows) for (const q of [-1, 1]) { g.moveTo(x * z - k * 0.2, y * z + q * (0.07 + k * 0.1)); g.quadraticCurveTo(x * z - long * 0.4, y * z + q * wide * z * (0.86 + k * 0.24), x * z - long - k * 0.35 + Math.sin(clock * 9 + q + k) * 0.06, y * z + q * wide * z * (1 + k * 0.31)); }
+      g.stroke();
+    }
+    g.globalAlpha = 1;
+  }
+  const puff = Math.round(Math.min(0.3, o.speed * 0.06) / 0.05), blow = 0.26 + puff * 0.055, big = o.sl.some((s) => Math.floor(s / 10) === 7) ? 1.15 : 1;
+  if (m) {
+    g.save(); g.scale(m.scale, m.scale); m.under?.(g, o.color, o.phase); if (m.flex) g.scale(1, m.flex(o.phase));
+    // Eichenplanken laufen als Gürtel um den Rumpf
+    stamp(g, `rumpf ${o.hull} ${o.color} ${planks}`, ...m.box, (g) => { m.hull(g, o.color); if (planks) { if (m.belt) m.belt(g); else m.shape(g); g.setLineDash([0.26, 0.05]); g.lineCap = "butt"; g.strokeStyle = "#5d3a20"; g.lineWidth = 0.16; g.stroke(); g.strokeStyle = "#d8a566"; g.lineWidth = 0.1; g.stroke(); g.setLineDash([]); } });
+    m.over?.(g, o.color, o.phase, clock);
+    if (m.sails) stamp(g, `segel ${o.hull} ${o.color} ${big} ${puff}`, ...m.box, (g) => m.sails!(g, o.color, blow, big));
+    g.restore();
+  } else classic(g, o, planks, big, puff, blow);
   o.sl.forEach((s, k) => {
     const n = Math.floor(s / 10), p = mount(o.hull, k), lv = s % 10;
     g.save(); g.translate(p.x, p.y); const big = (0.72 + Math.min(4, lv) * 0.08) * Math.min(1.15, 0.55 + w * 0.42); g.scale(big, big);
@@ -276,10 +245,15 @@ export function hero(g: G, o: HeroLook, clock: number): void {
     g.restore();
   });
   // Wimpel in der eigenen Farbe
-  g.fillStyle = o.own; g.beginPath(); g.moveTo(-l * 0.5, -0.11); g.quadraticCurveTo(-l * 0.5 - 0.3, -0.16 + Math.sin(clock * 6) * 0.08, -l * 0.5 - 0.62, Math.sin(clock * 6 + 1) * 0.12); g.quadraticCurveTo(-l * 0.5 - 0.3, 0.12 + Math.sin(clock * 6) * 0.08, -l * 0.5, 0.11); g.fill();
-  if (o.frozen) { hullPath(g, l * 1.05, w * 1.1); g.fillStyle = "rgba(150,225,255,.42)"; g.fill(); }
-  if (o.iron) { hullPath(g, l * 1.12, w * 1.25); g.strokeStyle = "#e8f1f5"; g.lineWidth = 0.13; g.stroke(); g.fillStyle = "rgba(210,225,235,.3)"; g.fill(); }
+  const tail = m ? m.flag * m.scale : -l * 0.5; g.fillStyle = o.own; g.beginPath(); g.moveTo(tail, -0.11); g.quadraticCurveTo(tail - 0.3, -0.16 + Math.sin(clock * 6) * 0.08, tail - 0.62, Math.sin(clock * 6 + 1) * 0.12); g.quadraticCurveTo(tail - 0.3, 0.12 + Math.sin(clock * 6) * 0.08, tail, 0.11); g.fill();
+  if (o.frozen) { outline(g, 1.04); g.fillStyle = "rgba(150,225,255,.42)"; g.fill(); }
+  if (o.iron) { outline(g, 1.12); g.strokeStyle = "#e8f1f5"; g.lineWidth = 0.13; g.stroke(); g.fillStyle = "rgba(210,225,235,.3)"; g.fill(); }
   g.restore();
+}
+const portraits: string[] = [];
+/** Bild für die Werft, ohne Waffen */
+export function portrait(hull: number): string {
+  return (portraits[hull] ??= layer(248, 140, (g) => { const was = fine; detail(44); g.translate(124, 70); g.scale(44, 44); hero(g, { hull, sl: [], color: "#ff8a2b", own: "#ffc94d", dir: 0, aims: [], kicks: [], speed: 0, iron: false, frozen: false, phase: 1 }, 0.4); detail(was); }).toDataURL());
 }
 /** Kutter, Mörserboot, Galeone, Pirat */
 export function troop(g: G, kind: number, c: string, dir: number): void {

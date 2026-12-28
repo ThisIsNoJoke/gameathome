@@ -28,7 +28,7 @@ export interface View<S> {
   /** Aufschrift der beiden Knöpfe */
   buttons?(s: S): { a: string; b: string; bOn: boolean };
 }
-export type Setup<S> = { id: string; title: string; how: string[]; right: "buttons" | "stick"; view: View<S>; /** Gegenstück zu wire in den Regeln */ patch?(a: S, d: Uint8Array): S; preview?(option: string, value: string): HTMLCanvasElement | null };
+export type Setup<S> = { id: string; title: string; how: string[]; right: "buttons" | "stick"; view: View<S>; /** Gegenstück zu wire in den Regeln */ patch?(a: S, d: Uint8Array): S; /** Eigene Zeile im Menü, ein Tipp schaltet weiter. Merken muss sich das Spiel den Wert selbst */ option?: { label(): string; next(): void }; preview?(option: string, value: string): HTMLCanvasElement | null };
 
 export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const store = {
@@ -201,6 +201,7 @@ export function runGame<S extends { over: boolean }>(setup: Setup<S>): void {
   function openMenu(): void {
     menu.innerHTML = `<h2>Menü</h2><button data-do="mute">Ton ${muted ? "einschalten" : "ausschalten"}</button>
       <button data-do="meter">Netz-Anzeige ${meter.on ? "ausblenden" : "einblenden"}</button>
+      ${setup.option ? `<button data-do="option">${esc(setup.option.label())}</button>` : ""}
       ${document.fullscreenEnabled ? `<button data-do="full">Vollbild</button>` : ""}
       ${lobby?.boss ? `<button data-do="lobby">Partie abbrechen</button>` : ""}<a href="/">Spiel verlassen</a><button data-do="close" class="go">Weiterspielen</button>`;
     menu.showModal();
@@ -213,6 +214,7 @@ export function runGame<S extends { over: boolean }>(setup: Setup<S>): void {
     if (el.id === "menuBtn") return openMenu();
     if (d.do === "new" || d.do === "join") { readName(); return enter(d.do === "join" ? room : random(4, "ABCDEFGHJKLMNPQRSTUVWXYZ23456789")); }
     if (d.do === "mute") { muted = !muted; store.set("kit-mute", muted ? "1" : "0"); return openMenu2(); }
+    if (d.do === "option") { setup.option?.next(); return openMenu2(); }
     if (d.do === "meter") { meter.on = !meter.on; store.set("kit-meter", meter.on ? "1" : "0"); $("#meter").hidden = !meter.on; return menu.close(); }
     if (d.do === "full") { void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}); return menu.close(); }
     if (d.do === "close") return menu.close();

@@ -2,6 +2,7 @@
 import { buzz, sound } from "../../../kit/client";
 import { ABILITIES, GEAR, gearName, gearPrice, gearStats, gearValue, HULL_REPAIR, hullOpen, HULLS, hullPrice, MAX_LEVEL, PATHS, wayOf } from "../defs";
 import type { HeroView } from "../engine";
+import { portrait } from "./art";
 import { COIN, GEAR_COLOR, GEAR_ICON } from "./icons";
 
 const TABS = ["Schiff", "Waffen", "Ausbau"];
@@ -97,7 +98,7 @@ export class Shop {
   private tree(me: HeroView): string {
     const node = (n: number) => {
       const h = HULLS[n], now = n === me.hl, open = hullOpen(me.hl, n), p = hullPrice(me.hl, n), off = !now && (!open || me.au < p || !me.dk || me.sl.length > h.slots);
-      return `<div class="item ship ${off ? "off" : ""} ${now ? "own" : ""}"><button class="buy" ${open ? `data-shop="hull" data-n="${n}"` : `data-shop="info" data-v="h${n}"`}><b>${h.name}</b><small>${h.text}</small>${now ? `<span class="price">Dein Schiff</span>` : open ? price(p) : `<span class="price">nach ${HULLS[h.from]?.name ?? ""}</span>`}</button>${more(`h${n}`, h.name)}</div>`;
+      return `<div class="item ship ${off ? "off" : ""} ${now ? "own" : ""}"><button class="buy" ${open ? `data-shop="hull" data-n="${n}"` : `data-shop="info" data-v="h${n}"`}><img src="${portrait(n)}" alt="" width="92" height="52"><b>${h.name}</b><small>${h.text}</small>${now ? `<span class="price">Dein Schiff</span>` : open ? price(p) : `<span class="price">nach ${HULLS[h.from]?.name ?? ""}</span>`}</button>${more(`h${n}`, h.name)}</div>`;
     };
     return `${me.hl ? "" : `<p class="hint">Du fährst die Schaluppe. Wähl einen Weg, später gibt es je zwei Varianten.</p>`}${PATHS.map((p, k) => {
       const first = HULLS.findIndex((h) => h.path === k && h.from === 0);
@@ -124,7 +125,7 @@ export class Shop {
     // Balken zeigen das Schiff im Vergleich zum besten, der Strich das eigene
     const row = (name: string, f: (q: typeof h) => number, show = (v: number) => comma(v)) => { const most = Math.max(...HULLS.map(f)), d = f(h) - f(o); return `<tr><th>${name}</th><td class="bar"><i style="width:${(f(h) / most) * 100}%"></i><u style="left:${(f(o) / most) * 100}%"></u></td><td class="${d > 0 ? "up" : d < 0 ? "down" : ""}">${show(f(h))}</td></tr>`; };
     const why = n === me.hl ? "Dein Schiff" : !open ? `Baubar von: ${HULLS[h.from]?.name}` : me.sl.length > h.slots ? "Erst Teile verkaufen, hier sind weniger Plätze" : "";
-    return this.frame(h.name, h.info, `<table>${row("Rumpf", (q) => q.hp, (v) => comma(v, 0))}${row("Tempo", (q) => q.speed)}${row("Wendigkeit", (q) => q.turn)}${row("Plätze", (q) => q.slots)}</table>${n === me.hl ? "" : `<p class="key">Der weiße Strich ist dein Schiff.</p>`}
+    return this.frame(`<img src="${portrait(n)}" alt="" width="124" height="70">${h.name}`, h.info, `<table>${row("Rumpf", (q) => q.hp, (v) => comma(v, 0))}${row("Tempo", (q) => q.speed)}${row("Wendigkeit", (q) => q.turn)}${row("Plätze", (q) => q.slots)}</table>${n === me.hl ? "" : `<p class="key">Der weiße Strich ist dein Schiff.</p>`}
       <h4>${a.name}</h4><p>${a.text}. Alle ${a.cooldown} Sekunden.${HULL_REPAIR[n] ? ` Dazu ${HULL_REPAIR[n]} Rumpf Reparatur je Sekunde.` : ""}</p>
       <footer>${why ? `<span>${why}</span>` : `<button class="go2 ${me.au < p || !me.dk ? "off" : ""}" data-shop="hull" data-n="${n}">Bauen ${price(p)}</button>`}</footer>`);
   }
