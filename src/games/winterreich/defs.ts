@@ -105,8 +105,18 @@ export const WALL_NAMES = ["Palisade", "Steinmauer", "Festungsmauer"];
 export const GATE_NAMES = ["Palisadentor", "Steintor", "Festungstor"];
 export const TOWER_NAMES = ["Wachturm", "Wehrturm", "Bergfried"];
 /** Lebenspunkte je Ausbaustufe, bezogen auf die erste Stufe */
-export const FORT_HP = { wall: [1, 3, 5.5], tower: [1, 1.8, 2.8] };
+export const CASTLE_NAMES = ["Burg", "Festung", "Zitadelle"];
+export const FORT_HP = { wall: [1, 3, 5.5], tower: [1, 1.8, 2.8], castle: [1, 1.5, 2.2] };
 export const TOWER_ATK = [0, 4, 9];
+export const CASTLE_ATK = [0, 5, 11];
+
+// ---------- Feuer ----------
+/** Schaden je Sekunde, den Brand anrichtet. Steinbauten (ab Ausbaustufe 1) leiden weniger */
+export const BURN = { building: 9, stone: 4, unit: 3, ground: 9 };
+/** So lange brennt es nach einem Feuerpfeil, einem Brandgeschoss und auf dem Boden */
+export const BURN_TIME = { arrow: 3, boulder: 7, ground: 5 };
+/** Art eines Schusses im Ereignis „shot“: 1 = Stein, 2 = brennt, beides lässt sich kombinieren */
+export const SHOT = { stone: 1, fire: 2 };
 /** Radius der Ringmauer um das Rathaus */
 export const RING = 12;
 
@@ -139,7 +149,7 @@ export const NODES: Record<NodeType, { name: string; kind: ResKind; amount: numb
 export const GATHER_RATE: Record<ResKind | "farm", number> = { food: 0.95, wood: 0.85, gold: 0.8, farm: 0.72 };
 export const CARRY = 10;
 
-export const TECH_KEYS = ["tools", "weapons", "armor", "walls", "towers", "plough", "cart", "arrows", "horses", "siege", "medicine"] as const;
+export const TECH_KEYS = ["tools", "weapons", "armor", "walls", "towers", "plough", "cart", "arrows", "horses", "siege", "medicine", "castles", "fire", "volley", "blaze"] as const;
 export type TechType = "age" | (typeof TECH_KEYS)[number];
 export const AGE_NAMES = ["", "Frühzeit", "Griechenzeit", "Römerzeit", "Ritterzeit", "Kaiserzeit"];
 export const AGE_INFO = ["", "", "Schützen, Schwertkämpfer, Markt, Schmiede und Wachtürme", "Steinmauern, Reiter, Tempel und Rammböcke", "Burg, Kriegselefanten, Armbrüste und Katapulte", "Festungsmauern, Bergfried und Weihnachtsbaum"];
@@ -160,6 +170,10 @@ export const TECHS: Record<TechType, { name: string; info: string; at: BuildingT
   arrows: { name: "Pfeilspitzen", info: "Schützen und Türme schießen weiter und härter", at: ["range"], levels: [{ cost: { food: 120, gold: 80 }, time: 28, age: 3 }, { cost: { food: 250, gold: 200 }, time: 40, age: 4 }] },
   horses: { name: "Zucht", info: "Reiter sind schneller und zäher", at: ["stable"], levels: [{ cost: { food: 180, gold: 80 }, time: 30, age: 3 }, { cost: { food: 320, gold: 180 }, time: 40, age: 4 }] },
   siege: { name: "Belagerung", info: "Rammböcke und Katapulte richten 30 % mehr an", at: ["workshop"], levels: [{ cost: { wood: 250, gold: 150 }, time: 35, age: 4 }] },
+  castles: { name: "Burgbau", names: CASTLE_NAMES.slice(1), info: "Baut alle Burgen aus", at: ["castle"], levels: [{ cost: { wood: 350, gold: 250 }, time: 40, age: 4 }, { cost: { wood: 600, gold: 450 }, time: 55, age: 5 }] },
+  fire: { name: "Feuerpfeile", info: "Pfeile von Schützen, Türmen und Burgen setzen Ziele in Brand", at: ["range", "tower"], levels: [{ cost: { wood: 200, gold: 150 }, time: 35, age: 3 }] },
+  volley: { name: "Pfeilhagel", info: "Schützen treffen mehrere Ziele, Türme und Burgen schießen mehr Pfeile", at: ["range", "tower"], levels: [{ cost: { food: 250, gold: 200 }, time: 40, age: 4 }, { cost: { food: 400, gold: 350 }, time: 50, age: 5 }] },
+  blaze: { name: "Brandgeschosse", info: "Katapulte schleudern Feuer. Boden und Gebäude brennen weiter", at: ["workshop"], levels: [{ cost: { wood: 300, gold: 250 }, time: 40, age: 4 }] },
   medicine: { name: "Heilkunst", info: "Heiler heilen doppelt so schnell", at: ["temple"], levels: [{ cost: { food: 150, gold: 120 }, time: 30, age: 3 }] },
 };
 

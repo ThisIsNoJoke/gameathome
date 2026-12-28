@@ -2,10 +2,13 @@
 import * as THREE from "three";
 import { TEAM_COLORS, type BuildingType, type UnitType, BUILDINGS, CLASS, UNITS } from "../defs";
 import { noise } from "../map";
-import type { Assets } from "./assets";
+import type { Assets, Pack } from "./assets";
+import { Fire } from "./fire";
 import type { Model } from "./geo";
-import { bannerModel, foodModel, goldModel, woodModel, BUILDING_HEIGHT, giftModel, ornamentsModel, scaffoldModel, sleighModel } from "./models";
+import { bannerModel, brazierModel, foodModel, goldModel, woodModel, giftModel, ornamentsModel, scaffoldModel, sleighModel } from "./models";
 
+/** Weiche Verläufe reichen je Ecke statt je Bildpunkt: Wolkenschatten und wie weit Feuerschein nach oben reicht */
+const MOOD_VARY = "varying vec3 vWorld; varying vec4 vMood; uniform vec4 uAir;";
 const PARTS = /* glsl */ `
 attribute vec2 aMat;
 attribute vec4 aPart;
@@ -13,7 +16,7 @@ attribute vec3 iTeam;
 attribute vec4 iAnim; // Schrittphase, Gehstärke, Aktion (0..1, <0 = keine), Code (Werkzeug + 4*Traglast)
 varying vec2 vMat;
 varying float vBuild;
-varying vec3 vWorld;
+${MOOD_VARY}
 uniform float uBuilding;
 float partAngle(float k) {
   float s = sin(iAnim.x), w = iAnim.y;
@@ -48,25 +51,40 @@ if (uBuilding < .5) {
 } else if (iAnim.x < 1.) vBuild = iAnim.x * iAnim.y - transformed.y + .15;
 `;
 
-/** Für alle Oberflächen gleich: ziehende Wolkenschatten, Dunst in der Ferne, Nebel des Krieges */
+/** Für alle Oberflächen gleich: Feuerschein, ziehende Wolkenschatten, Dunst, Nebel des Krieges, Farbstimmung.
+ *  uGlow ist eine kleine Lichtkarte (ein Punkt je Kachel): so kosten beliebig viele Feuer nur einen Texturzugriff */
+/** Je Ecke gerechnet, siehe MOOD_VARY */
+const MOOD_V = /* glsl */ `
+{
+  vec2 cp = vWorld.xz * .045 + uAir.xy;
+  float cs = sin(cp.x * 2.1 + sin(cp.y * 1.7)) * sin(cp.y * 2.3 + sin(cp.x * 1.3)) + .5 * sin(cp.x * 5.1 + cp.y * 3.7);
+  vMood = vec4(mix(mix(vec3(.60, .66, .78), vec3(1.08, 1.05, 1.), smoothstep(-.75, .35, cs)), vec3(1.), uAir.z), mix(1.1, 2.5, uAir.z) * exp(-max(vWorld.y - .4, 0.) * .5));
+}`;
 const MOOD = /* glsl */ `
 {
-  vec2 cp = vWorld.xz * .045 + vec2(uTime * .012, uTime * .007);
-  float cs = sin(cp.x * 2.1 + sin(cp.y * 1.7)) * sin(cp.y * 2.3 + sin(cp.x * 1.3)) + .5 * sin(cp.x * 5.1 + cp.y * 3.7);
-  gl_FragColor.rgb *= mix(vec3(.60, .66, .78), vec3(1.08, 1.05, 1.), smoothstep(-.75, .35, cs));
+  gl_FragColor.rgb *= vMood.rgb;
+  gl_FragColor.rgb += diffuseColor.rgb * texture2D(uGlow, vWorld.xz / uSize).rgb * vMood.a;
   float hz = smoothstep(26., 95., distance(vWorld, cameraPosition));
-  gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(.36, .43, .55), hz * .6);
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, uHaze, hz * .6);
+  float gl = dot(gl_FragColor.rgb, vec3(.3, .59, .11));
+  gl_FragColor.rgb = max(mix(vec3(gl), gl_FragColor.rgb, 1.1), 0.);
   if (uFogOn > .5) {
     float f = texture2D(uFog, vWorld.xz / uSize).r;
     float seen = smoothstep(.04, .42, f), lit = smoothstep(.5, .95, f);
     vec3 c = gl_FragColor.rgb;
     c = mix(mix(vec3(dot(c, vec3(.3, .55, .15))), c, .45) * vec3(.33, .39, .52), c, lit);
+    if (seen < .999) {
     vec2 p = vWorld.xz * .16;
     float cloud = sin(p.x * 1.7 + uTime * .22 + sin(p.y * 1.3)) * sin(p.y * 1.9 - uTime * .17 + sin(p.x)) * .5 + .5;
     cloud = mix(cloud, sin(p.x * 5.3 - uTime * .1 + cloud * 3.) * sin(p.y * 4.7 + cloud * 2.) * .5 + .5, .35);
-    gl_FragColor.rgb = mix(mix(vec3(.018, .024, .036), vec3(.055, .068, .09), cloud), c, seen);
+    c = mix(mix(vec3(.018, .024, .036), vec3(.055, .068, .09), cloud), c, seen);
+    }
+    gl_FragColor.rgb = c;
   }
+  vec2 vg = gl_FragCoord.xy / uRes - .5;
+  gl_FragColor.rgb *= 1. - dot(vg, vg) * .62;
 }`;
+const MOOD_IN = "uniform sampler2D uFog, uGlow; uniform vec3 uHaze; uniform vec2 uRes; uniform float uSize, uFogOn, uTime, uNight;";
 
 // Relief aus der Helligkeit der Textur: gibt Stein, Stroh und Schnee Tiefe, ohne zusätzliche Bilder zu laden
 const RELIEF = /* glsl */ `
@@ -74,21 +92,23 @@ vec3 relief(vec3 pos, vec3 n, float h, float k) {
   vec3 sx = dFdx(pos), sy = dFdy(pos), r1 = cross(sy, n), r2 = cross(n, sx);
   float det = dot(sx, r1);
   vec3 g = sign(det) * (dFdx(h) * r1 + dFdy(h) * r2) * k;
+  // Ganz nah zeigt die Textur einzelne Körner: dort schwächer, sonst rauscht es
+  g *= clamp(length(sx) * 42., .2, 1.);
   return normalize(abs(det) * n - g);
 }`;
 
 type ModelOpt = { ore?: boolean; skin: boolean; snow: number; relief: number; leaf?: boolean; build?: boolean; shine: number };
 
-function modelMaterial(a: Assets, name: string, arr: "big" | "small", u: Uniforms, o: ModelOpt, depth: boolean): THREE.Material {
+function modelMaterial(a: Pick<Assets, "models" | "bones">, name: string, tex: THREE.Texture, u: Uniforms, o: ModelOpt, depth: boolean): THREE.Material {
   const mat = depth ? new THREE.MeshDepthMaterial({ side: THREE.DoubleSide }) : new THREE.MeshPhongMaterial({ color: "#ffffff", specular: new THREE.Color(o.shine, o.shine, o.shine), shininess: 34, side: THREE.DoubleSide });
   const m = a.models[name];
-  const own = { uLo: { value: new THREE.Vector3(...m.lo) }, uExt: { value: new THREE.Vector3(m.hi[0] - m.lo[0], m.hi[1] - m.lo[1], m.hi[2] - m.lo[2]) }, uBones: { value: a.bones[name] ?? null }, uArr: { value: a.tex[arr] }, uSnow: { value: o.snow } };
+  const own = { uLo: { value: new THREE.Vector3(...m.lo) }, uExt: { value: new THREE.Vector3(m.hi[0] - m.lo[0], m.hi[1] - m.lo[1], m.hi[2] - m.lo[2]) }, uBones: { value: a.bones[name] ?? null }, uArr: { value: tex }, uSnow: { value: o.snow } };
   mat.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, u, own);
     s.vertexShader = s.vertexShader.replace("#include <common>", /* glsl */ `#include <common>
-      attribute vec2 aUv; attribute vec4 aInf; attribute vec3 iTeam; attribute vec4 iAnim;
+      attribute vec3 aUv; attribute vec4 aInf; attribute vec3 iTeam; attribute vec4 iAnim;
       uniform vec3 uLo, uExt; uniform highp sampler2D uBones;
-      varying vec3 vUvw; varying vec3 vTeam; varying float vFlag; varying vec3 vWorld; varying vec3 vUpN; varying float vBuild;
+      varying vec3 vUvw; varying vec3 vTeam; varying float vFlag; ${MOOD_VARY} varying vec3 vUpN; varying float vBuild; varying float vAo;
       mat4 bone(float b, float f) {
         int x = int(b + .5) * 3, y = int(f + .5);
         vec4 r0 = texelFetch(uBones, ivec2(x, y), 0), r1 = texelFetch(uBones, ivec2(x + 1, y), 0), r2 = texelFetch(uBones, ivec2(x + 2, y), 0);
@@ -100,16 +120,16 @@ function modelMaterial(a: Assets, name: string, arr: "big" | "small", u: Uniform
         gM = (bone(aInf.x, iAnim.x) * wt + bone(aInf.y, iAnim.x) * (1. - wt)) * (1. - iAnim.z) + (bone(aInf.x, iAnim.y) * wt + bone(aInf.y, iAnim.y) * (1. - wt)) * iAnim.z;` : "void main() { gM = mat4(1.);")
       .replace("#include <beginnormal_vertex>", "vec3 objectNormal = normalize(mat3(gM) * normal.xyz + vec3(0., 1e-5, 0.));")
       .replace("#include <begin_vertex>", `vec3 transformed = (gM * vec4(uLo + position.xyz * uExt, 1.)).xyz;
-        vUvw = vec3(aUv, aInf.z); vFlag = mod(aInf.w, 4.); vTeam = iTeam; vBuild = 1.;
+        vUvw = vec3(aUv.xy, aInf.z); vAo = aUv.z; vFlag = mod(aInf.w, 4.); vTeam = iTeam; vBuild = 1.;
         ${o.leaf ? "transformed.xz += sin(iAnim.w * 1.3 + instanceMatrix[3].x * 2. + transformed.y) * .012 * transformed.y;" : ""}
         ${o.build ? "if (iAnim.x < 1.) vBuild = iAnim.x * iAnim.y - transformed.y + .12;" : ""}`)
       .replace("#include <project_vertex>", `#include <project_vertex>
-        vWorld = (instanceMatrix * vec4(transformed, 1.)).xyz;
+        vWorld = (instanceMatrix * vec4(transformed, 1.)).xyz; ${MOOD_V}
         vUpN = ${depth ? "vec3(0., 1., 0.)" : "mat3(instanceMatrix) * objectNormal"};`);
 s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>
       precision highp sampler2DArray;
-      varying vec3 vUvw; varying vec3 vTeam; varying float vFlag; varying vec3 vWorld; varying vec3 vUpN; varying float vBuild;
-      uniform sampler2DArray uArr; uniform sampler2D uFog; uniform float uSize, uFogOn, uTime, uSnow, uClear;
+      varying vec3 vUvw; varying vec3 vTeam; varying float vFlag; ${MOOD_VARY} varying vec3 vUpN; varying float vBuild; varying float vAo;
+      uniform sampler2DArray uArr; uniform float uSnow, uClear; ${MOOD_IN}
       ${depth ? "" : RELIEF}`)
       .replace("#include <clipping_planes_fragment>", `if (vBuild < 0.) discard;
         ${o.skin && !depth ? "if (distance(vWorld, cameraPosition) < uClear) discard;" : ""}
@@ -132,31 +152,32 @@ s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <comm
         ${o.relief ? `normal = relief(-vViewPosition, normal, lum, ${o.relief.toFixed(3)});` : ""}
         ${o.leaf ? "normal = normalize(mix(normal, (viewMatrix * vec4(0., 1., 0., 0.)).xyz, .62));" : ""}`)
       .replace("#include <specularmap_fragment>", "float specularStrength = .25 + lum;")
+      // Eingerechnete Verdeckung: Nischen dunkel, Kanten im Himmelslicht hell
+      .replace("#include <aomap_fragment>", `
+        float ao = vAo * vAo * .82 + .18;
+        reflectedLight.indirectDiffuse *= ${o.leaf ? "mix(.75, 1.12, vAo)" : "ao * 1.18"};
+        reflectedLight.directDiffuse *= ${o.leaf ? "1." : "mix(.62, 1.04, vAo)"};
+        float rim = pow(1. - clamp(dot(normal, normalize(vViewPosition)), 0., 1.), 3.) * (.35 + .65 * clamp(up, 0., 1.));
+        reflectedLight.indirectDiffuse += diffuseColor.rgb * uHaze * rim * ${o.skin ? "1.5" : ".5"};`)
       .replace("#include <opaque_fragment>", "#include <opaque_fragment>\n" + MOOD);
   };
   mat.customProgramCacheKey = () => "model" + depth + JSON.stringify({ ...o, snow: 0 });
   return mat;
 }
 
-function soldierModel(t: UnitType, age: number, lead: boolean): string {
-  if (t === "spear") return age === 1 ? "spear1" : age <= 3 ? (lead ? "captain" : "spear") + age : "spear";
-  if (t === "sword") return age <= 2 ? "sword2" : age === 3 ? "sword3" : "captain";
-  if (t === "skirm") return age <= 2 ? "skirm2" : age === 3 ? "skirm3" : "skirm";
-  if (t === "archer") return age <= 2 ? "archer2" : age === 3 ? "archer3" : "archer";
-  if (t === "knight") return age <= 3 ? "knight3" : "knight";
-  if (t === "scout") return age === 2 || age === 3 ? "scout2" : "scout";
-  return t;
+const HOUSE: ModelOpt = { skin: false, snow: 0.86, relief: 0.05, build: true, shine: 0.05 };
+/** Name im Paket der Fraktion. Ab der Römerzeit tragen alle bessere Rüstung */
+function soldierModel(t: UnitType, age: number, id = 1): string {
+  const rank = age >= 3 ? 2 : 1;
+  if (t === "villager") return id % 2 ? "villager" : "villagerF";
+  return t === "spear" || t === "sword" || t === "archer" || t === "knight" ? t + rank : t;
 }
-/** Frühzeit, Griechen und Römer haben eigene Bauten (a1_ bis a3_). Fehlt einer, gilt der der Ritterzeit. */
-function buildingModel(a: Assets, t: BuildingType, age: number, id: number, lvl = 0): string {
+/** Rathäuser wachsen in drei Schritten, Türme, Burgen und Mauern mit ihrer Forschung */
+function buildingModel(t: BuildingType, age: number, id: number, lvl = 0): string {
   if (t === "wall" || t === "gate") return `w${lvl + 1}_${t}`;
-  if (t === "tower" && lvl) return `t${lvl + 1}_tower`;
-  if (age <= 3) {
-    const n = `a${age}_${t}`;
-    if (t === "house" && id % 3 === 0 && a.models[n + "2"]) return n + "2";
-    if (a.models[n]) return n;
-  }
-  return t === "tc" ? (age >= 5 ? "tc3" : "tc1") : t === "house" ? (id % 3 ? "house1" : "house2") : t;
+  if (t === "tower" || t === "castle") return t + (lvl + 1);
+  if (t === "tc") return age <= 1 ? "tc1" : age <= 3 ? "tc2" : "tc3";
+  return t === "house" && id % 3 === 0 ? "house2" : t;
 }
 
 /** Knochen und Ruhelage des Kopfs. In allen Modellen aus world/ hat der Kopf 107 Punkte (Frauen 190), sonst zählt der Helm */
@@ -181,8 +202,8 @@ function headAt(a: Assets, name: string, frame: number): number[] {
     let best = -Infinity;
     for (const [bone, s] of sum) {
       const at = [s[0] / s[3], s[1] / s[3], s[2] / s[3]], [x, y, z] = move(bone, at, a.models[name].clips!.idle[0]), face = s[3] === 107 || s[3] === 190;
-      if (!face && (s[3] < 90 || Math.abs(x) > 0.13 || Math.abs(z) > 0.1)) continue;
-      const score = y + (face ? 10 : 0);
+      if (!face && (s[3] < 20 || Math.abs(x) > 0.2 || Math.abs(z) > 0.12)) continue;
+      const score = y + (face ? 10 : s[3] === 65 && y > 0.9 ? 5 : s[3] >= 90 ? 0.1 : 0);
       if (score > best) { best = score; h = { bone, at }; }
     }
     heads.set(name, h ??= { bone: 0, at: [0, 1.1, 0] });
@@ -207,9 +228,9 @@ export class ModelBatch {
       const g = part.g.clone();
       g.setAttribute("iTeam", this.team);
       g.setAttribute("iAnim", this.anim);
-      const im = new THREE.InstancedMesh(g, modelMaterial(a, name, part.arr, u, o, false), 1);
+      const im = new THREE.InstancedMesh(g, modelMaterial(a, name, part.tex, u, o, false), 1);
       im.instanceMatrix = this.mat4;
-      im.customDepthMaterial = modelMaterial(a, name, part.arr, u, o, true);
+      im.customDepthMaterial = modelMaterial(a, name, part.tex, u, o, true);
       im.frustumCulled = false; im.castShadow = im.receiveShadow = true; im.count = 0;
       this.meshes.push(im);
       this.index.push({ full: g.index!, low: part.low });
@@ -230,12 +251,12 @@ export class ModelBatch {
     this.team.setXYZ(this.n, team.r, team.g, team.b);
     this.anim.setXYZW(this.n++, a0, a1, a2, a3);
   }
-  /** Freie Lage im Raum, z. B. für Pfeile */
-  addMatrix(m: THREE.Matrix4, team: THREE.Color): void {
+  /** Freie Lage im Raum, z. B. für Pfeile und Gefallene */
+  addMatrix(m: THREE.Matrix4, team: THREE.Color, a0 = 1, a1 = 1): void {
     if (this.n >= this.cap) return;
     m.toArray(this.mat4.array as Float32Array, this.n * 16);
     this.team.setXYZ(this.n, team.r, team.g, team.b);
-    this.anim.setXYZW(this.n++, 1, 1, 0, 0);
+    this.anim.setXYZW(this.n++, a0, a1, 0, 0);
   }
   end(): void {
     for (const im of this.meshes) { im.count = this.n; im.visible = this.n > 0; }
@@ -245,25 +266,27 @@ export class ModelBatch {
   shadows(on: boolean): void { for (const im of this.meshes) im.castShadow = on; }
 }
 
-export type Uniforms = { uFog: { value: THREE.Texture | null }; uSize: { value: number }; uFogOn: { value: number }; uTime: { value: number }; /** So nah an der Kamera wird nichts gezeichnet: der eigene Kopf samt Helm */ uClear: { value: number } };
+export type Uniforms = { uFog: { value: THREE.Texture | null }; uSize: { value: number }; uFogOn: { value: number }; uTime: { value: number }; /** So nah an der Kamera wird nichts gezeichnet: der eigene Kopf samt Helm */ uClear: { value: number };
+  /** Lichtkarte der Feuer */ uGlow: { value: THREE.Texture | null }; /** Farbe der Ferne */ uHaze: { value: THREE.Color }; /** 0 Tag, 1 Nacht */ uNight: { value: number }; uRes: { value: THREE.Vector2 }; /** Wolkenzug x und y, Nacht */ uAir: { value: THREE.Vector4 } };
 
 function patch(mat: THREE.Material, u: Uniforms, o: { building?: boolean; plain?: boolean }): void {
   mat.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, u, { uBuilding: { value: o.building ? 1 : 0 } });
     const isDepth = s.vertexShader.includes("vHighPrecisionZW");
     if (o.plain) {
-      s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vWorld;")
-        .replace("#include <project_vertex>", "#include <project_vertex>\nvWorld = (modelMatrix * vec4(transformed, 1.)).xyz;");
+      s.vertexShader = s.vertexShader.replace("#include <common>", `#include <common>\n${MOOD_VARY}`)
+        .replace("#include <project_vertex>", "#include <project_vertex>\nvWorld = (modelMatrix * vec4(transformed, 1.)).xyz;" + MOOD_V);
     } else {
-      s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\n" + PARTS)
+      s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nuniform float uTime;\n" + PARTS)
         .replace("#include <beginnormal_vertex>", "#include <beginnormal_vertex>\n" + (isDepth ? "" : PART_NORMAL))
         .replace("#include <begin_vertex>", "#include <begin_vertex>\n" + PART_POS)
+        .replace("#include <begin_vertex>\n" + PART_POS, "#include <begin_vertex>\n" + PART_POS + "\n// Fahnen wehen\nif (aMat.x > .5) transformed.x += sin(uTime * 3.2 + transformed.y * 3.5 + instanceMatrix[3].x) * .07 * clamp(abs(transformed.z) * 3. + .4, 0., 1.);")
         .replace("#include <color_vertex>", "vColor.rgb = mix(color, iTeam * (.35 + .65 * dot(color, vec3(.333))), aMat.x);\nvMat = aMat;")
-        .replace("#include <project_vertex>", "#include <project_vertex>\nvWorld = (modelMatrix * instanceMatrix * vec4(transformed, 1.)).xyz;");
+        .replace("#include <project_vertex>", "#include <project_vertex>\nvWorld = (modelMatrix * instanceMatrix * vec4(transformed, 1.)).xyz;" + MOOD_V);
     }
     s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>
-      varying vec3 vWorld; ${o.plain ? "" : "varying vec2 vMat; varying float vBuild;"}
-      uniform sampler2D uFog; uniform float uSize, uFogOn, uTime;`);
+      ${MOOD_VARY} ${o.plain ? "" : "varying vec2 vMat; varying float vBuild;"}
+      ${MOOD_IN}`);
     if (isDepth) {
       if (!o.plain) s.fragmentShader = s.fragmentShader.replace("#include <clipping_planes_fragment>", "if (vBuild < 0.) discard;");
       return;
@@ -319,18 +342,31 @@ export class Batch {
   }
 }
 
-type Puff = { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; max: number; size: number; grow: number; r: number; g: number; b: number; a: number };
+type Puff = { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; max: number; size: number; grow: number; r: number; g: number; b: number; a: number; /** leuchtet: wird addiert */ lit?: boolean };
 type Shot = { x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; t: number; dur: number; kind: number };
 export type Overlay = { x: number; y: number; z: number; w: number; frac: number; color: number };
 
-const MAXP = 700;
+const MAXP = 1100;
+/** Ein Durchlauf von Tag, Dämmerung, Nacht und Morgen in Sekunden */
+const DAY = 660;
+const SKY = ([
+  // Zeit, Sonne bzw. Mond, Stärke, Himmel, Boden, Stärke, Ferne, Nacht
+  [0, "#ffd9ae", 3.7, "#9fbbe8", "#565a68", 1.35, "#a2b0c4", 0],
+  [0.42, "#ffd9ae", 3.7, "#9fbbe8", "#565a68", 1.35, "#a2b0c4", 0],
+  [0.52, "#ff9d62", 3.3, "#96a3dc", "#5c4f5e", 1.25, "#bd9a9a", 0.35],
+  [0.6, "#a9c0ff", 1.9, "#6f8ed6", "#38415f", 1.35, "#5a6b92", 1],
+  [0.84, "#a9c0ff", 1.9, "#6f8ed6", "#38415f", 1.35, "#5a6b92", 1],
+  [0.93, "#ffb68c", 3.0, "#98a8dc", "#57505f", 1.3, "#b89fa6", 0.3],
+  [1, "#ffd9ae", 3.7, "#9fbbe8", "#565a68", 1.35, "#a2b0c4", 0],
+] as [number, string, number, string, string, number, string, number][]).map(([t, sun, si, sky, low, hi, haze, night]) => ({ t, sun: new THREE.Color(sun), si, sky: new THREE.Color(sky), low: new THREE.Color(low), hi, haze: new THREE.Color(haze), night }));
 
 export class Scene {
   renderer: THREE.WebGLRenderer;
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(32, 1, 1, 220);
-  u: Uniforms = { uFog: { value: null }, uSize: { value: 64 }, uFogOn: { value: 1 }, uTime: { value: 0 }, uClear: { value: 0 } };
+  u: Uniforms = { uFog: { value: null }, uSize: { value: 64 }, uFogOn: { value: 1 }, uTime: { value: 0 }, uClear: { value: 0 }, uGlow: { value: null }, uHaze: { value: new THREE.Color(0.36, 0.43, 0.55) }, uNight: { value: 0 }, uRes: { value: new THREE.Vector2(1, 1) }, uAir: { value: new THREE.Vector4() } };
   private a!: Assets;
+  private packs: number[] = [];
   private models: Record<string, ModelBatch> = {};
   private banner: Batch; private ornaments: Batch;
   teams = TEAM_COLORS.map((c) => new THREE.Color(c));
@@ -346,7 +382,7 @@ export class Scene {
   private uMat: THREE.Material; private bMat: THREE.Material; private uDepth: THREE.Material; private bDepth: THREE.Material;
   private scaf: Batch; private gift: Batch; private sleigh: Batch;
   private wear = new Uint8Array(1); private wearTex: THREE.DataTexture | null = null; private uWear = { value: null as THREE.Texture | null };
-  private stones: { x: number; y: number; r: number; k: number }[] = [];
+  private stones: { x: number; y: number; r: number; k: number; until?: number }[] = [];
   private h = new Float32Array(1);
   private pad = 16;
   private hs = 1;
@@ -365,6 +401,17 @@ export class Scene {
   private pads: THREE.InstancedMesh;
   private flight: { t: number; a: number } | null = null;
   private yaw = Math.PI / 4;
+  /** Uhr der Partie in Sekunden, bestimmt die Tageszeit */
+  clock = 0;
+  private hemi: THREE.HemisphereLight;
+  private fire: Fire;
+  private brazier: Batch;
+  private glow = new Uint8Array(4); private glowTex: THREE.DataTexture | null = null; private glowAt = 0;
+  private lights: number[] = [];
+  private blazes: { x: number; z: number; r: number; until: number }[] = [];
+  private dead: { m: string; x: number; z: number; dir: number; team: number; t: number; f: number; side: number }[] = [];
+  private falling: { m: string; x: number; z: number; ry: number; team: number; t: number; h: number; size: number }[] = [];
+  private shadeMap = new Uint8Array(1);
   shake = 0;
   /** Blick aus den Augen einer Figur statt von oben. Winkel in Bogenmaß, yaw wie Unit.dir, h = Augenhöhe über dem Boden */
   eye: { x: number; z: number; h: number; yaw: number; pitch: number; roll: number } | null = null;
@@ -378,7 +425,8 @@ export class Scene {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.scene.background = new THREE.Color(0.03, 0.04, 0.055);
-    this.scene.add(new THREE.HemisphereLight("#9fbbe8", "#565a68", 1.35));
+    this.hemi = new THREE.HemisphereLight("#9fbbe8", "#565a68", 1.35);
+    this.scene.add(this.hemi);
     this.sun = new THREE.DirectionalLight("#ffd9ae", 3.7);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
@@ -397,14 +445,18 @@ export class Scene {
     this.gift = this.batch(giftModel().build(), 20);
     this.sleigh = this.batch(sleighModel().build(), 1);
     this.banner = this.batch(bannerModel().build(), 200);
+    this.brazier = this.batch(brazierModel().build(), 160);
+    this.fire = new Fire(this.u);
+    this.scene.add(this.fire.mesh);
     this.ornaments = this.batch(ornamentsModel(8).build(), 6);
 
     // Partikel
     for (const [n, k] of [["position", 3], ["aCol", 4], ["aSize", 1]] as [string, number][]) this.pGeo.setAttribute(n, new THREE.BufferAttribute(new Float32Array(MAXP * k), k).setUsage(THREE.DynamicDrawUsage));
+    // Leuchtende Teilchen haben negative Deckkraft: sie werden addiert statt gemischt, im selben Zeichenaufruf
     const pm = new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, uniforms: { uScale: { value: 500 } },
+      transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, uniforms: { uScale: { value: 500 } },
       vertexShader: "attribute vec4 aCol; attribute float aSize; varying vec4 vC; uniform float uScale; void main(){ vC=aCol; vec4 p=modelViewMatrix*vec4(position,1.); gl_Position=projectionMatrix*p; gl_PointSize=aSize*uScale/-p.z; }",
-      fragmentShader: "varying vec4 vC; void main(){ float d=length(gl_PointCoord-.5)*2.; if(d>1.) discard; gl_FragColor=vec4(vC.rgb, vC.a*smoothstep(1.,.35,d)); }",
+      fragmentShader: "varying vec4 vC; void main(){ float d=length(gl_PointCoord-.5)*2.; if(d>1.) discard; float a=abs(vC.a)*smoothstep(1.,vC.a<0.?0.:.2,d); gl_FragColor=vec4(vC.rgb*a, vC.a<0.?0.:a); }",
     });
     const pts = new THREE.Points(this.pGeo, pm); pts.frustumCulled = false; pts.renderOrder = 3; pts.name = "puffs";
     this.scene.add(pts);
@@ -425,7 +477,8 @@ export class Scene {
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(150, 24, 12), new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false,
       vertexShader: "varying float vY; void main(){ vY=normalize(position).y; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }",
-      fragmentShader: "varying float vY; void main(){ vec3 c=mix(vec3(.62,.50,.46),vec3(.36,.43,.55),smoothstep(0.,.16,vY)); c=mix(c,vec3(.09,.14,.27),smoothstep(.12,.75,vY)); gl_FragColor=vec4(c,1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}",
+      uniforms: { uHaze: this.u.uHaze, uNight: this.u.uNight },
+      fragmentShader: "uniform vec3 uHaze; uniform float uNight; varying float vY; void main(){ vec3 c=mix(mix(vec3(.62,.50,.46),uHaze*.8,uNight),uHaze,smoothstep(0.,.16,vY)); c=mix(c,mix(vec3(.09,.14,.27),vec3(.02,.03,.08),uNight),smoothstep(.12,.75,vY)); gl_FragColor=vec4(c,1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}",
     }));
     this.sky.visible = false; this.sky.renderOrder = -1; this.sky.frustumCulled = false;
     this.scene.add(this.sky);
@@ -457,20 +510,15 @@ export class Scene {
     this.scene.add(this.bars);
   }
 
-  setAssets(a: Assets): void {
-    this.a = a;
-    const add = (n: string, cap: number, o: ModelOpt) => { const b = new ModelBatch(a, n, cap, this.u, o); this.models[n] = b; for (const m of b.meshes) this.scene.add(m); };
+  /** Grundpaket: Natur, Palisade, Belagerung und was allen gehört */
+  setAssets(p: Pack): void {
+    this.a = { models: { ...p.models }, geo: { ...p.geo }, bones: { ...p.bones }, ground: p.tex.ground };
+    const add = (n: string, cap: number, o: ModelOpt) => this.add(n, cap, o);
     const man: ModelOpt = { skin: true, snow: 0, relief: 0, shine: 0.16 };
-    for (const n of ["villager", "villagerF", "villager2", "villagerF2", "villager3", "villagerF3", "captain", "captain2", "captain3", "healer"]) add(n, 420, man);
-    for (const n of ["spear", "archer", "spear1", "spear2", "spear3", "archer2", "archer3", "sword2", "sword3", "skirm", "skirm2", "skirm3", "crossbow"]) add(n, 600, man);
-    for (const n of ["knight", "scout", "knight3", "scout2", "horsearcher"]) add(n, 260, man);
-    add("elephant", 90, man); add("trader", 90, man); add("ram", 80, { ...man, shine: 0.05 });
-    add("catapult", 80, { ...man, shine: 0.05 });
-    const house: ModelOpt = { skin: false, snow: 0.92, relief: 0.05, build: true, shine: 0.04 };
-    for (const n of ["tc1", "tc3", "house1", "house2", "depot", "barracks", "range", "stable", "workshop", "smithy", "tower", "t2_tower", "t3_tower", "castle", "market", "temple"]) add(n, 90, house);
-    for (const k of [1, 2, 3]) { const w = { ...house, snow: k === 1 ? 0.35 : 0.8 }; add(`w${k}_wall`, 1200, w); add(`w${k}_post`, 500, w); add(`w${k}_gate`, 40, w); add(`w${k}_gate_open`, 40, w); }
-    for (const n in a.models) if (/^a[123]_/.test(n)) add(n, 90, { ...house, snow: 0.8 });
-    add("farm", 120, { ...house, snow: 0.25, relief: 0 });
+    add("crossbow", 600, man); add("horsearcher", 260, man); add("healer", 200, man);
+    add("elephant", 90, man); add("trader", 90, man); add("ram", 80, { ...man, shine: 0.05 }); add("catapult", 80, { ...man, shine: 0.05 });
+    for (const [n, cap] of [["wall", 1200], ["post", 500], ["gate", 40], ["gate_open", 40]] as [string, number][]) add("w1_" + n, cap, { ...HOUSE, snow: 0.35 });
+    add("farm", 120, { ...HOUSE, snow: 0.25, relief: 0 });
     const tree: ModelOpt = { skin: false, snow: 0.12, relief: 0, leaf: true, shine: 0 };
     for (const n of ["tree0", "tree1", "tree2"]) add(n, n === "tree2" ? 700 : 1500, tree);
     add("bush", 160, { ...tree, snow: 0.5 });
@@ -478,6 +526,26 @@ export class Scene {
     for (const n of ["mine1", "mine2"]) add(n, 120, { ...rock, snow: 0.05, ore: true });
     for (const n of ["rock1", "rock2"]) add(n, 200, rock);
     add("arrow", 400, { ...rock, snow: 0, relief: 0 }); add("stone", 40, { ...rock, snow: 0.2 });
+  }
+  /** Paket einer Fraktion dazunehmen, auch mitten in der Partie */
+  addPack(f: number, p: Pack): void {
+    if (this.packs.includes(f)) return;
+    for (const n in p.models) {
+      const id = `f${f}_${n}`;
+      this.a.models[id] = p.models[n]; this.a.geo[id] = p.geo[n];
+      if (p.bones[n]) this.a.bones[id] = p.bones[n];
+      if (p.models[n].clips) this.add(id, /^(spear|sword|archer|skirm)/.test(n) ? 420 : 200, { skin: true, snow: 0, relief: 0, shine: 0.16 });
+      else this.add(id, /_wall/.test(n) ? 900 : /_post/.test(n) ? 400 : 60, { ...HOUSE, snow: /^w/.test(n) ? 0.7 : 0.86 });
+    }
+    this.packs.push(f);
+  }
+  hasPack(f: number): boolean { return this.packs.includes(f); }
+  private add(n: string, cap: number, o: ModelOpt): void { const b = new ModelBatch(this.a, n, cap, this.u, o); this.models[n] = b; for (const m of b.meshes) this.scene.add(m); }
+  /** Modell der Fraktion. Ist ihr Paket noch unterwegs, springt ein anderes Volk ein */
+  private name(f: number, n: string): string {
+    if (this.a.models[`f${f}_${n}`]) return `f${f}_${n}`;
+    for (const p of this.packs) if (this.a.models[`f${p}_${n}`]) return `f${p}_${n}`;
+    return this.a.models[n] ? n : "w1_post";
   }
 
   private batch(g: THREE.BufferGeometry, cap: number, building = false): Batch {
@@ -493,7 +561,7 @@ export class Scene {
     if (this.root) { this.scene.remove(this.root); this.root.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); }); }
     this.root = new THREE.Group();
     this.scene.add(this.root);
-    this.puffs = []; this.shots = []; this.flight = null;
+    this.puffs = []; this.shots = []; this.flight = null; this.blazes = []; this.dead = []; this.falling = [];
 
     const pad = this.pad, n = size + pad * 2 + 1;
     this.hs = n;
@@ -542,9 +610,15 @@ export class Scene {
     this.wear = new Uint8Array(size * size);
     for (const st of starts) this.tread(st.x, st.y, 4.6, 230);
     this.wearTex?.dispose();
-    this.wearTex = new THREE.DataTexture(this.wear, size, size, THREE.RedFormat);
+    this.shadeMap = new Uint8Array(size * size);
+    this.wearTex = new THREE.DataTexture(new Uint8Array(size * size * 2), size, size, THREE.RGFormat);
     this.wearTex.magFilter = this.wearTex.minFilter = THREE.LinearFilter; this.wearTex.unpackAlignment = 1; this.wearTex.needsUpdate = true;
     this.uWear.value = this.wearTex;
+    this.glow = new Uint8Array(size * size * 4);
+    this.glowTex?.dispose();
+    this.glowTex = new THREE.DataTexture(this.glow, size, size, THREE.RGBAFormat);
+    this.glowTex.magFilter = this.glowTex.minFilter = THREE.LinearFilter; this.glowTex.needsUpdate = true;
+    this.u.uGlow.value = this.glowTex;
     const mesh = new THREE.Mesh(g, this.groundMaterial());
     mesh.receiveShadow = true;
     this.root.add(mesh);
@@ -562,6 +636,7 @@ export class Scene {
     this.nodes.clear();
     for (const [id, t, x, y] of nodes) this.nodes.set(id, { t, x, y });
     this.nodesDirty = true;
+    this.shade([]);
     this.fogCur = new Float32Array(size * size);
     this.fogTex?.dispose();
     this.fogTex = new THREE.DataTexture(new Uint8Array(size * size), size, size, THREE.RedFormat);
@@ -579,19 +654,36 @@ export class Scene {
       if (d < 1) { const k = j * s + i; this.wear[k] = Math.min(255, Math.max(this.wear[k], r > 1 ? amount * (1 - d * d) : 0) + (r > 1 ? 0 : amount)); }
     }
   }
-  wearChanged(): void { if (this.wearTex) this.wearTex.needsUpdate = true; }
+  wearChanged(): void {
+    if (!this.wearTex) return;
+    const d = this.wearTex.image.data as Uint8Array, w = this.wear, q = this.shadeMap;
+    for (let i = 0; i < w.length; i++) { d[i * 2] = w[i]; d[i * 2 + 1] = q[i]; }
+    this.wearTex.needsUpdate = true;
+  }
+  /** Weicher Schatten am Fuß von Gebäuden und unter Bäumen */
+  shade(list: Iterable<{ tx: number; ty: number; size: number; t: BuildingType }>): void {
+    const s = this.size, a = new Float32Array(s * s), out = this.shadeMap;
+    for (const n of this.nodes.values()) a[n.y * s + n.x] = n.t === 0 ? 0.62 : 0.4;
+    for (const b of list) if (b.t !== "farm") for (let y = b.ty; y < b.ty + b.size; y++) for (let x = b.tx; x < b.tx + b.size; x++) if (x >= 0 && y >= 0 && x < s && y < s) a[y * s + x] = 1;
+    for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) {
+      let v = a[y * s + x] * 0.4;
+      for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if ((i || j) && x + i >= 0 && y + j >= 0 && x + i < s && y + j < s) v += a[(y + j) * s + x + i] * (i && j ? 0.06 : 0.09);
+      out[y * s + x] = Math.min(255, v * 255);
+    }
+    this.wearChanged();
+  }
 
   private groundMaterial(): THREE.Material {
     const mat = new THREE.MeshPhongMaterial({ specular: new THREE.Color(0.1, 0.11, 0.13), shininess: 26 });
     mat.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, this.u, { uGround: { value: this.a.tex.ground }, uWear: this.uWear });
-      sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute vec4 wA, wB; varying vec4 vA, vB; varying vec3 vWorld;")
-        .replace("#include <project_vertex>", "#include <project_vertex>\nvA = wA; vB = wB; vWorld = transformed;");
+      Object.assign(sh.uniforms, this.u, { uGround: { value: this.a.ground }, uWear: this.uWear });
+      sh.vertexShader = sh.vertexShader.replace("#include <common>", `#include <common>\nattribute vec4 wA, wB; varying vec4 vA, vB; ${MOOD_VARY}`)
+        .replace("#include <project_vertex>", "#include <project_vertex>\nvA = wA; vB = wB; vWorld = transformed;" + MOOD_V);
       sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>
         precision highp sampler2DArray;
-        varying vec4 vA, vB; varying vec3 vWorld;
-        uniform sampler2DArray uGround; uniform sampler2D uFog, uWear; uniform float uSize, uFogOn, uTime;
-        float gLum, gIce;
+        varying vec4 vA, vB; ${MOOD_VARY}
+        uniform sampler2DArray uGround; uniform sampler2D uWear; ${MOOD_IN}
+        float gLum, gIce, gOcc;
         ${RELIEF}
         vec3 sum; float wsum;
         void ground(float l, float w, vec2 uv, vec2 dx, vec2 dy) {
@@ -604,8 +696,9 @@ export class Scene {
         .replace("#include <color_fragment>", `
         vec2 uv = vWorld.xz * .19; vec2 uv2 = mat2(.8, -.6, .6, .8) * uv;
         vec2 dx = dFdx(uv), dy = dFdy(uv), ex = dFdx(uv2), ey = dFdy(uv2);
-        float worn = texture2D(uWear, vWorld.xz / uSize).r;
-        if (vWorld.x < 0. || vWorld.z < 0. || vWorld.x > uSize || vWorld.z > uSize) worn = 0.;
+        vec2 wo = texture2D(uWear, vWorld.xz / uSize).rg;
+        if (vWorld.x < 0. || vWorld.z < 0. || vWorld.x > uSize || vWorld.z > uSize) wo = vec2(0.);
+        float worn = wo.x; gOcc = wo.y;
         sum = vec3(0.); wsum = 1e-5;
         ground(0., max(vA.x - worn * .85, 0.), uv, dx, dy); ground(1., vA.y * (1. - worn), uv2, ex, ey); ground(2., vA.z, uv2 * vec2(1., 1.), ex, ey);
         ground(3., vA.w + max(worn - .45, 0.) * 2.6, uv * 1.6, dx * 1.6, dy * 1.6); ground(4., vB.x, uv, dx, dy); ground(5., vB.y, uv * .8, dx * .8, dy * .8);
@@ -617,7 +710,16 @@ export class Scene {
         diffuseColor.rgb *= alb;`)
         .replace("#include <normal_fragment_maps>", "normal = relief(-vViewPosition, normal, gLum, .075);")
         .replace("#include <specularmap_fragment>", "float specularStrength = .5 + gIce * 7.;")
-        .replace("#include <opaque_fragment>", "#include <opaque_fragment>\n" + MOOD);
+        .replace("#include <aomap_fragment>", "reflectedLight.indirectDiffuse *= 1.1 - .72 * gOcc; reflectedLight.directDiffuse *= 1. - .22 * gOcc;")
+        .replace("#include <opaque_fragment>", `#include <opaque_fragment>
+        // Eis spiegelt den Himmel, Schnee glitzert, wenn man nah genug ist
+        vec3 vd = normalize(vViewPosition);
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, uHaze * 1.25 + vec3(.05, .07, .1), gIce * (.14 + .5 * pow(1. - clamp(dot(normal, vd), 0., 1.), 2.)));
+        float gd = length(vViewPosition);
+        if (gd < 34. && gLum > .45) {
+          vec2 gq = floor(vWorld.xz * 19.); float gh = fract(sin(dot(gq, vec2(12.9898, 78.233))) * 43758.5453);
+          gl_FragColor.rgb += step(.985, gh) * smoothstep(.86, 1., fract(gh * 91. + dot(vd, vec3(9., 5., 7.)))) * (1. - gd / 34.) * (1. - gOcc) * vec3(1.1, 1.15, 1.3);
+        }` + MOOD);
     };
     mat.customProgramCacheKey = () => "ground";
     return mat;
@@ -631,7 +733,7 @@ export class Scene {
 
   /** Neuer Bewuchs auf demselben Gelände, viel billiger als loadMap */
   plant(nodes: number[][]): void {
-    this.nodes.clear(); this.shots = []; this.puffs = [];
+    this.nodes.clear(); this.shots = []; this.puffs = []; this.dead = []; this.falling = []; this.blazes = [];
     for (const [id, t, x, y] of nodes) this.nodes.set(id, { t, x, y });
     this.nodesDirty = true;
   }
@@ -680,6 +782,7 @@ export class Scene {
       } else if (n.t === 1) M.bush.add(x, y - 0.03, z, r * 6.28, 1.05 + r2 * 0.25, tint, 1, 1, 0, 0);
       else M[id % 2 ? "mine1" : "mine2"].add(x, y - 0.04, z, r * 6.28, 0.95 + r2 * 0.25, tint, 1, 1, 0, 0, 1.25);
     }
+    this.stones = this.stones.filter((q) => !q.until || q.until > this.time);
     for (const q of this.stones) {
       if (Math.abs(q.x - this.target.x) > reach || Math.abs(q.y - this.target.z) > reach) continue;
       const ix = q.x | 0, iy = q.y | 0;
@@ -692,7 +795,7 @@ export class Scene {
   // ---------- Pro Bild ----------
   beginFrame(): void {
     for (const k in this.models) if (!/^(tree|bush|mine|rock|arrow|stone)/.test(k)) this.models[k].begin();
-    this.banner.begin(); this.ornaments.begin();
+    this.banner.begin(); this.ornaments.begin(); this.brazier.begin(); this.fire.begin(); this.lights.length = 0;
     this.scaf.begin(); this.gift.begin(); this.big.length = 0;
     this.ringN = 0; this.padN = 0; this.beamN = 0; this.barN = 0;
   }
@@ -724,56 +827,151 @@ export class Scene {
     this.troops = 0;
   }
 
-  unit(t: UnitType, age: number, id: number, x: number, z: number, dir: number, team: number, clip: string, p: number, men: number): void {
+  unit(t: UnitType, age: number, id: number, x: number, z: number, dir: number, team: number, clip: string, p: number, men: number, f = 0): void {
     const put = (model: string, px: number, pz: number, off: number, s: number, d: number) => {
-      const c = this.a.models[model].clips!, [start, n] = c[clip] ?? c.idle, f = ((((p + off) % 1) + 1) % 1) * n, i = Math.floor(f);
-      this.models[model].add(px, this.height(px, pz), pz, -d, s, this.teams[team], start + i, start + ((i + 1) % n), f - i, 0);
+      const c = this.a.models[model].clips!, [start, n] = c[clip] ?? c.idle, q = ((((p + off) % 1) + 1) % 1) * n, i = Math.floor(q);
+      this.models[model].add(px, this.height(px, pz), pz, -d, s, this.teams[team], start + i, start + ((i + 1) % n), q - i, 0);
     };
     const jit = (id * 0.618) % 1;
     this.troops++;
     if (this.crowd > 1) men = Math.min(men, this.crowd > 2 ? 1 : 2);
-    if (t === "villager") put((id % 2 ? "villager" : "villagerF") + (age === 2 || age === 3 ? age : ""), x, z, jit, 1.16 + jit * 0.06, dir);
+    if (t === "villager") put(this.name(f, soldierModel(t, age, id)), x, z, jit, 1.16 + jit * 0.06, dir);
     else if (CLASS[t] === "foot" || CLASS[t] === "shot") {
       const c = Math.cos(dir), q = Math.sin(dir);
       const spots = CLASS[t] === "foot" ? [[0.24, 0], [-0.19, 0.31], [-0.19, -0.31]] : [[0.12, 0.24], [0.12, -0.24], [-0.24, 0]];
       const one = this.quality === 0 || this.crowd > 2;
       for (let k = 0; k < Math.min(men, one ? 1 : 3); k++) {
         const [a, b] = one ? [0, 0] : spots[k], j = ((id * 7 + k * 13) % 10) * 0.006;
-        put(soldierModel(t, age, k === 0), x + c * (a + j) - q * b, z + q * (a + j) + c * b, jit + k * (clip === "attack" ? 0.12 : 0.31), 1.08 + j, dir + (j - 0.03) * 3);
+        put(this.name(f, soldierModel(t, age)), x + c * (a + j) - q * b, z + q * (a + j) + c * b, jit + k * (clip === "attack" ? 0.12 : 0.31), 1.08 + j, dir + (j - 0.03) * 3);
       }
-    } else put(soldierModel(t, age, false), x, z, t === "catapult" || t === "ram" ? 0 : jit, 1.1, dir);
+    } else put(this.name(f, soldierModel(t, age)), x, z, t === "catapult" || t === "ram" ? 0 : jit, 1.1, dir);
   }
   /** Die Figur, in deren Kopf die Kamera steckt: dasselbe Modell wie sonst, aber allein und genau an der Stelle.
    *  Liefert, wo ihr Kopf gerade ist: nach vorn, zur Seite und über dem Boden */
-  self(t: UnitType, age: number, x: number, z: number, dir: number, team: number, clip: string, p: number): { ahead: number; side: number; up: number } {
-    const s = 1.12, name = t === "villager" ? "villager" + (age === 2 || age === 3 ? age : "") : soldierModel(t, age, true);
+  self(t: UnitType, age: number, x: number, z: number, dir: number, team: number, clip: string, p: number, fc = 0): { ahead: number; side: number; up: number } {
+    const s = 1.12, name = this.name(fc, soldierModel(t, age));
     const c = this.a.models[name].clips!, [start, n] = c[clip] ?? c.idle, f = (((p % 1) + 1) % 1) * n, i = Math.floor(f);
     this.models[name].add(x, this.height(x, z), z, -dir, s, this.teams[team], start + i, start + ((i + 1) % n), f - i, 0);
     if (UNITS[t].siege) return t === "ram" ? { ahead: -1.1, side: 0, up: 2.5 } : { ahead: -1.7, side: 0.25, up: 1.7 };
     const a = headAt(this.a, name, start + i), b = headAt(this.a, name, start + ((i + 1) % n)), k = f - i;
     return { ahead: (a[0] + (b[0] - a[0]) * k) * s, side: (a[2] + (b[2] - a[2]) * k) * s, up: (a[1] + (b[1] - a[1]) * k) * s };
   }
-  building(t: BuildingType, lvl: number, tx: number, ty: number, team: number, prog: number, id = 0, fort = 0): void {
-    const n = BUILDINGS[t].size, x = tx + n / 2, z = ty + n / 2, y = this.height(x, z), col = this.teams[team], h = BUILDING_HEIGHT[t];
+  building(t: BuildingType, lvl: number, tx: number, ty: number, team: number, prog: number, id = 0, fort = 0, f = 0): void {
+    const n = BUILDINGS[t].size, x = tx + n / 2, z = ty + n / 2, y = this.height(x, z), col = this.teams[team];
     if (t === "wonder") {
       const s = 2.55 * Math.max(0.12, prog);
       this.big.push({ x, y, z, s });
-      if (prog >= 1) this.ornaments.add(x, y, z, 0, 1, col);
+      if (prog >= 1) { this.ornaments.add(x, y, z, 0, 1, col); this.light(x, z, 8, 0.7); }
       else this.scaf.add(x, y - 0.1, z, 0, n * 0.8, this.white, 0, 0, -1, 0, 5);
     } else {
-      const m = buildingModel(this.a, t, lvl, id, fort);
+      const m = this.name(f, buildingModel(t, lvl, id, fort)), h = this.a.models[m].hi[1];
       this.models[m].add(x, y, z, t === "house" && id % 2 ? Math.PI / 2 : 0, 1, col, prog, h);
-      if (prog < 1 && t !== "farm") this.scaf.add(x, y - 0.1, z, 0, n * 0.96, this.white, 0, 0, -1, 0, h * 0.8);
+      if (prog < 1 && t !== "farm") this.scaf.add(x, y - 0.1, z, 0, n * 0.96, this.white, 0, 0, -1, 0, Math.min(3, h) * 0.8);
     }
-    if (t !== "farm" && prog >= 1) {
-      const k = n / 2 - 0.12, big = n >= 3 ? 0.92 : 0.6;
-      this.banner.add(x + k, this.height(x + k, z + k), z + k, -Math.PI / 4, big, col);
-      if (t === "tc" || t === "wonder") for (const [a, b] of [[k, -k], [-k, k]]) this.banner.add(x + a, this.height(x + a, z + b), z + b, -Math.PI / 4, big, col);
-    }
+    if (t === "farm" || prog < 1) return;
+    const k = n / 2 - 0.12, big = n >= 3 ? 0.92 : 0.6, night = this.u.uNight.value;
+    this.banner.add(x + k, this.height(x + k, z + k), z + k, -Math.PI / 4, big, col);
+    if (t === "tc" || t === "wonder" || t === "castle") for (const [a, b] of [[k, -k], [-k, k]]) this.banner.add(x + a, this.height(x + a, z + b), z + b, -Math.PI / 4, big, col);
+    // Feuerschalen vor wichtigen Bauten, nachts Licht aus Türen und Fenstern
+    if (t === "tc" || t === "barracks" || t === "castle" || t === "temple") { this.torch(x + k * 0.45, z + k + 0.18, id); this.torch(x + k + 0.18, z + k * 0.45, id + 3); }
+    else if (t === "smithy") { this.light(x, z + 0.8, 3.4, 0.35 + night * 0.4); }
+    else if (t !== "tower" && night > 0.05) this.light(x + k * 0.6, z + k * 0.6, n * 0.8 + 1, night * 0.42);
   }
+  /** Feuerschale mit Flamme, Schein und Licht */
+  torch(x: number, z: number, seed: number, s = 1): void {
+    const y = this.height(x, z);
+    this.brazier.add(x, y, z, seed, s, this.white);
+    this.flame(x, y + 0.42 * s, z, 0.42 * s, seed);
+  }
+  flame(x: number, y: number, z: number, size: number, seed: number, lit = true): void {
+    const night = this.u.uNight.value;
+    this.fire.add(x, y, z, size, seed, 0);
+    if (!lit) return;
+    this.fire.add(x, y + size * 0.4, z, size * (2.4 + night * 1.2), seed, 1);
+    this.light(x, z, 2.2 + size * 2.4, (0.22 + 0.55 * night) * Math.min(1.4, 0.7 + size * 0.6) * (0.88 + 0.12 * Math.sin(this.time * 11 + seed * 7)));
+  }
+  /** Licht auf Boden, Mauern und Figuren in der Nähe */
+  light(x: number, z: number, r: number, power: number): void { if (this.lights.length < 4 * 160) this.lights.push(x, z, r, power); }
+  private paintLights(): void {
+    if (this.time - this.glowAt < 0.07 || !this.glowTex) return;
+    this.glowAt = this.time;
+    const g = this.glow, s = this.size, L = this.lights;
+    g.fill(0);
+    for (let q = 0; q < L.length; q += 4) {
+      const x = L[q], z = L[q + 1], r = L[q + 2], p = L[q + 3] * 255;
+      for (let j = Math.max(0, Math.floor(z - r)); j <= Math.min(s - 1, z + r); j++) for (let i = Math.max(0, Math.floor(x - r)); i <= Math.min(s - 1, x + r); i++) {
+        const d = ((i + 0.5 - x) ** 2 + (j + 0.5 - z) ** 2) / (r * r);
+        if (d >= 1) continue;
+        const v = p * (1 - d) ** 2, k = (j * s + i) * 4;
+        const n = g[k] + v * (1 - g[k] / 255); // viele Feuer nebeneinander sättigen weich
+        g[k] = n; g[k + 1] = n * 0.46; g[k + 2] = n * 0.13;
+      }
+    }
+    this.glowTex.needsUpdate = true;
+  }
+  /** Brennendes Gebäude: Flammen verteilt über die Grundfläche */
+  burning(x: number, z: number, size: number, h: number, id: number, power: number, lit = true): void {
+    const n = Math.max(1, Math.round(Math.min(7, size * 1.7) * power)), y = this.height(x, z);
+    for (let k = 0; k < n; k++) {
+      const a = id * 1.7 + k * 2.4, q = size * 0.36 * Math.sqrt((k + 0.6) / n), up = h * (0.35 + 0.5 * ((k * 0.618 + id * 0.37) % 1));
+      this.flame(x + Math.cos(a) * q, y + up, z + Math.sin(a) * q, 0.55 + 0.5 * ((k * 0.41 + id * 0.13) % 1), id + k, lit && k % 2 === 0);
+    }
+    if (Math.random() < 0.1 * n) this.puff(x + (Math.random() - 0.5) * size * 0.6, y + h, z + (Math.random() - 0.5) * size * 0.6, { vx: 0.3, vy: 1.1, max: 2.4, size: 0.4, grow: 0.55, r: 0.13, g: 0.12, b: 0.12, a: 0.5 });
+    if (Math.random() < 0.2 * n) this.ember(x + (Math.random() - 0.5) * size * 0.7, y + h * 0.6, z + (Math.random() - 0.5) * size * 0.7);
+  }
+  ember(x: number, y: number, z: number): void { this.puff(x, y, z, { vx: (Math.random() - 0.3) * 0.8, vy: 2.2 + Math.random(), vz: (Math.random() - 0.5) * 0.8, max: 0.9 + Math.random() * 0.6, size: 0.05 + Math.random() * 0.04, r: 1, g: 0.55, b: 0.15, a: 1, lit: true }); }
+  /** Brennender Boden nach einem Brandgeschoss */
+  blaze(x: number, z: number, r: number, sec: number): void { if (this.blazes.length < 40) this.blazes.push({ x, z, r, until: this.time + sec }); }
+
+  /** Gefallene kippen um und bleiben kurz im Schnee liegen */
+  fell(t: UnitType, age: number, f: number, x: number, z: number, dir: number, team: number, id: number): void {
+    if (this.dead.length > 60 || UNITS[t].siege || t === "trader") return;
+    const m = this.name(f, soldierModel(t, age, id)), c = this.a.models[m].clips!, [start, n] = c.attack ?? c.idle;
+    this.dead.push({ m, x, z, dir, team, t: 0, f: start + (id % n), side: id % 2 ? 1 : -1 });
+  }
+  /** Gebäude stürzt ein: absacken, kippen, Staub, danach liegen Trümmer */
+  collapse(t: BuildingType, lvl: number, id: number, fort: number, f: number, x: number, z: number, team: number): void {
+    if (t === "farm" || t === "wonder" || this.falling.length > 24) return;
+    const m = this.name(f, buildingModel(t, lvl, id, fort)), size = BUILDINGS[t].size;
+    if (t !== "wall" && t !== "gate") this.falling.push({ m, x, z, ry: t === "house" && id % 2 ? Math.PI / 2 : 0, team, t: 0, h: this.a.models[m].hi[1], size });
+    for (let k = 0; k < size * 3 && this.stones.length < 900; k++) this.stones.push({ x: x + (Math.random() - 0.5) * size, y: z + (Math.random() - 0.5) * size, r: Math.random() * 6, k: k * 7 + 3, until: this.time + 40 });
+    this.nodesDirty = true;
+  }
+  private fallen(dt: number): void {
+    const life = this.crowd > 1 ? 4 : 9;
+    this.dead = this.dead.filter((d) => {
+      d.t += dt;
+      if (d.t > life || !this.inView(d.x, d.z)) return d.t <= life;
+      const k = Math.min(1, d.t / 0.55), y = this.height(d.x, d.z) + 0.06 - Math.max(0, d.t - life + 1.5) * 0.35;
+      this.eul.set(d.side * k * k * 1.5, -d.dir, 0, "YXZ");
+      this.models[d.m].addMatrix(this.mat4.compose(this.v3.set(d.x, y, d.z), this.qt.setFromEuler(this.eul), this.s3.setScalar(1.1)), this.teams[d.team], d.f, d.f);
+      return true;
+    });
+    this.falling = this.falling.filter((b) => {
+      b.t += dt;
+      const k = b.t / 1.5, y = this.height(b.x, b.z);
+      if (k >= 1) return false;
+      this.eul.set(k * k * 0.16, b.ry, k * k * 0.12, "YXZ");
+      this.models[b.m].addMatrix(this.mat4.compose(this.v3.set(b.x + Math.sin(b.t * 40) * 0.03, y - k * k * b.h * 1.05, b.z), this.qt.setFromEuler(this.eul), this.s3.setScalar(1)), this.teams[b.team], 1, 1);
+      for (let q = 0; q < 2; q++) this.puff(b.x + (Math.random() - 0.5) * b.size, y + 0.2, b.z + (Math.random() - 0.5) * b.size, { vx: (Math.random() - 0.5) * 1.6, vz: (Math.random() - 0.5) * 1.6, vy: 0.5, max: 1.6, size: 0.5, grow: 0.9, r: 0.62, g: 0.6, b: 0.6, a: 0.45 });
+      return true;
+    });
+    this.blazes = this.blazes.filter((b) => {
+      const left = b.until - this.time;
+      if (left <= 0) return false;
+      const n = Math.round(4 + b.r * 4), k = Math.min(1, left * 0.8);
+      for (let q = 0; q < n; q++) { const a = q * 2.4 + b.x, d = b.r * Math.sqrt((q + 0.5) / n), x = b.x + Math.cos(a) * d, z = b.z + Math.sin(a) * d; this.flame(x, this.height(x, z), z, (0.45 + 0.3 * ((q * 0.37) % 1)) * k, q + b.x, q % 4 === 0); }
+      if (Math.random() < 0.25) this.ember(b.x, this.height(b.x, b.z) + 0.3, b.z);
+      return true;
+    });
+  }
+  private eul = new THREE.Euler(); private s3 = new THREE.Vector3();
   /** Mauerteil: Stück zwischen zwei Kacheln, Pfosten oder Tor */
-  rampart(model: string, x: number, z: number, ry: number, len: number, team: number, prog: number): void {
-    this.models[model].add(x, this.height(x, z) - 0.08, z, ry, 1, this.teams[team], prog, this.a.models[model].hi[1], 0, 0, 1, len);
+  rampart(model: string, x: number, z: number, ry: number, len: number, team: number, prog: number, f = 0): void {
+    const m = this.name(f, model), h = this.a.models[m].hi[1], y = this.height(x, z);
+    this.models[m].add(x, y - 0.08, z, ry, 1, this.teams[team], prog, h, 0, 0, 1, len);
+    // Auf Festungsmauern brennen Feuer
+    if (prog >= 1 && model === "w3_post") this.flame(x, y + h - 0.12, z, 0.4, x + z);
   }
   private big: { x: number; y: number; z: number; s: number }[] = [];
   present(x: number, z: number, id: number): void {
@@ -817,7 +1015,6 @@ export class Scene {
     this.shots.push({ x0, y0: this.height(x0, z0) + fromY, z0, x1, y1: this.height(x1, z1) + 0.5, z1, t: 0, dur, kind });
   }
   fly(a: number): void { this.flight = { t: 0, a }; }
-  onImpact: (x: number, z: number, kind: number) => void = () => {};
 
   private effects(dt: number): void {
     const M = this.models; M.arrow.begin(); M.stone.begin(); this.sleigh.begin();
@@ -825,13 +1022,17 @@ export class Scene {
       s.t += dt;
       const p = s.t / s.dur;
       if (p >= 1) {
-        if (s.kind) { this.burst(s.x1, s.z1, 14, [0.86, 0.88, 0.92], 1.9); this.burst(s.x1, s.z1, 14, [0.32, 0.26, 0.2], 1.6); this.shake = Math.max(this.shake, 0.12); }
-        this.onImpact(s.x1, s.z1, s.kind);
+        if (s.kind & 1) { this.burst(s.x1, s.z1, 14, [0.86, 0.88, 0.92], 1.9); this.burst(s.x1, s.z1, 14, [0.32, 0.26, 0.2], 1.6); this.shake = Math.max(this.shake, 0.12); }
+        if (s.kind & 2) for (let q = 0; q < (s.kind & 1 ? 14 : 3); q++) this.ember(s.x1 + (Math.random() - 0.5) * 0.5, s.y1 - 0.1, s.z1 + (Math.random() - 0.5) * 0.5);
         return false;
       }
-      const d = Math.hypot(s.x1 - s.x0, s.z1 - s.z0), arc = s.kind ? d * 0.45 : d * 0.12;
+      const d = Math.hypot(s.x1 - s.x0, s.z1 - s.z0), arc = s.kind & 1 ? d * 0.45 : d * 0.12;
       const x = s.x0 + (s.x1 - s.x0) * p, z = s.z0 + (s.z1 - s.z0) * p, y = s.y0 + (s.y1 - s.y0) * p + Math.sin(p * Math.PI) * arc;
-      if (s.kind) { M.stone.add(x, y, z, p * 5, 1.1, this.white); if (Math.random() < 0.6) this.puff(x, y, z, { max: 0.6, size: 0.16, r: 0.6, g: 0.6, b: 0.62, a: 0.5 }); }
+      if (s.kind & 2) {
+        this.flame(x, y - 0.12, z, s.kind & 1 ? 0.95 : 0.34, s.x0 + s.t, s.kind > 2 || this.shots.length < 40);
+        if (Math.random() < 0.7) this.puff(x, y, z, { grow: -0.15, max: 0.4, size: s.kind & 1 ? 0.42 : 0.13, r: 1, g: 0.42, b: 0.1, a: 0.7, lit: true });
+      }
+      if (s.kind & 1) { M.stone.add(x, y, z, p * 5, 1.1, this.white); if (Math.random() < 0.6) this.puff(x, y, z, { max: 0.6, size: 0.16, r: 0.6, g: 0.6, b: 0.62, a: 0.5 }); }
       else {
         this.v3.set(s.x1 - s.x0, Math.cos(p * Math.PI) * arc * Math.PI + s.y1 - s.y0, s.z1 - s.z0).normalize();
         this.qt.setFromUnitVectors(this.upv, this.v3);
@@ -844,7 +1045,7 @@ export class Scene {
       f.t += dt / 9;
       const s = (f.t - 0.5) * 2 * L, x = c + Math.cos(f.a) * s, z = c + Math.sin(f.a) * s, y = 6.5 + Math.sin(f.t * 9) * 0.5 + (f.t - 0.5) ** 2 * 12;
       this.sleigh.add(x, y, z, -f.a, 1.35, this.white, 0, 0, -1, 0, 1.35, Math.cos(f.t * 9) * 0.08);
-      for (let k = 0; k < 2; k++) this.puff(x - Math.cos(f.a) * 2.4 + Math.random() - 0.5, y + 0.4, z - Math.sin(f.a) * 2.4 + Math.random() - 0.5, { vy: -0.5, max: 1.4, size: 0.13, r: 1, g: 0.85, b: 0.4, a: 1 });
+      for (let k = 0; k < 2; k++) this.puff(x - Math.cos(f.a) * 2.4 + Math.random() - 0.5, y + 0.4, z - Math.sin(f.a) * 2.4 + Math.random() - 0.5, { vy: -0.5, max: 1.4, size: 0.13, r: 1, g: 0.85, b: 0.4, a: 1, lit: true });
       if (f.t >= 1) this.flight = null;
     }
     M.arrow.end(); M.stone.end(); this.sleigh.end();
@@ -857,10 +1058,18 @@ export class Scene {
       if (!p.grow) p.vy -= 3.2 * dt;
       p.size += p.grow * dt;
       const k = p.life / p.max;
-      pos.setXYZ(n, p.x, p.y, p.z); col.setXYZW(n, p.r, p.g, p.b, p.a * (1 - k * k)); sz.setX(n++, p.size);
+      pos.setXYZ(n, p.x, p.y, p.z); col.setXYZW(n, p.r, p.g, p.b, p.a * (1 - k * k) * (p.lit ? -1 : 1)); sz.setX(n++, p.size);
     }
     this.pGeo.setDrawRange(0, n);
     pos.needsUpdate = col.needsUpdate = sz.needsUpdate = true;
+  }
+
+  /** Tageszeit: Sonne, Himmelslicht und Ferne laufen mit der Uhr der Partie mit */
+  private daylight(): void {
+    const p = (this.clock / DAY) % 1, i = SKY.findIndex((q) => q.t > p), a = SKY[i - 1], b = SKY[i], k = (p - a.t) / (b.t - a.t);
+    this.sun.color.lerpColors(a.sun, b.sun, k); this.sun.intensity = a.si + (b.si - a.si) * k;
+    this.hemi.color.lerpColors(a.sky, b.sky, k); this.hemi.groundColor.lerpColors(a.low, b.low, k); this.hemi.intensity = a.hi + (b.hi - a.hi) * k;
+    this.u.uHaze.value.lerpColors(a.haze, b.haze, k); this.u.uNight.value = a.night + (b.night - a.night) * k;
   }
 
   // ---------- Kamera ----------
@@ -913,6 +1122,11 @@ export class Scene {
     for (let i = 0; i < 4; i++) { const t = (y - o.y) / d.y; x = o.x + d.x * t; z = o.z + d.z * t; y = this.height(x, z); }
     return { x, y: z };
   }
+  /** Punkt, an dem der Blick durch den Bildschirmpunkt die Höhe y über dem Boden kreuzt */
+  above(px: number, py: number, up: number): { x: number; y: number } {
+    const g = this.ground(px, py), d = this.ray.ray.direction, k = up / -d.y;
+    return { x: g.x - d.x * k, y: g.y - d.z * k };
+  }
   private v3 = new THREE.Vector3(); private qt = new THREE.Quaternion(); private upv = new THREE.Vector3(0, 1, 0); private one = new THREE.Vector3(1.25, 1.25, 1.25);
   screen(x: number, y: number, z: number): { x: number; y: number } {
     this.v3.set(x, this.height(x, z) + y, z).project(this.camera);
@@ -931,6 +1145,7 @@ export class Scene {
     const ratio = Math.min(devicePixelRatio || 1, [1, 1.4, 2][this.quality]);
     this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(w, h, false);
+    this.u.uRes.value.set(this.canvas.width, this.canvas.height);
     this.camera.aspect = w / h;
     // Hochformat: weiter öffnen, damit genug Karte sichtbar bleibt
     this.camera.fov = this.eye ? 64 : w < h ? 44 : 32;
@@ -951,12 +1166,15 @@ export class Scene {
   render(dt: number): void {
     this.time += dt;
     this.u.uTime.value = this.time;
+    this.daylight();
+    this.u.uAir.value.set(this.time * 0.012, this.time * 0.007, this.u.uNight.value, 0);
+    this.fallen(dt);
     this.shake = Math.max(0, this.shake - dt * 0.5);
     if (this.big.length) this.nodesDirty = true;
     this.fillNodes();
     if (this.big.length) { const t = this.models.tree2; for (const b of this.big) t.add(b.x, b.y, b.z, 0.4, b.s, this.white, 1, 1, 0, 0); t.end(); }
     for (const k in this.models) if (!/^(tree|bush|mine|rock|arrow|stone)/.test(k)) this.models[k].end();
-    this.banner.end(); this.ornaments.end();
+    this.banner.end(); this.ornaments.end(); this.brazier.end();
     this.scaf.end(); this.gift.end();
     for (const [im, n] of [[this.rings, this.ringN], [this.pads, this.padN], [this.beams, this.beamN]] as [THREE.InstancedMesh, number][]) {
       im.count = Math.min(n, im.instanceMatrix.count); im.visible = n > 0;
@@ -968,12 +1186,14 @@ export class Scene {
     g.getAttribute("iPos").needsUpdate = true; g.getAttribute("iBar").needsUpdate = true;
     this.sortCrowd();
     this.effects(dt);
+    this.fire.end();
+    this.paintLights();
     this.placeCamera();
     this.renderer.render(this.scene, this.camera);
   }
 
   /** Kleine Bilder der Modelle für Knöpfe und Menüs. Jeder Auftrag zeichnet eines, so lassen sie sich über mehrere Bilder verteilen */
-  portraits(team: number, age: number, walls: number, towers: number, out: Record<string, string>): (() => void)[] {
+  portraits(team: number, age: number, f: number, lvl: { walls: number; towers: number; castles: number }, out: Record<string, string>): (() => void)[] {
     const S = 144, jobs: (() => void)[] = [];
     const sc = new THREE.Scene(), cam = new THREE.PerspectiveCamera(24, 1, 0.1, 60);
     sc.add(new THREE.HemisphereLight("#dbe8ff", "#9c8f9f", 2));
@@ -985,38 +1205,49 @@ export class Scene {
       const r = Math.max(h, w * 1.05) * 0.5;
       cam.position.set(0, h * 0.5 + r * 1.7, r * 4.7); cam.lookAt(0, h * 0.47, 0);
       // In die Ecke der Spielfläche zeichnen und gleich abholen. Das nächste Bild übermalt sie wieder
-      const R = this.renderer, k = R.getPixelRatio(), old = this.u.uFogOn.value, side = Math.min(S, this.canvas.width, this.canvas.height);
-      this.u.uFogOn.value = 0;
+      const R = this.renderer, k = R.getPixelRatio(), old = this.u.uFogOn.value, night = this.u.uNight.value, haze = this.u.uHaze.value.clone(), side = Math.min(S, this.canvas.width, this.canvas.height);
+      this.u.uFogOn.value = 0; this.u.uNight.value = 0; this.u.uAir.value.set(0, 0, 0, 0); this.u.uHaze.value.setRGB(0.36, 0.43, 0.55); this.u.uRes.value.set(side, side);
       R.setViewport(0, 0, side / k, side / k); R.setScissor(0, 0, side / k, side / k); R.setScissorTest(true); R.setClearColor(0, 0);
       R.render(sc, cam);
       pen.clearRect(0, 0, S, S); pen.drawImage(this.canvas, 0, this.canvas.height - side, side, side, 0, 0, S, S);
       out[key] = paper.toDataURL("image/png");
       R.setScissorTest(false); R.setViewport(0, 0, this.canvas.width / k, this.canvas.height / k);
-      this.u.uFogOn.value = old;
+      this.u.uFogOn.value = old; this.u.uNight.value = night; this.u.uHaze.value.copy(haze); this.u.uRes.value.set(this.canvas.width, this.canvas.height);
       sc.remove(...meshes);
     };
-    const model = (key: string, name: string, h: number, w: number, ry: number, clip?: string, at = 0) => { jobs.push(() => {
-      const b = new ModelBatch(this.a, name, 1, this.u, { skin: !!clip, snow: 0.15, relief: 0, shine: 0.2, leaf: name.startsWith("tree") || name === "bush", ore: name === "mine1", build: !clip && (key === "age" || key === "walls" || key === "towers" || !!BUILDINGS[key as BuildingType]) && key !== "wonder" });
+    const model = (key: string, want: string, h: number, w: number, ry: number, clip?: string, at = 0) => { jobs.push(() => {
+      const name = this.name(f, want);
+      const b = new ModelBatch(this.a, name, 1, this.u, { skin: !!clip, snow: 0.15, relief: 0, shine: 0.2, leaf: name.startsWith("tree") || name === "bush", ore: name === "mine1", build: !clip && (key === "age" || key === "walls" || key === "towers" || key === "castles" || !!BUILDINGS[key as BuildingType]) && key !== "wonder" });
       const c = clip ? this.a.models[name].clips![clip][0] + at : 1;
       b.begin(); b.add(0, 0, 0, ry, 1, this.teams[team], c, clip ? c : 9); b.end();
       snap(key, b.meshes, h, w);
       for (const m of b.meshes) { m.geometry.dispose(); m.dispose(); }
     }); };
-    const A = this.a, sol = (t: UnitType) => soldierModel(t, age, true);
-    model("villager", "villager" + (age === 2 || age === 3 ? age : ""), 1.25, 0.8, -0.9, "walk", 3);
+    const tall = (n: string) => this.a.models[this.name(f, n)].hi[1], sol = (t: UnitType) => soldierModel(t, age);
+    model("villager", "villager", 1.25, 0.8, -0.9, "walk", 3);
     model("spear", sol("spear"), 1.4, 0.9, -0.9, "idle"); model("archer", sol("archer"), 1.25, 1, -0.9, "attack", 6);
     model("knight", sol("knight"), 1.9, 1.7, -0.7, "idle"); model("scout", sol("scout"), 1.75, 1.6, -0.7, "idle"); model("catapult", "catapult", 1.3, 2.1, -0.7, "idle");
     model("sword", sol("sword"), 1.4, 1, -0.9, "attack", 4); model("skirm", sol("skirm"), 1.4, 1.1, -0.9, "attack", 5); model("crossbow", "crossbow", 1.35, 1.1, -0.9, "attack", 4); model("healer", "healer", 1.35, 0.9, -0.9, "attack", 5);
     model("horsearcher", "horsearcher", 1.9, 1.7, -0.7, "idle"); model("elephant", "elephant", 2.7, 2.4, -0.7, "idle"); model("ram", "ram", 1.7, 2.2, -0.7, "idle"); model("trader", "trader", 1.3, 1.5, -0.7, "idle");
     for (const t of Object.keys(BUILDINGS) as BuildingType[]) {
       if (t === "wonder") continue;
-      const n = buildingModel(A, t, t === "tc" ? age : Math.max(age, BUILDINGS[t].age), 1, t === "tower" ? towers : walls);
-      model(t, n, Math.max(0.4, A.models[n].hi[1]), BUILDINGS[t].size * 1.08, t === "farm" ? 0.4 : t === "wall" || t === "gate" ? 0.35 : 0);
+      const n = buildingModel(t, t === "tc" ? age : Math.max(age, BUILDINGS[t].age), 1, t === "tower" ? lvl.towers : t === "castle" ? lvl.castles : lvl.walls);
+      model(t, n, Math.max(0.4, tall(n)), BUILDINGS[t].size * 1.08, t === "farm" ? 0.4 : t === "wall" || t === "gate" ? 0.35 : 0);
     }
-    for (const [k, n] of [["walls", `w${Math.min(3, walls + 2)}_gate`], ["towers", `t${Math.min(3, towers + 2)}_tower`]]) model(k, n, A.models[n].hi[1], k === "walls" ? 2.8 : 1.6, 0.35);
-    const next = buildingModel(A, "tc", Math.min(5, age + 1), 1);
-    model("age", next, A.models[next].hi[1], 4.4, 0);
+    for (const [k, n, w] of [["walls", `w${Math.min(3, lvl.walls + 2)}_gate`, 2.8], ["towers", `tower${Math.min(3, lvl.towers + 2)}`, 1.6], ["castles", `castle${Math.min(3, lvl.castles + 2)}`, 4.4]] as [string, string, number][]) model(k, n, tall(n), w, k === "castles" ? 0 : 0.35);
+    const next = buildingModel("tc", Math.min(5, age + 1), 1);
+    model("age", next, tall(next), 4.4, 0);
     model("wonder", "tree2", 3.2, 1.6, 0);
+    // Flammen für Feuerpfeile, Pfeilhagel und Brandgeschosse
+    for (const [k, n] of [["fire", 1], ["volley", 0], ["blaze", 2]] as [string, number][]) jobs.push(() => {
+      const m = new ModelBatch(this.a, n === 2 ? "stone" : "arrow", 3, this.u, { skin: false, snow: 0, relief: 0, shine: 0.1 }), fl = new Fire(this.u);
+      m.begin(); fl.begin();
+      if (n === 2) { m.add(0, 0.2, 0, 0.4, 1.7, this.white); fl.add(0, 0.05, 0.3, 1.1, 1, 0); fl.add(-0.2, 0.1, 0.35, 0.8, 4, 0); }
+      else for (let q = -1; q <= 1; q++) if (n === 0 || !q) { this.eul.set(0, 0, 0.7 + q * 0.3); m.addMatrix(this.mat4.compose(this.v3.set(q * 0.22, 0.45, 0), this.qt.setFromEuler(this.eul), this.s3.setScalar(n ? 2 : 1.6)), this.white); if (n) fl.add(-0.22, 0.6, 0.2, 0.7, 2, 0); }
+      m.end(); fl.end();
+      snap(k, [...m.meshes, fl.mesh], 0.95, 0.95);
+      for (const q of m.meshes) { q.geometry.dispose(); q.dispose(); }
+    });
     for (const [k, g] of [["food", foodModel()], ["wood", woodModel()], ["gold", goldModel()]] as [string, Model][]) jobs.push(() => {
       const b = new Batch(g.build(), 1, this.uMat, null);
       b.begin(); b.add(0, 0, 0, 0.5, 1, this.white); b.end();

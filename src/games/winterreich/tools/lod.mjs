@@ -1,9 +1,11 @@
 // Vereinfachte Fassungen der Figuren und großen Bauten an models.bin anhängen (gleiche Eckpunkte, weniger Dreiecke).
-// Aufruf: node lod.mjs <world-Ordner>   (braucht npm-Paket meshoptimizer)
+// Aufruf: node lod.mjs <Eingabe-Ordner> <Ausgabe-Ordner> <Paket>   (braucht npm-Paket meshoptimizer)
 import { readFileSync, writeFileSync } from "node:fs";
+import { gzipSync } from "node:zlib";
 import { MeshoptSimplifier as M } from "meshoptimizer";
 await M.ready;
-const dir = process.argv[2], man = JSON.parse(readFileSync(dir + "/models.json")), bin = readFileSync(dir + "/models.bin");
+const [, , dir, out, pack] = process.argv, man = JSON.parse(readFileSync(`${dir}/${pack}.json`)), file = readFileSync(`${dir}/${pack}.bin`);
+const cutAt = Math.min(...Object.values(man.tex).flatMap((t) => t.files.map((f) => f[0]))), bin = file.subarray(0, cutAt);
 if (man.lod) throw new Error("schon vereinfacht");
 const st = man.stride, extra = []; let at = Math.ceil(bin.length / 4) * 4, before = 0, after = 0;
 const half = (h) => { const s = h & 0x8000 ? -1 : 1, e = (h >> 10) & 31, f = h & 1023; return e ? s * 2 ** (e - 15) * (1 + f / 1024) : s * 2 ** -14 * (f / 1024); };
@@ -23,15 +25,18 @@ for (const [name, m] of Object.entries(man.models)) {
     }
     for (let i = 0; i < idx.length; i++) idx[i] = V.getUint16(man.off[1] + (p.i[0] + i) * 2, true);
     const target = Math.max(3, Math.round((goal * p.i[1]) / total / 3) * 3 | 0) * 1;
-    let [out] = M.simplify(idx, pos, 3, Math.floor((goal * (p.i[1] / 3)) / total) * 3, 0.2, []);
-    if (out.length > target * 9) { const [s] = M.simplifySloppy(idx, pos, 3, Math.floor((goal * (p.i[1] / 3)) / total) * 3, null, 0.5); if (s.length > 30) out = s; }
-    p.l = [at, out.length]; extra.push([at, Uint16Array.from(out)]); at += Math.ceil(out.length / 2) * 4; sum += out.length / 3;
+    let [slim] = M.simplify(idx, pos, 3, Math.floor((goal * (p.i[1] / 3)) / total) * 3, 0.2, []);
+    if (slim.length > target * 9) { const [s] = M.simplifySloppy(idx, pos, 3, Math.floor((goal * (p.i[1] / 3)) / total) * 3, null, 0.5); if (s.length > 30) slim = s; }
+    p.l = [at, slim.length]; extra.push([at, Uint16Array.from(slim)]); at += Math.ceil(slim.length / 2) * 4; sum += slim.length / 3;
   }
   before += total; after += sum;
-  console.log(name.padEnd(14), total, "->", Math.round(sum));
 }
 const buf = Buffer.alloc(at); bin.copy(buf);
 for (const [o, a] of extra) Buffer.from(a.buffer).copy(buf, o);
-man.size = at; man.lod = 1;
-writeFileSync(dir + "/models.bin", buf); writeFileSync(dir + "/models.json", JSON.stringify(man));
-console.log("gesamt", before, "->", Math.round(after), "MB", (at / 1e6).toFixed(1));
+// Geometrie packen, Bilder unverändert dahinter
+const gz = gzipSync(buf, { level: 9 });
+for (const t of Object.values(man.tex)) for (const f of t.files) f[0] += gz.length - cutAt;
+man.geo = [gz.length, at]; man.size = gz.length + file.length - cutAt; man.lod = 1;
+writeFileSync(`${out}/${pack}.bin`, Buffer.concat([gz, file.subarray(cutAt)]));
+writeFileSync(`${out}/${pack}.json`, JSON.stringify(man));
+console.log(pack, "Dreiecke", before, "->", Math.round(after), "MB", (man.size / 1e6).toFixed(1), "Geometrie", (gz.length / 1e6).toFixed(1));

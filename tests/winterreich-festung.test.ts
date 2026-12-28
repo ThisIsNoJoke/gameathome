@@ -1,6 +1,6 @@
 // Mauern, Tore, Besatzung, Handel, Fraktionen und Wege
 import { expect, test } from "bun:test";
-import { BUILDINGS, FACTIONS, PATHS, TECHS, UNITS, buildCost, classMod, modsOf, pathsFor, techCost, unitAge, unitCost, type UnitType } from "../src/games/winterreich/defs";
+import { BUILDINGS, FACTIONS, PATHS, SHOT, TECHS, UNITS, buildCost, classMod, modsOf, pathsFor, techCost, unitAge, unitCost, type UnitType } from "../src/games/winterreich/defs";
 import { GameHost } from "../src/games/winterreich/host";
 import { Game } from "../src/games/winterreich/sim";
 
@@ -136,4 +136,47 @@ test("Wer alle Dorfbewohner verliert und nichts mehr hat, bekommt einen neuen", 
   p.food = 0;
   run(g, 45);
   expect(g.units.filter((u) => u.o === 0).map((u) => u.t)).toEqual(["villager"]);
+});
+
+/** Kampf in der Kartenmitte */
+function field() {
+  const { g, c } = fort(false);
+  return { g, c, p: g.players[0] };
+}
+const shots = (g: Game, sec: number) => { const l: number[] = []; for (let i = 0; i < sec * 10; i++) { g.events = []; g.step(); for (const e of g.events) if (e.d[0] === "shot") l.push(Number(e.d[5])); } return l; };
+
+test("Feuerpfeile setzen Ziele in Brand, Pfeilhagel trifft mehrere", () => {
+  const { g, c, p } = field();
+  for (let i = 0; i < 4; i++) g.addUnit("archer", 0, c - 1 + i * 0.6, c);
+  const foes = [0, 1, 2, 3].map((i) => g.addUnit("ram", 1, c - 1 + i * 0.7, c + 4));
+  expect(shots(g, 3).every((k) => !(k & SHOT.fire))).toBe(true);
+  expect(foes.some((u) => u.burn > 0)).toBe(false);
+  const plain = shots(g, 4).length;
+  p.fire = 1; p.volley = 2;
+  for (const u of g.units) if (u.o === 1) u.hp = 500;
+  const hot = shots(g, 4);
+  expect(hot.length).toBeGreaterThan(plain * 1.8);
+  expect(hot.some((k) => (k & SHOT.fire) && !(k & SHOT.stone))).toBe(true);
+  expect(g.units.some((u) => u.o === 1 && u.burn > 0)).toBe(true);
+});
+
+test("Brandgeschosse lassen Gebäude weiterbrennen, Reparieren löscht", () => {
+  const { g, c, p } = field();
+  p.blaze = 1;
+  const h = g.addBuilding("house", 1, c, c + 3, 1), cat = g.addUnit("catapult", 0, c, c - 3);
+  g.command(0, { c: "target", ids: [cat.id], id: h.id });
+  run(g, 30, () => h.burn > 0);
+  expect(h.burn).toBeGreaterThan(0);
+  g.units = g.units.filter((u) => u !== cat);
+  const before = h.hp; run(g, 3);
+  expect(h.hp).toBeLessThan(before);
+  run(g, 60); const out = h.hp; run(g, 5);
+  expect([h.burn, h.hp]).toEqual([0, out]);
+});
+
+test("Burgbau verstärkt alle Burgen in zwei Stufen", () => {
+  const { g, c, p } = field(), k = g.addBuilding("castle", 0, c, c, 1), hp = [k.hp];
+  p.age = 5;
+  for (let i = 1; i <= 2; i++) { p.food = p.wood = p.gold = 5000; g.command(0, { c: "tech", id: k.id, k: "castles" }); run(g, 70); expect(p.castles).toBe(i); hp.push(k.hp); }
+  expect(hp[1]).toBeGreaterThan(hp[0]); expect(hp[2]).toBeGreaterThan(hp[1]);
 });
