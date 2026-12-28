@@ -6,7 +6,7 @@ Malen für Kinder, mit allen Fingern gleichzeitig und auf mehreren Tablets. Kein
 - 12 Ausmalbilder und zwei leere Blätter. Beim Ausmalen bleibt jeder Finger in der Fläche, in der er angefangen hat.
 - Tablets auf demselben Blatt malen zusammen, auf verschiedenen Blättern malt jedes für sich. Rote Punkte im Bilderbuch zeigen, wo andere sind.
 - **Allein oder Zusammen**, Auswahl beim Start: Allein malt jedes Kind nur für sich, auch ohne WLAN, und die Bilder bleiben auf dem Tablet gespeichert. Wechseln können Erwachsene im Menü.
-- **Zauberstab:** Die ausgemalten Figuren lösen sich in 3D vom Blatt, schwimmen, fliegen, fahren oder hüpfen, ihre Stelle bleibt weiß. Auf den leeren Blättern steht jeder selbst gemalte Klecks auf. Aufs Bild tippen holt alle zurück.
+- **Zauberstab:** Die ausgemalten Figuren lösen sich in 3D vom Blatt, schwimmen, fliegen, fahren oder hüpfen, ihre Stelle bleibt weiß. Auf den leeren Blättern steht jeder selbst gemalte Klecks auf. Aufs Bild tippen holt alle zurück. Nach dem Antippen ist alles außer dem Schloss gesperrt, bis die Animation geladen ist und 5 Sekunden lief (`SHOW_MS` in `client/main.ts`).
 - Umblättern löscht nichts. Der Fernseher (`watch=1`) zeigt das Blatt, an dem die meisten malen.
 
 ## Kindersicherung

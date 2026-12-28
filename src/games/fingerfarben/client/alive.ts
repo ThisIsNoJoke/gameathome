@@ -191,6 +191,7 @@ export class Alive {
   private bodies: Body[] = [];
   private from = 0;
   private stopAt = 0;
+  private last = 0;
   readonly layers = [this.page.canvas, this.view];
 
   constructor() {
@@ -215,8 +216,10 @@ export class Alive {
     this.scene.add(...this.bodies.map((b) => b.group));
     this.page.drawImage(picture, 0, 0);
     for (const c of cast) for (const p of c.pieces) (p.shape.wipe ?? p.shape.paint)(this.page, 13);
-    this.from = performance.now();
+    // Das erste Bild dauert am längsten (Shader, Texturen), die Uhr läuft erst danach
+    this.from = this.last = performance.now();
     this.frame(this.from);
+    this.from = this.last = performance.now();
     for (const l of this.layers) l.hidden = false;
   }
 
@@ -232,6 +235,9 @@ export class Alive {
 
   frame(now: number): void {
     if (!this.from || !this.gl) return;
+    // Ruckelt es am Anfang, wartet die Animation, statt den Start zu überspringen
+    if (!this.stopAt && now - this.from < 1500 && now - this.last > 60) this.from += now - this.last - 60;
+    this.last = now;
     const back = this.stopAt ? (now - this.stopAt) / 800 : 0;
     if (back >= 1) return this.clear();
     const ease = (v: number) => { const q = Math.max(0, Math.min(1, v)); return q * q * (3 - 2 * q); };

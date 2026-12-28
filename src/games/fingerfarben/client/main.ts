@@ -70,11 +70,16 @@ function tools(): void {
 }
 function press(b: HTMLElement): void {
   const d = b.dataset;
+  if (busy && !d.sheet) return;
   if (d.color) { color = +d.color; if (tex === ERASER) tex = 0; tools(); }
   else if (d.tex) { tex = +d.tex; tools(); }
   else if (d.size) { size = +d.size; tools(); }
   else if ("undo" in d) { flush(); send({ t: "undo" }); } // erst das Strichende melden, sonst trifft es den vorletzten
-  else if ("play" in d) send({ t: "play", on: !playing });
+  else if ("play" in d) {
+    // Sofort sperren, nicht erst nach der Antwort: Kinder tippen schneller
+    hush(WAIT_MS, !playing);
+    if (!send({ t: "play", on: !playing })) ready();
+  }
   else if ("sheets" in d) pick();
   else if (d.sheet) { picker.hidden = true; if (d.sheet !== paper.sheet) turn(d.sheet as SheetId); }
 }
@@ -92,21 +97,55 @@ for (const box of [$("#inks"), $("#kit"), picker]) {
   });
 }
 
+/** Nach dem Zauberstab ist alles außer dem Schloss gesperrt, sonst reißt wildes Tippen die Animation gleich wieder ab */
+let busy = 0;
+/** Höchstens so lange auf Server und Aufbau warten */
+const WAIT_MS = 6000;
+/** So lange läuft eine Animation mindestens, und so lange dauert der Rückweg */
+const SHOW_MS = 5000, BACK_MS = 1200;
+function hush(ms: number, loading = false): void {
+  clearTimeout(busy);
+  busy = window.setTimeout(ready, ms);
+  document.body.classList.add("busy");
+  document.body.classList.toggle("loading", loading);
+}
+function ready(): void {
+  clearTimeout(busy);
+  busy = 0;
+  document.body.classList.remove("busy", "loading");
+}
+
 /** Zauberstab an, auch wenn hier nichts zu sehen ist (leeres Blatt, kein 3D) */
 let playing = false;
+/** Zählt Starts und Stopps, damit ein überholter Start nicht mehr loslegt */
+let show = 0;
 function play(on: boolean): void {
   playing = on;
   if (on) {
     // Finger, die noch liegen, fertig malen, damit ihre Striche mitkommen
     for (const s of fingers.values()) { paper.draw(s); s.done = true; }
     fingers.clear();
-    alive.start(paper.sheet, paper.picture());
-  } else alive.stop();
-  $("[data-play]").setAttribute("aria-pressed", String(alive.running));
+    hush(WAIT_MS, true);
+    const turn = ++show;
+    // Der Aufbau hält den Browser kurz an: erst die Ladeanzeige zeichnen lassen
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (turn !== show) return;
+      alive.start(paper.sheet, paper.picture());
+      $("[data-play]").setAttribute("aria-pressed", String(alive.running));
+      if (alive.running) hush(SHOW_MS); else ready();
+    }));
+    return;
+  }
+  show++;
+  if (alive.running) hush(BACK_MS); else ready();
+  alive.stop();
+  $("[data-play]").setAttribute("aria-pressed", "false");
 }
 /** Neues Blatt aufgeschlagen: Figuren weg */
 function fresh(): void {
   playing = false;
+  show++;
+  ready();
   alive.clear();
   $("[data-play]").setAttribute("aria-pressed", "false");
 }
@@ -258,6 +297,7 @@ function begin(id: number, x: number, y: number, like?: Stroke): void {
 if (!watch) {
   board.addEventListener("pointerdown", (e) => {
     if (e.button > 0) return;
+    if (busy) return;
     if (alive.running) { send({ t: "play", on: false }); play(false); return; } // Tippen holt die Figuren zurück
     if (playing) send({ t: "play", on: false });
     measure();

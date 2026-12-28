@@ -18,6 +18,12 @@ nav button[aria-pressed=true]::after { content: ""; position: absolute; inset: 0
 [data-color="13"] { background: radial-gradient(circle at 30% 32%, #e5322d 19%, #0000 20%), radial-gradient(circle at 70% 32%, #2f7de0 19%, #0000 20%), radial-gradient(circle at 30% 70%, #23964a 19%, #0000 20%), radial-gradient(circle at 70% 70%, #ff8a1f 19%, #0000 20%), #fffdf7; }
 #app nav .tool { background: #dfe6e4; border-radius: 24%; }
 #app nav [data-play] { background: #ffd21f; }
+nav button { transition: opacity .2s; }
+.busy nav button:not([data-lock], [data-play]) { opacity: .3; }
+.busy:not(.loading) [data-play] { opacity: .6; }
+.loading [data-play] svg { opacity: .25; }
+.loading [data-play]::before { content: ""; position: absolute; inset: 18%; border-radius: 50%; border: 6px solid #22262b2e; border-top-color: #22262b; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(1turn); } }
 svg { width: 62%; height: 62%; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .tool i { width: var(--s); aspect-ratio: 1; border-radius: 50%; background: #22262b; }
 .free { display: none; }
