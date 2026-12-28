@@ -20,8 +20,8 @@ export interface Match {
 export type Rules = {
   id: string; title: string; tagline: string; tickRate: number;
   maxSeats: number;
-  /** Zwei Teams oder jeder gegen jeden */
-  teams: boolean;
+  /** Zwei Teams oder jeder gegen jeden. Mit Funktion: so viele Teams (2 bis 4), wie die Einstellungen vorgeben */
+  teams: boolean | ((settings: Settings) => number);
   /** So viele Plätze sind beim Öffnen eines Raums besetzt, den Rest füllen Computer */
   fill: number;
   botNames: string[];
@@ -29,7 +29,7 @@ export type Rules = {
   create(seats: readonly Seat[], settings: Settings): Match;
 };
 export type LobbyMsg = {
-  t: "lobby"; code: string; you: number; boss: boolean; running: boolean; teams: boolean; max: number;
+  t: "lobby"; code: string; you: number; boss: boolean; running: boolean; teams: boolean; /** Anzahl der Teams */ sides: number; max: number;
   seats: { name: string; color: number; team: number; bot: Level; on: boolean }[]; options: Option[]; settings: Settings; error: string;
 };
 
@@ -51,7 +51,16 @@ class Room {
 
   constructor(readonly code: string, private readonly rules: Rules) {
     this.settings = Object.fromEntries(rules.options.map((o) => [o.key, o.standard]));
-    for (let i = 0; i < rules.fill; i++) this.addBot(i % 2);
+    for (let i = 0; i < rules.fill; i++) this.addBot(i % this.sides());
+  }
+  private sides(): number { const t = this.rules.teams; return typeof t === "function" ? t(this.settings) : 2; }
+  /** Team mit den wenigsten Plätzen */
+  private smallest(list: readonly Seat[]): number { const n = Array.from({ length: this.sides() }, (_, t) => list.filter((s) => s.team === t).length); return n.indexOf(Math.min(...n)); }
+  /** Andere Anzahl Teams: alle neu verteilen, erst die Menschen, dann die Computer, und auf gleich große Teams auffüllen */
+  private regroup(): void {
+    const done: Seat[] = [];
+    for (const s of [...this.seats].sort((a, b) => Number(!a.pid) - Number(!b.pid))) { s.team = this.smallest(done); done.push(s); }
+    if (this.seats.some((s) => s.bot)) while (this.seats.length % this.sides() && this.seats.length < this.rules.maxSeats) this.addBot(this.smallest(this.seats));
   }
 
   private free<T extends "color">(key: T, n: number): number {
@@ -72,7 +81,7 @@ class Room {
     if (seat) { seat.on = true; if (c.name) seat.name = c.name; }
     else if (!c.watch) {
       // Menschen übernehmen den Platz eines Computers, auch mitten in der Partie, und zwar im Team mit weniger Menschen
-      const team = this.people(1).length < this.people(0).length ? 1 : 0;
+      const team = this.smallest(this.people());
       seat = this.seats.find((s) => s.bot && s.team === team) ?? this.seats.find((s) => s.bot);
       const name = c.name || `Spieler ${this.people().length + 1}`;
       if (seat) Object.assign(seat, { pid: c.pid, name, bot: 0, on: true });
@@ -96,7 +105,7 @@ class Room {
     for (const c of this.conns.values()) {
       const msg: LobbyMsg = {
         t: "lobby", code: this.code, you: this.seats.findIndex((s) => s.pid === c.pid), boss: !!boss && boss.pid === c.pid, running: !!this.match,
-        teams: this.rules.teams, max: this.rules.maxSeats, options: this.rules.options, settings: this.settings, error: this.error,
+        teams: !!this.rules.teams, sides: this.sides(), max: this.rules.maxSeats, options: this.rules.options, settings: this.settings, error: this.error,
         seats: this.seats.map(({ name, color, team, bot, on }) => ({ name, color, team, bot, on })),
       };
       c.send(JSON.stringify(msg));
@@ -117,17 +126,19 @@ class Room {
       return;
     }
     if (!me) return;
-    const n = Number(m.i), other = this.seats[n], side = m.team === 1 ? 1 : 0;
+    const n = Number(m.i), other = this.seats[n], side = Number.isInteger(m.team) && (m.team as number) > 0 && (m.team as number) < this.sides() ? (m.team as number) : 0;
     if (m.t === "color") { for (let k = 1; k < COLORS; k++) { const q = (me.color + k) % COLORS; if (!this.seats.some((s) => s.color === q)) { me.color = q; break; } } }
     else if (m.t === "team") me.team = side;
     else if (!boss) return;
     else if (m.t === "bot+") this.addBot(side);
     else if (m.t === "bot" && other?.bot) other.bot = ((other.bot % 3) + 1) as Level;
-    else if (m.t === "move" && other) other.team = 1 - other.team;
+    else if (m.t === "move" && other) other.team = (other.team + 1) % this.sides();
     else if (m.t === "kick" && other && other !== me) this.seats.splice(n, 1);
     else if (m.t === "set") {
       const o = this.rules.options.find((q) => q.key === m.key);
+      const was = this.sides();
       if (o?.values.some((v) => v.v === m.v)) this.settings[o.key] = m.v as string;
+      if (this.sides() !== was) this.regroup();
     } else if (m.t === "start") return this.start();
     this.lobby();
   }
@@ -136,9 +147,10 @@ class Room {
     if (this.match) { this.match = null; this.seatWaiting(); }
     this.tidy(0);
     // Fehlt ein Gegner, springen Computer ein
-    if (this.rules.teams) { for (const t of [0, 1]) if (!this.seats.some((s) => s.team === t)) this.addBot(t); }
+    const all = Array.from({ length: this.sides() }, (_, t) => t);
+    if (this.rules.teams) { for (const t of all) if (!this.seats.some((s) => s.team === t)) this.addBot(t); }
     else while (this.seats.length < 2) this.addBot(0);
-    if (this.rules.teams && [0, 1].some((t) => !this.seats.some((s) => s.team === t))) { this.error = "Ein Team ist leer. Jemand muss wechseln."; return this.lobby(); }
+    if (this.rules.teams && all.some((t) => !this.seats.some((s) => s.team === t))) { this.error = "Ein Team ist leer. Jemand muss wechseln."; return this.lobby(); }
     this.match = this.rules.create(this.seats, this.settings);
     this.lobby();
     this.all({ t: "start", ...this.match.intro() });

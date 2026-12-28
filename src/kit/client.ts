@@ -4,7 +4,7 @@ import type { LobbyMsg } from "./rooms";
 import css from "./client.css" with { type: "text" };
 
 export const COLOR = ["#ff5a3c", "#2f9bff", "#ffd02e", "#3ecf6a", "#b36bff", "#ff8ad1", "#23d3c8", "#f4efe4"];
-export const TEAM = [{ name: "Team Rost", color: "#ff8a2b" }, { name: "Team Kobalt", color: "#3d9bff" }];
+export const TEAM = [{ name: "Team Rost", color: "#ff8a2b" }, { name: "Team Kobalt", color: "#3d9bff" }, { name: "Team Limette", color: "#b6e83a" }, { name: "Team Beere", color: "#f07be6" }];
 const LEVELS = ["", "leicht", "mittel", "schwer"];
 
 export type Area = { x: number; y: number; w: number; h: number };
@@ -123,7 +123,7 @@ export function runGame<S extends { over: boolean }>(setup: Setup<S>): void {
   const readName = () => { name = ($<HTMLInputElement>("#name")?.value ?? name).trim().slice(0, 14); };
 
   function seatRow(l: LobbyMsg, i: number): string {
-    const s = l.seats[i], me = i === l.you, team = s.team ? 0 : 1;
+    const s = l.seats[i], me = i === l.you, team = (s.team + 1) % l.sides;
     return `<li class="${me ? "me" : ""} ${s.on ? "" : "off"}">${me ? `<button class="dot" style="background:${COLOR[s.color]}" data-do="color" aria-label="Andere Farbe"></button>` : swatch(COLOR[s.color])}
       <span class="who">${esc(s.name)}</span>
       ${s.bot ? (l.boss ? `<button data-do="bot" data-i="${i}" aria-label="Stärke ändern">${LEVELS[s.bot]}</button>` : `<small>${LEVELS[s.bot]}</small>`) : ""}
@@ -140,7 +140,7 @@ export function runGame<S extends { over: boolean }>(setup: Setup<S>): void {
     ui.innerHTML = `<section class="card lobby"><header><h1>${esc(setup.title)}</h1><span class="code">Raum <b>${esc(l.code)}</b></span></header>
       <div class="cols">
         <div class="seats">${l.teams
-          ? `<div class="teams">${[0, 1].map((t) => `<div class="team" style="--team:${TEAM[t].color}"><h2>${TEAM[t].name}</h2><ul>${rows(t)}</ul>${me && me.team !== t ? `<button class="add mine" data-do="team" data-team="${t}">Hierher wechseln</button>` : ""}${add(t)}</div>`).join("")}</div>`
+          ? `<div class="teams">${Array.from({ length: l.sides }, (_, t) => `<div class="team" style="--team:${TEAM[t].color}"><h2>${TEAM[t].name}</h2><ul>${rows(t)}</ul>${me && me.team !== t ? `<button class="add mine" data-do="team" data-team="${t}">Hierher wechseln</button>` : ""}${add(t)}</div>`).join("")}</div>`
           : `<h2>Mit dabei (${l.seats.length} von ${l.max})</h2><ul>${rows(0)}</ul>${add(0)}`}
           ${me ? `<p class="hint">Tipp auf deinen Farbpunkt für eine andere Farbe.</p>` : watch ? "" : `<p class="hint">Alle Plätze sind belegt. Du schaust zu.</p>`}
         </div>
