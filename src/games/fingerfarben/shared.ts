@@ -10,7 +10,7 @@ export const TEXTURES = ["Glatt", "Wachsmalstift", "Glitzer", "Punkte", "Streife
 export const ERASER = TEXTURES.length;
 
 /** Blätter: Tablets auf demselben Blatt malen zusammen. Die Reihenfolge ist die der Auswahl. */
-export const SHEETS = ["leer", "leer-2", "bagger", "radlader", "kipper", "mischer", "kran", "walze", "traktor", "feuerwehr", "zug", "flugzeug", "marienkaefer", "krake", "fisch", "schmetterling", "katze", "dino", "haus", "auto", "rakete", "boot", "blume", "eis", "schneemann", "formen"] as const;
+export const SHEETS = ["leer", "leer-2", "bagger", "radlader", "kipper", "mischer", "kran", "walze", "traktor", "feuerwehr", "zug", "flugzeug", "rennwagen", "rennen", "polizei", "krankenwagen", "bus", "motorrad", "monstertruck", "muellauto", "gueterzug", "hubschrauber", "marienkaefer", "krake", "fisch", "schmetterling", "katze", "dino", "schildkroete", "pinguin", "eule", "roboter", "haus", "auto", "rakete", "boot", "blume", "eis", "schneemann", "formen"] as const;
 export type SheetId = (typeof SHEETS)[number];
 
 /** So viele Bewegungen gibt es beim Zauberstab. 0 = die typische des Bilds, der Rest passt auf alle. */

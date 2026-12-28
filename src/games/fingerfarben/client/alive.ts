@@ -2,9 +2,11 @@
 // Am gemalten Bild ändert sich nichts, beim Anhalten kehrt jede Figur an ihren Platz zurück.
 import { AmbientLight, BufferAttribute, BufferGeometry, CanvasTexture, DirectionalLight, DoubleSide, Group, Mesh, MeshPhongMaterial, PerspectiveCamera, Scene, SphereGeometry, SRGBColorSpace, WebGLRenderer } from "three";
 import { H, W, type SheetId } from "../shared";
-import { ACTORS, blobMove, moveFor, type Actor, type Move } from "./figures";
+import { ACTORS, blobMove, LAWN, LAWNS, moveFor, type Actor, type Move } from "./figures";
 import { PICTURES } from "./pictures";
+import { FLOOR, shadow, Stage } from "./stage";
 import { PAPER } from "./textures";
+import { drive, TRACKS, type Drive } from "./tracks";
 
 const STEP = 6, FOV = 35, INK = 9, DARK = "#2f2c36";
 /** Grobes Raster über dem ganzen Blatt, darauf sitzen die Ecken der Figuren */
@@ -55,7 +57,7 @@ function inflate(from: Uint8Array, x0: number, y0: number, nx: number, ny: numbe
 type Skin = Mesh<BufferGeometry, MeshPhongMaterial>;
 /** group trägt Drehpunkt und Bewegung, body darin nur die Dicke: So hängt der Löffel am Arm, ohne mitgestaucht zu werden */
 type Bit = { group: Group; body: Group; at: { x: number; y: number }; z: number; move?: Move; time: { value: number }; bend: { value: number }; wave: number };
-type Body = { group: Group; home: { x: number; y: number }; move: Move; bits: Bit[]; puffs: Skin[] };
+type Body = { group: Group; home: { x: number; y: number }; move: Move; bits: Bit[]; puffs: Skin[]; /** Fährt auf der Strecke */ drive?: Drive; shade?: ReturnType<typeof shadow> };
 type Piece = { shape: Shape; depth: number; z: number; at?: [number, number]; wave: number; move?: Move; pair?: boolean; on?: number; /** Umrisse für gerade Seitenwände */ walls?: string[] };
 
 /** Mitte einer Form auf dem Blatt */
@@ -192,7 +194,7 @@ function puff(o: Skin, t: number, k: number, i: number): void {
   o.scale.setScalar(Math.max(0.001, k * Math.min(1, t) * 52 * Math.sin(Math.PI * Math.sqrt(age))));
 }
 
-function assemble(at: [number, number] | undefined, move: Move, pieces: Piece[], picture: HTMLCanvasElement, exhaust?: [number, number]): Body {
+function assemble(at: [number, number] | undefined, move: Move, pieces: Piece[], picture: HTMLCanvasElement, exhaust?: [number, number], road?: Drive): Body {
   const group = new Group(), areas = pieces.map((p) => cells((g) => p.shape.paint(g, INK))), [cx, cy] = at ?? middle(areas[0]);
   const bits: Bit[] = [], pivots: [number, number][] = [], first: Bit[] = [];
   pieces.forEach((p, i) => {
@@ -217,8 +219,10 @@ function assemble(at: [number, number] | undefined, move: Move, pieces: Piece[],
     return m;
   }) : [];
   if (puffs.length) group.add(...puffs);
+  const shade = road && shadow((Math.max(...areas.map((c) => c.x + c.w)) - Math.min(...areas.map((c) => c.x))) * STEP * 0.5, Math.max(...pieces.map((p) => p.depth + Math.abs(p.z))) * 1.15);
+  if (shade) group.add(shade);
   group.traverse((m) => { m.frustumCulled = false; });
-  return { group, home: { x: cx - W / 2, y: H / 2 - cy }, move, bits, puffs };
+  return { group, home: { x: cx - W / 2, y: H / 2 - cy - (road ? FLOOR : 0) }, move, bits, puffs, drive: road, shade };
 }
 
 /** Teile eines Ausmalbilds */
@@ -294,8 +298,38 @@ function blobs(picture: HTMLCanvasElement): Piece[] {
   });
 }
 
+/** Wo eine Figur aufgestanden ist, geht der Hintergrund weiter: Zeile für Zeile mit der Farbe von links und rechts gefüllt */
+function heal(page: G, hole: (g: G) => void): void {
+  const { alpha } = cells(hole), g = canvas(GW, GH);
+  g.drawImage(page.canvas, 0, 0, GW, GH);
+  const img = g.getImageData(0, 0, GW, GH), px = img.data, old = px.slice();
+  const dark = (x: number, y: number) => { const i = y * GW + x; return x >= 0 && y >= 0 && x < GW && y < GH && !alpha[i] && old[i * 4] + old[i * 4 + 1] + old[i * 4 + 2] < 230; };
+  // Umrisse zählen nicht als Hintergrund, dunkel Ausgemaltes schon
+  const good = (x: number, y: number) => !alpha[y * GW + x] && (!dark(x, y) || ((dark(x - 4, y) || dark(x + 4, y)) && (dark(x, y - 4) || dark(x, y + 4))));
+  const far = (i: number, j: number) => Math.abs(old[i * 4] - old[j * 4]) + Math.abs(old[i * 4 + 1] - old[j * 4 + 1]) + Math.abs(old[i * 4 + 2] - old[j * 4 + 2]);
+  for (let y = 0; y < GH; y++) {
+    const row = y * GW, from: number[] = [];
+    for (let x = 0; x < GW; x++) if (good(x, y)) from.push(x);
+    if (!from.length) { if (y) for (let x = 0; x < GW; x++) if (alpha[row + x]) px.copyWithin((row + x) * 4, (row + x - GW) * 4, (row + x - GW) * 4 + 3); continue; }
+    for (let k = 0; k <= from.length; k++) {
+      let a = from[k - 1] ?? from[0], b = from[k] ?? from[k - 1];
+      const start = k ? a + 1 : 0, end = k < from.length ? b : GW;
+      if (start >= end) continue;
+      // Zwei verschiedene Farben: Die häufigere ist der Hintergrund, sonst gäbe es einen Schmierstreifen
+      if (far(row + a, row + b) > 60) { const votes = (q: number) => from.filter((x) => far(row + x, row + q) < 60).length; if (votes(a) < votes(b)) a = b; else b = a; }
+      for (let x = start; x < end; x++) if (alpha[row + x]) for (let c = 0; c < 3; c++) {
+        const f = b > a ? (x - a) / (b - a) : 0;
+        px[(row + x) * 4 + c] = px[(row + a) * 4 + c] * (1 - f) + px[(row + b) * 4 + c] * f;
+      }
+    }
+  }
+  for (let i = 0; i < alpha.length; i++) if (!alpha[i]) px[i * 4 + 3] = 0;
+  g.putImageData(img, 0, 0);
+  page.drawImage(g.canvas, 0, 0, GW * STEP, GH * STEP);
+}
+
 export class Alive {
-  /** Blatt mit weißen Stellen, darüber die Figuren */
+  /** Blatt ohne die Figuren, darüber die Figuren */
   private readonly page = canvas(W, H);
   private readonly view = document.createElement("canvas");
   private gl: WebGLRenderer | null = null;
@@ -304,6 +338,8 @@ export class Alive {
   private readonly ambient = new AmbientLight(0xffffff);
   private readonly sun = new DirectionalLight(0xffffff);
   private bodies: Body[] = [];
+  private track = TRACKS[0];
+  private stage: Stage | null = null;
   private from = 0;
   private stopAt = 0;
   private last = 0;
@@ -324,14 +360,18 @@ export class Alive {
     this.clear();
     try { this.gl ??= new WebGLRenderer({ canvas: this.view, alpha: true, antialias: true }); } catch { return; }
     const actors = ACTORS[sheet];
-    const cast = actors ? actors.map((a, i) => ({ at: a.at, move: moveFor(a, variant, i), puffs: a.puffs, pieces: pieces(sheet, a) }))
-      : blobs(picture).map((p, i) => ({ at: undefined, puffs: undefined, move: blobMove(variant, i), pieces: [p] }));
+    const cast = actors ? actors.map((a, i) => ({ at: a.at, move: moveFor(a, variant, i), puffs: a.puffs, drive: a.drive, pieces: pieces(sheet, a) }))
+      : blobs(picture).map((p, i) => ({ at: undefined, puffs: undefined, drive: undefined, move: blobMove(variant, i), pieces: [p] }));
     if (!cast.length) return;
-    this.bodies = cast.map((c) => assemble(c.at, c.move, c.pieces, picture, c.puffs));
+    this.bodies = cast.map((c) => assemble(c.at, c.move, c.pieces, picture, c.puffs, c.drive));
     seen = null;
-    this.scene.add(...this.bodies.map((b) => b.group));
+    const lead = cast.find((c) => c.drive)?.drive;
+    this.track = TRACKS[variant % TRACKS.length];
+    if (lead) this.scene.add((this.stage = new Stage(this.track, lead.surface ?? "road", picture, LAWNS[sheet] ?? LAWN)).group);
+    for (const b of this.bodies) (b.drive ? this.stage!.group : this.scene).add(b.group);
     this.page.drawImage(picture, 0, 0);
     for (const c of cast) for (const p of c.pieces) (p.shape.wipe ?? p.shape.paint)(this.page, 13);
+    if (actors) heal(this.page, (g) => { for (const c of cast) for (const p of c.pieces) p.shape.paint(g, 30); });
     // Das erste Bild dauert am längsten (Shader, Texturen), die Uhr läuft erst danach
     this.from = this.last = performance.now();
     this.frame(this.from);
@@ -342,10 +382,11 @@ export class Alive {
   stop(): void { if (this.running) this.stopAt = performance.now(); }
   /** Sofort weg, ohne Rückweg */
   clear(): void {
-    for (const b of this.bodies) {
-      this.scene.remove(b.group);
-      b.group.traverse((o) => { if (o instanceof Mesh) { const m = o as Skin; m.geometry.dispose(); m.material.map?.dispose(); m.material.dispose(); } });
+    for (const o of [...this.bodies.map((b) => b.group), ...(this.stage ? [this.stage.group] : [])]) {
+      o.traverse((m) => { if (m instanceof Mesh) { const q = m as Skin; q.geometry.dispose(); q.material.map?.dispose(); q.material.dispose(); } });
+      o.removeFromParent();
     }
+    this.stage = null;
     this.bodies = [];
     this.from = this.stopAt = 0;
     this.hide();
@@ -364,14 +405,17 @@ export class Alive {
     const age = ((this.stopAt || now) - this.from) / 1000, k = ease(age / 1.1) * (1 - ease(back)), t = Math.max(0, age - 1.1);
     this.ambient.intensity = Math.PI * (1 - 0.4 * k);
     this.sun.intensity = Math.PI * 0.62 * k;
+    this.stage?.frame(k, t);
     for (const b of this.bodies) {
       b.group.position.set(b.home.x, b.home.y, 0);
-      b.move(b.group, t, k, b.home);
+      const trip = b.drive && drive(b.group, this.track, b.drive, t, k, b.home);
+      if (!trip) b.move(b.group, t, k, b.home);
+      if (b.shade) b.shade.material.opacity = 0.32 * k;
       for (const [i, c] of b.bits.entries()) {
         // Flach liegen alle Teile fast aufeinander: der Reihe nach stapeln, sonst flimmern sie durcheinander
         c.group.position.set(c.at.x, c.at.y, c.z * k + (1 - k) * 3 * i * (c.group.userData.side as number));
         c.body.scale.z = Math.max(0.01, k);
-        c.move?.(c.group, t, k, c.at);
+        c.move?.(c.group, t, k, c.at, trip);
         c.time.value = t; c.bend.value = c.wave * k * Math.min(1, t);
       }
       b.puffs.forEach((m, i) => puff(m, t, k, i));
