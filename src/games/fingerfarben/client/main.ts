@@ -5,7 +5,7 @@ import { Room } from "../room";
 import { Alive } from "./alive";
 import { hold, lock, locked, unlock } from "./lock";
 import { outline, Paper } from "./paper";
-import { gate, guide } from "./parents";
+import { counted, gate, guide } from "./parents";
 import { PICTURES } from "./pictures";
 import { tileFor } from "./textures";
 
@@ -123,7 +123,7 @@ function ready(): void {
 let playing = false;
 /** Zählt Starts und Stopps, damit ein überholter Start nicht mehr loslegt */
 let show = 0;
-function play(on: boolean): void {
+function play(on: boolean, variant = 0): void {
   playing = on;
   if (on) {
     // Finger, die noch liegen, fertig malen, damit ihre Striche mitkommen
@@ -134,7 +134,7 @@ function play(on: boolean): void {
     // Der Aufbau hält den Browser kurz an: erst die Ladeanzeige zeichnen lassen
     requestAnimationFrame(() => requestAnimationFrame(() => {
       if (turn !== show) return;
-      alive.start(paper.sheet, paper.picture());
+      alive.start(paper.sheet, paper.picture(), variant);
       $("[data-play]").setAttribute("aria-pressed", String(alive.running));
       if (alive.running) hush(SHOW_MS); else ready();
     }));
@@ -263,7 +263,7 @@ function receive(m: ServerMsg): void {
     return;
   }
   if (!synced) return;
-  if (m.t === "play") return play(m.on);
+  if (m.t === "play") return play(m.on, m.variant);
   if (m.t === "begin") return paper.add(m.stroke);
   if (m.t === "undo") return paper.remove(m.id);
   const s = paper.get(m.id);
@@ -306,11 +306,18 @@ if (!watch) {
     if (alive.running) { send({ t: "play", on: false }); play(false); return; } // Tippen holt die Figuren zurück
     if (playing) send({ t: "play", on: false });
     measure();
-    try { board.setPointerCapture(e.pointerId); } catch { /* Finger schon wieder weg */ }
+    // Finger bleiben von selbst an der Fläche. Ausdrücklich festhalten nur Maus und Stift:
+    // Manche Browser lassen beim Festhalten des zweiten Fingers den ersten los.
+    if (e.pointerType !== "touch") try { board.setPointerCapture(e.pointerId); } catch { /* schon wieder weg */ }
     begin(e.pointerId, ...place(e));
   });
   board.addEventListener("pointermove", (e) => {
-    if (!fingers.has(e.pointerId)) return;
+    if (!fingers.has(e.pointerId)) {
+      // Finger lag schon, als das Blatt wechselte oder die Animation lief: jetzt weitermalen lassen
+      if (e.pointerType !== "touch" || busy || playing || alive.running) return;
+      measure();
+      return begin(e.pointerId, ...place(e));
+    }
     const list = e.getCoalescedEvents?.() ?? []; // fehlt ohne HTTPS
     for (const p of list.length ? list : [e]) {
       const s = fingers.get(e.pointerId)!, [x, y] = place(p), n = s.pts.length;
@@ -322,11 +329,17 @@ if (!watch) {
   const up = (e: PointerEvent) => { const s = fingers.get(e.pointerId); if (s) { paper.draw(s); s.done = true; fingers.delete(e.pointerId); } };
   board.addEventListener("pointerup", up);
   board.addEventListener("pointercancel", up);
-  board.addEventListener("lostpointercapture", up);
+  board.addEventListener("lostpointercapture", (e) => { if (e.pointerType !== "touch") up(e); });
+  // Zählen, was das Gerät wirklich meldet: Steht im Elternbereich, falls nur ein Finger malt
+  for (const kind of ["touchstart", "touchmove"]) addEventListener(kind, (e) => counted((e as TouchEvent).touches.length), { passive: true });
   // Erst wenn kein Finger mehr liegt: Der Wechsel ins Vollbild würde laufende Striche abreißen
-  addEventListener("pointerup", () => { if (!fingers.size) hold(); });
-  $("#solo").addEventListener("click", () => choose("solo"));
-  $("#team").addEventListener("click", () => choose("team"));
+  // Welche Berührung fürs Vollbild zählt, ist je nach Browser verschieden
+  for (const kind of ["pointerup", "touchend", "click"]) addEventListener(kind, () => { if (!fingers.size) hold(); });
+  // Auch pointerup: Bei einem Doppeltipp schicken manche Browser gar keinen Klick
+  for (const kind of ["pointerup", "click"]) {
+    $("#solo").addEventListener(kind, () => choose("solo"));
+    $("#team").addEventListener(kind, () => choose("team"));
+  }
   // Tablets werfen Seiten im Hintergrund weg, darum rechtzeitig merken
   document.addEventListener("visibilitychange", () => { if (document.hidden) keep(); });
   addEventListener("pagehide", keep);

@@ -11,8 +11,15 @@ const GUIDE = `
   <ol><li>In den Einstellungen nach „anpinnen“ oder „fixieren“ suchen, einschalten und die PIN-Abfrage beim Lösen aktivieren.</li>
   <li>Dieses Spiel öffnen, App-Übersicht aufrufen, auf das Browser-Symbol über der Karte tippen und „Anpinnen“ wählen.</li>
   <li>Lösen: Zurück und Übersicht zugleich halten oder von unten wischen und halten, dann PIN.</li></ol>
+  <h3>Es malt nur ein Finger?</h3>
+  <p class="count"></p>
+  <p>Viele Tablets fangen Wischer mit drei oder mehr Fingern selbst ab, etwa für Bildschirmfotos oder geteilten Bildschirm. Dann in den Einstellungen unter „Gesten“ ausschalten. In Formen malt jeder Finger nur in der Form, in der er aufsetzt; mit „frei“ malen alle überall.</p>
   <h3>Ohne Adressleiste</h3>
   <p>iPad: in Safari „Teilen“ → „Zum Home-Bildschirm“ und das Spiel von dort öffnen.</p>`;
+
+/** So viele Finger hat das Gerät schon gleichzeitig gemeldet */
+let most = 0;
+export const counted = (n: number) => { if (n > most) most = n; };
 
 export type Actions = { clear(): void; save(): void; free(): void; quit(): void; mode(): void };
 let solo = false;
@@ -37,6 +44,7 @@ function show(html: string, seconds: number): HTMLElement {
 export function guide(back: () => void = close): void {
   const d = show(`${GUIDE}<button class="main">Fertig</button>`, 300);
   d.firstElementChild!.classList.add("guide");
+  d.querySelector(".count")!.textContent = `Dieses Gerät kann laut Browser ${navigator.maxTouchPoints || 0} Finger gleichzeitig. Bisher beim Malen angekommen: ${most}.`;
   d.querySelector("button")!.onclick = back;
 }
 

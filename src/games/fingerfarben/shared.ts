@@ -10,8 +10,11 @@ export const TEXTURES = ["Glatt", "Wachsmalstift", "Glitzer", "Punkte", "Streife
 export const ERASER = TEXTURES.length;
 
 /** Blätter: Tablets auf demselben Blatt malen zusammen. Die Reihenfolge ist die der Auswahl. */
-export const SHEETS = ["leer", "leer-2", "fisch", "schmetterling", "katze", "dino", "haus", "auto", "rakete", "boot", "blume", "eis", "schneemann", "formen"] as const;
+export const SHEETS = ["leer", "leer-2", "bagger", "radlader", "kipper", "mischer", "kran", "walze", "traktor", "feuerwehr", "zug", "flugzeug", "marienkaefer", "krake", "fisch", "schmetterling", "katze", "dino", "haus", "auto", "rakete", "boot", "blume", "eis", "schneemann", "formen"] as const;
 export type SheetId = (typeof SHEETS)[number];
+
+/** So viele Bewegungen gibt es beim Zauberstab. 0 = die typische des Bilds, der Rest passt auf alle. */
+export const VARIANTS = 6;
 
 /** Obergrenze für die Fläche eines Ausmalbilds */
 export const MAX_REGION = 60;
@@ -40,7 +43,7 @@ export type ServerMsg =
   | { t: "more"; id: string; pts: number[] }
   | { t: "end"; id: string }
   | { t: "undo"; id: string }
-  | { t: "play"; on: boolean }
+  | { t: "play"; on: boolean; variant: number }
   | { t: "who"; count: Partial<Record<SheetId, number>> }
   | { t: "quit" };
 
