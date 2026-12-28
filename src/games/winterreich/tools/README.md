@@ -7,7 +7,7 @@ Gebäude ausgetauscht werden sollen.
 git clone --depth 1 --filter=blob:none https://github.com/0ad/0ad   # mehrere GB
 pip install numpy pillow lxml && npm i meshoptimizer
 gcc -O3 -shared -fPIC -o ao.so ao.c -lm                              # Verdeckung (Schatten in Nischen)
-for p in models f0 f1 f2 f3 f4 f5 sparta; do
+for p in models f0 f1 f2 f3 f4 f5 sparta h0 h1 h2 h3 h4 h5 hx; do
   ZEROAD=0ad python3 build.py roh/ $p && node lod.mjs roh/ fertig/ $p   # fertig/ danach nach world/ kopieren
 done
 ```
