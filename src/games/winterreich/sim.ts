@@ -1,6 +1,6 @@
 // src/games/winterreich/sim.ts — komplette Spiellogik. Läuft auf dem Server (Mehrspieler) und im Browser (Solo).
 import {
-  buildCost, classMod, modsOf, trainsOf, unitAge, unitCost, type Mods, buyGold, sellGold, techCost, pathsFor, wallLine, wallRing, BURN, BURN_TIME, CASTLE_ATK, FORT_HP, RAVER, RAVE_SECONDS, SPARTAN, SPARTAN_MIGHT, SHOT, TECH_KEYS, TOWER_ATK, TRADE_LOT, WALL_CAP,
+  buildCost, classMod, modsOf, trainsOf, unitAge, unitCost, type Mods, buyGold, sellGold, techCost, pathsFor, wallLine, wallRing, BURN, BURN_TIME, CASTLE_ATK, FORT_HP, RAVER, RAVE_SECONDS, AURAS, heroesOf, heroMight, WORDS, HERO_AURA, HERO_REACH, HERO_REST, POWERS, POWER_EVERY, heroCost, isHero, SPARTAN, SPARTAN_MIGHT, SHOT, TECH_KEYS, TOWER_ATK, TRADE_LOT, WALL_CAP,
   AGE_BONUS, AGE_NAMES, BUILDINGS, DEFAULT_LAND, DEFAULT_PACE, PACES, CARRY, DT, GATHER_RATE, GIFT_EVERY, GIFT_FIRST, GIFT_LIFE, NODES, POP_CAP,
   TECHS, TICK_RATE, UNITS, WONDER_SECONDS,
   type BotLevel, type BuildingType, type Cost, type NodeType, type PathId, type ResKind, type TechType, type UnitType,
@@ -22,8 +22,11 @@ export type Unit = {
   /** Heimatmarkt eines Händlers */ home: number;
   /** Bauzustand der Karte, für den der Weg berechnet wurde */ seen: number;
   /** Brennt noch so viele Sekunden, gelegt von Spieler burnBy */ burn: number; burnBy: number;
+  /** Welcher der drei Helden, sonst -1 */ tier: number;
+  /** Auren in der Nähe, siehe AURAS */ aura: number;
+  /** Bis wann Ansturm, Schildwall, Furcht und Betäubung wirken */ rage: number; ward: number; weak: number; stun: number; /** Waffenstillstand */ calm: number; /** Kopflos */ daze: number;
 };
-export type QueueItem = { u?: UnitType; tech?: TechType; path?: PathId; left: number; total: number };
+export type QueueItem = { u?: UnitType; /** Welcher Held */ hero?: number; tech?: TechType; path?: PathId; left: number; total: number };
 export type Building = {
   k: 1; id: number; t: BuildingType; o: number; x: number; y: number; tx: number; ty: number; size: number;
   hp: number; mhp: number; prog: number; queue: QueueItem[]; rally: { x: number; y: number; n: number } | null;
@@ -38,6 +41,7 @@ export type Player = {
   food: number; wood: number; gold: number; age: number; path: PathId[]; faction: number; /** Fraktion und Wege zusammengerechnet */ mod: Mods;
   /** Alle Bewohner sind Krieger */ sparta: boolean;
   /** Beginn des Festes in Spielsekunden, 0 = nüchtern */ rave: number;
+  /** Ab wann ein neuer Held kommen kann bzw. die Fähigkeit bereit ist */ heroAt: number; powerAt: number;
   pop: number; cap: number; alive: boolean; bell: boolean; hurtAt: number;
   stats: { gathered: number; kills: number; lost: number; gifts: number };
 } & Record<(typeof TECH_KEYS)[number], number>;
@@ -52,6 +56,8 @@ export type Command =
   | { c: "retreat"; ids: number[] }
   | { c: "place"; ids: number[]; b: BuildingType; x: number; y: number }
   | { c: "train"; id: number; u: UnitType }
+  | { c: "hero"; id: number; n: number }
+  | { c: "power" }
   | { c: "tech"; id: number; k: TechType; path?: PathId }
   | { c: "wall"; ids: number[]; x0: number; y0: number; x1: number; y1: number }
   | { c: "ring"; ids: number[] }
@@ -137,7 +143,7 @@ export class Game {
     this.players = setups.map((p, i) => ({
       ...p, i, food: 200, wood: 200, gold: 100, age: 1, path: [], faction: p.faction ?? 0, mod: modsOf(p.faction ?? 0, []), pop: 0, cap: 0,
       ...(Object.fromEntries(TECH_KEYS.map((k) => [k, 0])) as Record<(typeof TECH_KEYS)[number], number>),
-      rave: 0, sparta: false, alive: true, bell: false, hurtAt: -999, stats: { gathered: 0, kills: 0, lost: 0, gifts: 0 },
+      heroAt: 0, powerAt: 0, rave: 0, sparta: false, alive: true, bell: false, hurtAt: -999, stats: { gathered: 0, kills: 0, lost: 0, gifts: 0 },
     }));
     this.players.forEach((_, i) => {
       const st = this.map.starts[i];
@@ -189,7 +195,7 @@ export class Game {
   /** Nach Forschung und Aufstieg: Höchstwerte neu berechnen, der Zustand in Prozent bleibt */
   private refit(o: number): void {
     for (const e of [...this.units, ...this.buildings]) if (e.o === o) {
-      const m = e.k === 0 ? this.unitHp(e.t, o) : this.buildingHp(e.t, o);
+      const m = e.k === 0 ? this.unitHp(e.t, o) * (e.tier < 0 ? 1 : heroMight(this.heroDef(e))) : this.buildingHp(e.t, o);
       e.hp *= m / e.mhp; e.mhp = m;
     }
   }
@@ -223,12 +229,12 @@ export class Game {
   }
 
   addUnit(t: UnitType, o: number, x: number, y: number): Unit {
-    if (this.players[o].sparta && !UNITS[t].siege) t = "spear";
+    if (this.players[o].sparta && !UNITS[t].siege && !isHero(t)) t = "spear";
     const p = this.nearestFree(x, y, this.pass(o)), hp = this.unitHp(t, o);
     const u: Unit = {
       k: 0, id: this.nextId++, t, o, x: p.x, y: p.y, hp, mhp: hp, order: "idle", target: 0, gx: p.x, gy: p.y,
       path: null, px: -1, py: -1, cd: 0, dir: this.rand() * 6.28, anim: Anim.Idle, carry: 0, ck: "food", job: null, back: false,
-      inside: 0, hx: p.x, hy: p.y, lx: p.x, ly: p.y, stuck: 0, tries: 0, saved: 0, savedJob: null, breach: 0, hold: false, home: 0, seen: 0, burn: 0, burnBy: -1,
+      inside: 0, hx: p.x, hy: p.y, lx: p.x, ly: p.y, stuck: 0, tries: 0, saved: 0, savedJob: null, breach: 0, hold: false, home: 0, seen: 0, burn: 0, burnBy: -1, tier: -1, aura: 0, rage: 0, ward: 0, weak: 0, stun: 0, calm: 0, daze: 0,
     };
     this.ents.set(u.id, u);
     this.units.push(u);
@@ -364,6 +370,18 @@ export class Game {
         b.queue.push({ u: cmd.u, left: d.time, total: d.time });
         break;
       }
+      case "hero": {
+        const b = own(cmd.id), h = heroesOf(p.faction)[cmd.n];
+        if (!b || !h || b.t !== "tc" || b.prog < 1 || p.age < h.age || b.queue.length >= 10) break;
+        if (this.time < p.heroAt) { this.say(i, "warn", `Neuer Held in ${Math.ceil(p.heroAt - this.time)} Sekunden`); break; }
+        if (this.heroOf(i)?.tier === cmd.n || this.buildings.some((q) => q.o === i && q.queue.some((e) => e.hero !== undefined))) break;
+        const cost = heroCost(h);
+        if (!this.canPay(p, cost)) { this.say(i, "warn", "Nicht genug Rohstoffe"); break; }
+        this.pay(p, cost);
+        b.queue.push({ u: h.t, hero: cmd.n, left: UNITS[h.t].time, total: UNITS[h.t].time });
+        break;
+      }
+      case "power": this.usePower(p); break;
       case "tech": {
         const b = own(cmd.id), t = Object.hasOwn(TECHS, cmd.k) ? TECHS[cmd.k] : null;
         if (!b || !t || b.prog < 1 || !t.at.includes(b.t)) break;
@@ -381,7 +399,7 @@ export class Game {
         const q = b?.queue[Number(cmd.i)];
         if (!b || !q) break;
         b.queue.splice(Number(cmd.i), 1);
-        this.pay(p, q.u ? unitCost(q.u, p.mod) : techCost(q.tech!, this.techLevel(p, q.tech!), p.mod), -1);
+        this.pay(p, q.hero !== undefined ? heroCost(heroesOf(p.faction)[q.hero]) : q.u ? unitCost(q.u, p.mod) : techCost(q.tech!, this.techLevel(p, q.tech!), p.mod), -1);
         break;
       }
       case "rally": {
@@ -725,7 +743,7 @@ export class Game {
     }
     if (!u.path) return false;
     const own = this.players[u.o], pass = this.pass(u.o), stood = this.free(Math.floor(u.x), Math.floor(u.y), pass);
-    let step = UNITS[u.t].speed * this.mv * DT * (u.t === "villager" ? 1 + own.tools * 0.04 + own.cart * 0.06 : UNITS[u.t].mounted ? 1 + own.horses * 0.06 : 1) * (UNITS[u.t].military ? own.mod.march : 1);
+    let step = UNITS[u.t].speed * this.mv * DT * (u.t === "villager" ? 1 + own.tools * 0.04 + own.cart * 0.06 : UNITS[u.t].mounted ? 1 + own.horses * 0.06 : 1) * (UNITS[u.t].military ? own.mod.march : 1) * (u.aura & AURAS.speed.bit ? 1.18 : 1) * (u.rage > this.time ? 1.35 : 1) * (u.weak > this.time ? 0.65 : 1);
     while (step > 0 && u.path.length) {
       const w = u.path[0], dx = w.x - u.x, dy = w.y - u.y, d = Math.hypot(dx, dy);
       if (d > 0.02) u.dir = Math.atan2(dy, dx);
@@ -793,6 +811,78 @@ export class Game {
     if (e.hp <= 0) this.kill(e, by);
   }
 
+  // ---------- Helden ----------
+  heroOf(o: number): Unit | undefined { return this.units.find((u) => u.o === o && u.tier >= 0 && u.hp > 0); }
+
+  private heroDef(u: Unit) { return heroesOf(this.players[u.o].faction)[u.tier]; }
+
+  /** Es gibt immer nur einen Helden. Ein neuer löst den alten ab */
+  private enthrone(b: Building, n: number): void {
+    const p = this.players[b.o], old = this.heroOf(b.o), h = heroesOf(p.faction)[n];
+    if (old) this.kill(old, -1, true);
+    this.spawn(b, h.t, n);
+    p.powerAt = this.time + 8;
+    this.say(-1, "hero", b.o, n, b.x, b.y);
+  }
+
+  /** Alle halbe Sekunde: Wer steht bei welchem Helden? */
+  private inspire(): void {
+    for (const u of this.units) u.aura = 0;
+    for (const h of this.units) {
+      if (h.tier < 0 || h.inside || h.hp <= 0 || this.players[h.o].rave) continue;
+      const key = this.heroDef(h).aura, bit = AURAS[key].bit;
+      this.near(h.x, h.y, HERO_AURA, (u) => { if (!this.enemy(h.o, u.o) && (UNITS[u.t].military || key === "wealth") && Math.hypot(u.x - h.x, u.y - h.y) <= HERO_AURA) u.aura |= bit; });
+    }
+    for (const u of this.units) if (u.aura & AURAS.regen.bit && u.hp > 0 && u.hp < u.mhp) u.hp = Math.min(u.mhp, u.hp + 0.75 + u.mhp * 0.004);
+  }
+
+  /** Lohnt sich die Fähigkeit gerade? Für Computergegner */
+  powerWorth(o: number): boolean {
+    const p = this.players[o], h = this.heroOf(o);
+    if (!h || h.inside || this.time < p.powerAt) return false;
+    let foes = 0, hurt = 0;
+    this.near(h.x, h.y, HERO_REACH, (u) => { if (this.enemy(o, u.o)) { if (UNITS[u.t].military) foes++; } else if (u.hp < u.mhp * 0.6) hurt++; });
+    const key = this.heroDef(h).power;
+    return key === "riches" || key === "gadget" || (key === "heal" ? hurt >= 3 : foes >= 4);
+  }
+
+  private usePower(p: Player): void {
+    const h = this.heroOf(p.i);
+    if (!h || h.inside || h.stun > this.time) return;
+    if (this.time < p.powerAt) { this.say(p.i, "warn", `Bereit in ${Math.ceil(p.powerAt - this.time)} Sekunden`); return; }
+    const key = this.heroDef(h).power, end = this.time + POWERS[key].sec, big = heroMight(this.heroDef(h)) * this.might(p.i);
+    const friends: Unit[] = [], foes: Unit[] = [];
+    this.near(h.x, h.y, HERO_REACH, (u) => { if (u.hp <= 0 || u.inside || Math.hypot(u.x - h.x, u.y - h.y) > HERO_REACH) return; if (this.enemy(p.i, u.o)) foes.push(u); else friends.push(u); });
+    const hostile = ["arrows", "quake", "fear", "chaos", "word", "flurry"].includes(key);
+    if (hostile && !foes.length) { this.say(p.i, "warn", "Kein Feind in der Nähe"); return; }
+    if (hostile && this.time < this.peace) { this.say(p.i, "warn", "Es herrscht noch Frieden"); return; }
+    if (key === "gadget" && (this.units.filter((u) => u.o === p.i && UNITS[u.t].siege).length >= 3 || p.pop + 2 > p.cap)) { this.say(p.i, "warn", "Kein Platz für noch eine Maschine"); return; }
+    p.powerAt = this.time + POWER_EVERY;
+    this.events.push({ to: -1, see: true, d: ["power", p.i, h.x, h.y, key, h.tier, key === "word" ? WORDS[Math.floor(this.rand() * WORDS.length)] : ""] });
+    if (key === "rally") for (const u of friends) u.rage = end;
+    else if (key === "shield") for (const u of friends) u.ward = end;
+    else if (key === "heal") for (const u of friends) { u.hp = Math.min(u.mhp, u.hp + u.mhp * 0.5); u.burn = 0; }
+    else if (key === "plan") for (const u of friends) { u.rage = end; u.ward = end; }
+    else if (key === "peace") for (const u of [...friends, ...foes]) { u.calm = end; if (!this.enemy(p.i, u.o)) u.hp = Math.min(u.mhp, u.hp + u.mhp * 0.25); }
+    else if (key === "chaos") for (const u of foes) { if (!UNITS[u.t].siege) { u.daze = end; u.path = null; u.px = -1; } }
+    else if (key === "word") for (const u of foes) { if (!UNITS[u.t].siege) u.stun = end; }
+    else if (key === "riches") { const n = 45 + 15 * p.age; p.food += n; p.wood += n; p.gold += n; this.say(p.i, "news", `Julia lässt es regnen: je ${n} Nahrung, Holz und Gold`); }
+    else if (key === "gadget") { const m = this.addUnit(p.age >= 4 ? "catapult" : "ram", p.i, h.x + 1.4, h.y); p.pop += UNITS[m.t].pop; this.say(p.i, "news", "Läuft! Christoph hat eine Maschine zusammengeschraubt"); }
+    else if (key === "flurry") { for (const u of foes.slice(0, 10)) this.hurt(u, 30 * big, p.i); h.rage = end; }
+    else if (key === "fear") for (const u of foes) u.weak = end;
+    else if (key === "quake") for (const u of foes) { if (Math.hypot(u.x - h.x, u.y - h.y) > 5) continue; if (!UNITS[u.t].siege) u.stun = end; this.hurt(u, 24 * big, p.i); }
+    else for (let k = 0; k < 26; k++) {
+      const e = foes[k % foes.length], t = 0.5 + k * 0.05, x = e.x + (this.rand() - 0.5) * 1.6, y = e.y + (this.rand() - 0.5) * 1.6;
+      this.shots.push({ at: this.time + t, from: h.id, o: p.i, ut: "heroBow", target: e.id, x: e.x, y: e.y, dmg: 15 * heroMight(this.heroDef(h)), splash: 0, burn: p.fire ? BURN_TIME.arrow : 0 });
+      this.events.push({ to: -1, see: true, d: ["shot", h.x + (this.rand() - 0.5) * 4, h.y + (this.rand() - 0.5) * 4, x, y, p.fire ? SHOT.fire : 0, t] });
+    }
+  }
+
+  /** Schaden, den diese Figur gerade austeilt, bezogen auf ihren Grundwert */
+  private zeal(u: Unit, e: Ent): number {
+    return (u.tier < 0 ? 1 : heroMight(this.heroDef(u))) * (u.aura & AURAS.dmg.bit ? 1.15 : 1) * (u.rage > this.time ? 1.4 : 1) * (u.weak > this.time ? 0.5 : 1) * (e.k === 1 && u.aura & AURAS.siege.bit ? 1.3 : 1);
+  }
+
   private strike(ut: UnitType | "building", o: number, atk: number, e: Ent): number {
     const p = this.players[o];
     let d = atk;
@@ -806,6 +896,7 @@ export class Game {
       const def = UNITS[e.t];
       d -= ut === "building" || UNITS[ut].projectile === "arrow" ? def.pierce : def.armor;
       if (def.military) d *= 1 - 0.1 * this.players[e.o].armor;
+      d *= (e.aura & AURAS.ward.bit ? 0.85 : 1) * (e.ward > this.time ? 0.5 : 1);
     }
     return Math.max(1, d);
   }
@@ -847,6 +938,7 @@ export class Game {
   }
 
   private fight(u: Unit, e: Ent): void {
+    if (u.calm > this.time) { u.path = null; u.px = -1; u.anim = Anim.Idle; return; }
     const d = UNITS[u.t];
     const g = this.gap(u, e);
     const reach = d.projectile ? this.reach(u.t, u.o) : 0.85 + d.range;
@@ -855,11 +947,12 @@ export class Game {
       u.dir = Math.atan2(e.y - u.y, e.x - u.x);
       u.anim = Anim.Attack;
       if (u.cd <= 0) {
-        u.cd = d.cd;
-        if (d.projectile) { this.shoot(u.t, u, e, d.atk, d.splash ?? 0); if (d.projectile === "arrow") this.hail(u, e, d.atk); }
+        const atk = d.atk * this.zeal(u, e);
+        u.cd = d.cd * (u.aura & AURAS.rate.bit ? 0.87 : 1);
+        if (d.projectile) { this.shoot(u.t, u, e, atk, d.splash ?? 0); if (d.projectile === "arrow") this.hail(u, e, atk); }
         else {
-          if (d.splash && e.k === 0) this.near(e.x, e.y, d.splash, (v) => { if (v !== e && v.hp > 0 && this.enemy(u.o, v.o) && Math.hypot(v.x - e.x, v.y - e.y) <= d.splash!) this.hurt(v, this.strike(u.t, u.o, d.atk * 0.5, v), u.o); });
-          this.hurt(e, this.strike(u.t, u.o, d.atk, e), u.o);
+          if (d.splash && e.k === 0) this.near(e.x, e.y, d.splash, (v) => { if (v !== e && v.hp > 0 && this.enemy(u.o, v.o) && Math.hypot(v.x - e.x, v.y - e.y) <= d.splash!) this.hurt(v, this.strike(u.t, u.o, atk * 0.5, v), u.o); });
+          this.hurt(e, this.strike(u.t, u.o, atk, e), u.o);
         }
       }
     } else if (this.walkTo(u, e) && this.gap(u, e) > reach + 0.6) {
@@ -878,6 +971,7 @@ export class Game {
     if (e.k === 0) {
       this.units.splice(this.units.indexOf(e), 1);
       this.events.push({ to: -1, see: true, d: ["die", e.t, e.x, e.y, e.o] });
+      if (e.tier >= 0 && !quiet && p.alive) { p.heroAt = this.time + HERO_REST; this.say(-1, "news", `${this.heroDef(e).name} ist gefallen!`); }
       return;
     }
     this.buildings.splice(this.buildings.indexOf(e), 1);
@@ -885,7 +979,7 @@ export class Game {
     for (let y = e.ty; y < e.ty + e.size; y++) for (let x = e.tx; x < e.tx + e.size; x++) {
       if (this.occ[y * s + x] === e.id) { this.occ[y * s + x] = 0; this.block[y * s + x] = 0; }
     }
-    for (const q of e.queue) this.pay(p, q.u ? unitCost(q.u, p.mod) : techCost(q.tech!, this.techLevel(p, q.tech!), p.mod), -1);
+    for (const q of e.queue) this.pay(p, q.hero !== undefined ? heroCost(heroesOf(p.faction)[q.hero]) : q.u ? unitCost(q.u, p.mod) : techCost(q.tech!, this.techLevel(p, q.tech!), p.mod), -1);
     for (const u of this.units) if (u.inside === e.id) this.release(u);
     if (!quiet) this.events.push({ to: -1, see: true, d: ["fall", e.t, e.x, e.y, e.size] });
     if (e.t === "wonder" && e.prog >= 1) this.say(-1, "news", `Der Weihnachtsbaum von ${p.name} ist gefallen!`);
@@ -916,7 +1010,7 @@ export class Game {
   private startSparta(p: Player, at: Building): void {
     p.sparta = true; p.bell = false;
     for (const b of this.buildings) if (b.o === p.i) { b.rallyRes = null; if (b.auto && !UNITS[b.auto].siege) b.auto = null; }
-    for (const u of this.units) if (u.o === p.i && !UNITS[u.t].siege) {
+    for (const u of this.units) if (u.o === p.i && !UNITS[u.t].siege && !isHero(u.t)) {
       if (u.inside && u.t === "villager") this.release(u);
       u.t = "spear"; u.carry = 0; u.job = null; u.savedJob = null; u.hold = false;
       u.hp = u.mhp = this.unitHp("spear", p.i);
@@ -1032,6 +1126,13 @@ export class Game {
   private stepUnit(u: Unit): void {
     if (u.cd > 0) u.cd -= DT * this.mv;
     if (this.players[u.o].rave) { this.feast(u); return; }
+    if (u.stun > this.time) { u.anim = Anim.Idle; return; }
+    if (u.daze > this.time) {
+      // Kopflos: alle paar Schritte in eine andere Richtung
+      if (this.tick % 12 === u.id % 12 || !u.path) { const q = this.nearestFree(Math.max(2, Math.min(this.map.size - 2, u.x + (this.rand() - 0.5) * 7)), Math.max(2, Math.min(this.map.size - 2, u.y + (this.rand() - 0.5) * 7)), this.pass(u.o)); u.hx = q.x; u.hy = q.y; u.path = null; u.px = -1; }
+      this.walk(u, { x0: u.hx | 0, y0: u.hy | 0, x1: u.hx | 0, y1: u.hy | 0 }, u.hx, u.hy, true);
+      return;
+    }
     if (u.inside) { if (u.hp < u.mhp) u.hp = Math.min(u.mhp, u.hp + u.mhp * 0.015 * DT); return; }
     const d = UNITS[u.t];
     u.anim = Anim.Idle;
@@ -1151,7 +1252,7 @@ export class Game {
     if (u.ck !== kind) { u.ck = kind; u.carry = 0; }
     u.dir = t.k === 1 ? u.dir + 0.012 : Math.atan2(t.y - u.y, t.x - u.x);
     u.anim = t.k === 1 || t.t === "bush" ? Anim.Pick : t.t === "tree" ? Anim.Chop : Anim.Mine;
-    const rate = (t.k === 1 ? GATHER_RATE.farm : GATHER_RATE[kind]) * (1 + 0.15 * p.tools) * (t.k === 1 ? (1 + 0.2 * p.plough) * p.mod.farm : p.mod[kind]) * this.eco * DT;
+    const rate = (t.k === 1 ? GATHER_RATE.farm : GATHER_RATE[kind]) * (1 + 0.15 * p.tools) * (t.k === 1 ? (1 + 0.2 * p.plough) * p.mod.farm : p.mod[kind]) * (u.aura & AURAS.wealth.bit ? 1.25 : 1) * this.eco * DT;
     u.carry += rate;
     if (t.k === 2) {
       t.amt -= rate;
@@ -1253,7 +1354,7 @@ export class Game {
     if (q.left > 0) return;
     if (q.u) {
       if (p.pop + UNITS[q.u].pop > p.cap) { if (this.tick % 100 === 0) this.say(b.o, "warn", p.cap >= POP_CAP ? "Höchstgrenze erreicht" : "Kein Platz mehr: Baue Häuser!"); return; }
-      this.spawn(b, q.u);
+      if (q.hero !== undefined) this.enthrone(b, q.hero); else this.spawn(b, q.u);
     } else if (q.tech) {
       if (q.tech === "age") {
         p.age++;
@@ -1272,11 +1373,12 @@ export class Game {
     b.queue.shift();
   }
 
-  private spawn(b: Building, t: UnitType): void {
+  private spawn(b: Building, t: UnitType, tier = -1): void {
     const tx = b.rally?.x ?? this.map.size / 2, ty = b.rally?.y ?? this.map.size / 2;
     const a = Math.atan2(ty - b.y, tx - b.x);
     const u = this.addUnit(t, b.o, b.x + Math.cos(a) * (b.size * 0.72 + 0.4), b.y + Math.sin(a) * (b.size * 0.72 + 0.4));
     this.players[b.o].pop += UNITS[u.t].pop;
+    if (tier >= 0) { u.tier = tier; u.hp = u.mhp = u.mhp * heroMight(this.heroDef(u)); }
     if (u.t !== t) return; // in Sparta werden alle Krieger
     if (t === "trader") { u.home = b.id; this.startTrade(u); return; }
     if (t === "villager" && b.rallyRes) { this.assignJob(u, b.rallyRes); return; }
@@ -1388,7 +1490,7 @@ export class Game {
         } else if (e && (e.k === 0 || e.k === 1) && !(e.k === 0 && e.inside)) { this.hurt(e, this.strike(s.ut, s.o, s.dmg, e), s.o); if (s.burn) this.ignite(e, s.o, s.burn); }
       }
     }
-    if (this.tick % 5 === 0) this.smoulder();
+    if (this.tick % 5 === 0) { this.smoulder(); this.inspire(); }
 
     if (now >= this.nextGift) { this.nextGift = now + GIFT_EVERY; this.dropGifts(); }
     for (const g of [...this.gifts]) {

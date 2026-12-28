@@ -1,6 +1,6 @@
 // client/scene.ts — Darstellung: Gelände, Figuren, Nebel des Krieges, Effekte, Kamera
 import * as THREE from "three";
-import { TEAM_COLORS, type BuildingType, type UnitType, BUILDINGS, CLASS, UNITS } from "../defs";
+import { TEAM_COLORS, type BuildingType, type UnitType, BUILDINGS, CLASS, UNITS, heroesOf } from "../defs";
 import { noise } from "../map";
 import type { Assets, Pack } from "./assets";
 import { Fire } from "./fire";
@@ -175,6 +175,7 @@ s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <comm
 }
 
 const HOUSE: ModelOpt = { skin: false, snow: 0.86, relief: 0.05, build: true, shine: 0.05 };
+const HERO_SIZE: Partial<Record<UnitType, number>> = { heroFoot: 1.36, heroBow: 1.3, heroHorse: 1.24, heroBeast: 1.12, heroGiant: 3 };
 /** Name im Paket der Fraktion. Ab der Römerzeit tragen alle bessere Rüstung */
 function soldierModel(t: UnitType, age: number, id = 1): string {
   const rank = age >= 3 ? 2 : 1;
@@ -371,6 +372,8 @@ const SKY = ([
 
 /** Nummer des kleinen Zusatzpakets world/sparta */
 export const SPARTA = 90;
+/** Heldenpakete world/h0 bis h5, dahinter die Familie in world/hx */
+export const HEROIC = 100;
 
 export class Scene {
   renderer: THREE.WebGLRenderer;
@@ -423,10 +426,11 @@ export class Scene {
   /** Nur da, wenn ein Dorf feiert */ rave: Rave | null = null;
   /** Gesetzt, während ein Partygast gezeichnet wird: Farbe, Hüpfhöhe, tanzt er? */ guest: { c: THREE.Color; hop: number; dancing: boolean; id: number; trip: number } | null = null;
   /** Gesetzt, während ein Spartaner gezeichnet wird: 1 mit Helm, 2 ohne */ spartan = 0;
+  /** Gesetzt, während ein Held gezeichnet wird: sein Modell */ hero = "";
   /** Licht herunterdrehen, 1 = normal */ dim = 1;
   private glowsUp = new THREE.Color();
   private blazes: { x: number; z: number; r: number; until: number }[] = [];
-  private dead: { m: string; x: number; z: number; dir: number; team: number; t: number; f: number; side: number }[] = [];
+  private dead: { s: number; m: string; x: number; z: number; dir: number; team: number; t: number; f: number; side: number }[] = [];
   private falling: { m: string; x: number; z: number; ry: number; team: number; t: number; h: number; size: number }[] = [];
   private shadeMap = new Uint8Array(1);
   shake = 0;
@@ -559,6 +563,11 @@ export class Scene {
   hasPack(f: number): boolean { return this.packs.includes(f); }
   private add(n: string, cap: number, o: ModelOpt): void { const b = new ModelBatch(this.a, n, cap, this.u, o); this.models[n] = b; for (const m of b.meshes) this.scene.add(m); }
   /** Modell der Fraktion. Ist ihr Paket noch unterwegs, springt ein anderes Volk ein */
+  /** Modell eines Helden (Platz in heroesOf). Solange das Paket lädt, springt ein Kämpfer des Volks ein */
+  heroModel(f: number, n: number): string {
+    const id = n < 3 ? `f${HEROIC + f}_hero${n + 1}` : `f${HEROIC + 6}_hero${n - 2}`;
+    return this.a.models[id] ? id : this.name(f, "sword2");
+  }
   private name(f: number, n: string): string {
     if (this.a.models[`f${f}_${n}`]) return `f${f}_${n}`;
     for (const p of this.packs) if (this.a.models[`f${p}_${n}`]) return `f${p}_${n}`;
@@ -857,7 +866,8 @@ export class Scene {
     const jit = (id * 0.618) % 1;
     this.troops++;
     if (this.crowd > 1) men = Math.min(men, this.crowd > 2 ? 1 : 2);
-    if (this.spartan && t === "spear") put(this.name(SPARTA, this.spartan > 1 ? "spartanB" : "spartan"), x, z, /^(front|back|cheer)$/.test(clip) ? jit * 0.08 : jit, 1.24 + jit * 0.08, dir);
+    if (this.hero) put(this.hero, x, z, 0, HERO_SIZE[t] ?? 1.3, dir);
+    else if (this.spartan && t === "spear") put(this.name(SPARTA, this.spartan > 1 ? "spartanB" : "spartan"), x, z, /^(front|back|cheer)$/.test(clip) ? jit * 0.08 : jit, 1.24 + jit * 0.08, dir);
     else if (t === "villager") put(this.name(f, soldierModel(t, age, id)), x, z, jit, 1.16 + jit * 0.06, dir);
     else if (CLASS[t] === "foot" || CLASS[t] === "shot") {
       const c = Math.cos(dir), q = Math.sin(dir);
@@ -872,7 +882,7 @@ export class Scene {
   /** Die Figur, in deren Kopf die Kamera steckt: dasselbe Modell wie sonst, aber allein und genau an der Stelle.
    *  Liefert, wo ihr Kopf gerade ist: nach vorn, zur Seite und über dem Boden */
   self(t: UnitType, age: number, x: number, z: number, dir: number, team: number, clip: string, p: number, fc = 0): { ahead: number; side: number; up: number } {
-    const s = 1.12, name = this.spartan && t === "spear" ? this.name(SPARTA, "spartan") : this.name(fc, soldierModel(t, age));
+    const s = this.hero ? HERO_SIZE[t] ?? 1.3 : 1.12, name = this.hero ? this.hero : this.spartan && t === "spear" ? this.name(SPARTA, "spartan") : this.name(fc, soldierModel(t, age));
     const c = this.a.models[name].clips!, [start, n] = c[clip] ?? c.idle, f = (((p % 1) + 1) % 1) * n, i = Math.floor(f);
     this.models[name].add(x, this.height(x, z), z, -dir, s, this.teams[team], start + i, start + ((i + 1) % n), f - i, 0);
     if (UNITS[t].siege) return t === "ram" ? { ahead: -1.1, side: 0, up: 2.5 } : { ahead: -1.7, side: 0.25, up: 1.7 };
@@ -950,8 +960,8 @@ export class Scene {
   /** Gefallene kippen um und bleiben kurz im Schnee liegen */
   fell(t: UnitType, age: number, f: number, x: number, z: number, dir: number, team: number, id: number): void {
     if (this.dead.length > 60 || UNITS[t].siege || t === "trader") return;
-    const m = this.spartan && t === "spear" ? this.name(SPARTA, "spartan") : this.name(f, soldierModel(t, age, id)), c = this.a.models[m].clips!, [start, n] = c.attack ?? c.idle;
-    this.dead.push({ m, x, z, dir, team, t: 0, f: start + (id % n), side: id % 2 ? 1 : -1 });
+    const m = this.hero ? this.hero : this.spartan && t === "spear" ? this.name(SPARTA, "spartan") : this.name(f, soldierModel(t, age, id)), c = this.a.models[m].clips!, [start, n] = c.attack ?? c.idle;
+    this.dead.push({ s: this.hero ? HERO_SIZE[t] ?? 1.3 : 1.12, m, x, z, dir, team, t: 0, f: start + (id % n), side: id % 2 ? 1 : -1 });
   }
   /** Gebäude stürzt ein: absacken, kippen, Staub, danach liegen Trümmer */
   collapse(t: BuildingType, lvl: number, id: number, fort: number, f: number, x: number, z: number, team: number): void {
@@ -968,7 +978,7 @@ export class Scene {
       if (d.t > life || !this.inView(d.x, d.z)) return d.t <= life;
       const k = Math.min(1, d.t / 0.55), y = this.height(d.x, d.z) + 0.06 - Math.max(0, d.t - life + 1.5) * 0.35;
       this.eul.set(d.side * k * k * 1.5, -d.dir, 0, "YXZ");
-      this.models[d.m].addMatrix(this.mat4.compose(this.v3.set(d.x, y, d.z), this.qt.setFromEuler(this.eul), this.s3.setScalar(1.1)), this.teams[d.team], d.f, d.f);
+      this.models[d.m].addMatrix(this.mat4.compose(this.v3.set(d.x, y, d.z), this.qt.setFromEuler(this.eul), this.s3.setScalar(d.s)), this.teams[d.team], d.f, d.f);
       return true;
     });
     this.falling = this.falling.filter((b) => {
@@ -1255,6 +1265,7 @@ export class Scene {
     model("knight", sol("knight"), 1.9, 1.7, -0.7, "idle"); model("scout", sol("scout"), 1.75, 1.6, -0.7, "idle"); model("catapult", "catapult", 1.3, 2.1, -0.7, "idle");
     model("sword", sol("sword"), 1.4, 1, -0.9, "attack", 4); model("skirm", sol("skirm"), 1.4, 1.1, -0.9, "attack", 5); model("crossbow", "crossbow", 1.35, 1.1, -0.9, "attack", 4); model("healer", "healer", 1.35, 0.9, -0.9, "attack", 5);
     model("horsearcher", "horsearcher", 1.9, 1.7, -0.7, "idle"); model("elephant", "elephant", 2.7, 2.4, -0.7, "idle"); model("ram", "ram", 1.7, 2.2, -0.7, "idle"); model("trader", "trader", 1.3, 1.5, -0.7, "idle");
+    heroesOf(f).forEach((h, k) => { const n = this.heroModel(f, k), horse = h.t === "heroHorse", beast = h.t === "heroBeast"; model(`hero${k + 1}`, n, beast ? 2.8 : horse ? 2 : 1.5, beast ? 2.4 : horse ? 1.7 : 0.9, horse || beast ? -0.7 : -0.9, "idle"); });
     for (const t of Object.keys(BUILDINGS) as BuildingType[]) {
       if (t === "wonder") continue;
       const n = buildingModel(t, t === "tc" ? age : Math.max(age, BUILDINGS[t].age), 1, t === "tower" ? lvl.towers : t === "castle" ? lvl.castles : lvl.walls);

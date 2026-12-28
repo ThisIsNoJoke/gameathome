@@ -5,6 +5,8 @@ import { BUILDING_KEYS, UNIT_KEYS, type SnapMsg, type StartMsg } from "../host";
 export type VUnit = {
   id: number; t: UnitType; o: number; x: number; y: number; sx: number; sy: number; tx: number; ty: number; at: number;
   dir: number; tdir: number; hp: number; anim: number; carry: number; phase: number; walk: number; beat: number; hurt: number; burn: boolean;
+  /** Welcher Held aus heroesOf, sonst -1 */ tier: number;
+  /** 1 Ansturm, 2 Schildwall, 4 Furcht, 8 betäubt, 16 Waffenstillstand, 32 kopflos */ fx: number;
 };
 export type VBuilding = { id: number; t: BuildingType; o: number; tx: number; ty: number; size: number; x: number; y: number; hp: number; prog: number; age: number; busy: boolean; hurt: number; burn: boolean;
   /** Ausbaustufe bei Mauern, Toren und Türmen */ lvl: number };
@@ -29,7 +31,7 @@ export class State {
   nodeAt = new Map<number, { id: number; t: number }>();
   vis = new Uint8Array(1);
   explored = new Uint8Array(1);
-  me = { food: 0, wood: 0, gold: 0, pop: 0, cap: 0, age: 1, bell: 0, rates: { food: 100, wood: 100 }, path: [] as PathId[], ...noTech() };
+  me = { food: 0, wood: 0, gold: 0, pop: 0, cap: 0, age: 1, bell: 0, rates: { food: 100, wood: 100 }, path: [] as PathId[], /** Sekunden, bis ein neuer Held kommen kann bzw. die Fähigkeit bereit ist */ heroIn: 0, powerIn: 0, ...noTech() };
   stats: number[][] = [];
   tick = 0;
   pause = false;
@@ -52,18 +54,18 @@ export class State {
 
   apply(m: SnapMsg, now: number): void {
     this.tick = m.k; this.pause = m.pause; this.stats = m.pl;
-    if (m.me) { const [food, wood, gold, pop, cap, age, bell, rf, rw, ways, ...tech] = m.me; this.me = { food, wood, gold, pop, cap, age, bell, rates: { food: rf, wood: rw }, path: PATH_KEYS.filter((_, i) => ways & (1 << i)), ...noTech() }; TECH_KEYS.forEach((k, i) => { this.me[k] = tech[i]; }); }
+    if (m.me) { const [food, wood, gold, pop, cap, age, bell, rf, rw, ways, ...tech] = m.me; this.me = { food, wood, gold, pop, cap, age, bell, rates: { food: rf, wood: rw }, path: PATH_KEYS.filter((_, i) => ways & (1 << i)), heroIn: tech[TECH_KEYS.length], powerIn: tech[TECH_KEYS.length + 1], ...noTech() }; TECH_KEYS.forEach((k, i) => { this.me[k] = tech[i]; }); }
     for (const id of m.r) { this.units.delete(id); this.buildings.delete(id); this.gifts.delete(id); this.own.delete(id); }
     for (const a of m.e as number[][]) {
       if (a[1] === 0) {
-        const [id, , t, o, x32, y32, hp, anim, dir, carry, burn] = a;
+        const [id, , t, o, x32, y32, hp, anim, dir, carry, burn, tier, fx] = a;
         const x = x32 / 32, y = y32 / 32, d = (dir / 64) * 6.2832;
         const u = this.units.get(id);
-        if (!u) this.units.set(id, { id, t: UNIT_KEYS[t], o, x, y, sx: x, sy: y, tx: x, ty: y, at: now, dir: d, tdir: d, hp, anim, carry, phase: id, walk: 0, beat: 0, hurt: 0, burn: burn === 1 });
+        if (!u) this.units.set(id, { id, t: UNIT_KEYS[t], o, x, y, sx: x, sy: y, tx: x, ty: y, at: now, dir: d, tdir: d, hp, anim, carry, phase: id, walk: 0, beat: 0, hurt: 0, burn: burn === 1, tier: tier - 1, fx });
         else {
           if (hp < u.hp) u.hurt = now;
           if (Math.hypot(x - u.x, y - u.y) > 4) { u.x = x; u.y = y; }
-          u.sx = u.x; u.sy = u.y; u.tx = x; u.ty = y; u.at = now; u.tdir = d; u.hp = hp; u.anim = anim; u.carry = carry; u.o = o; u.t = UNIT_KEYS[t]; u.burn = burn === 1;
+          u.sx = u.x; u.sy = u.y; u.tx = x; u.ty = y; u.at = now; u.tdir = d; u.hp = hp; u.anim = anim; u.carry = carry; u.o = o; u.t = UNIT_KEYS[t]; u.burn = burn === 1; u.tier = tier - 1; u.fx = fx;
         }
       } else if (a[1] === 1) {
         const [id, , t, o, tx, ty, hp, prog, age, busy, lvl] = a, type = BUILDING_KEYS[t], size = BUILDINGS[type].size, old = this.buildings.get(id);

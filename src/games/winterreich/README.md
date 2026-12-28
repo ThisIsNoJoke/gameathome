@@ -89,6 +89,16 @@ Eintrag, keine Änderung an `sim.ts`.
 - Eigene Gebäude werden immer ausgewählt, auch am Dach. Ausnahme: Bauern bauen, reparieren, bestellen Felder und liefern ab.
   In Türme und Burgen kommt man über „Besetzen“
 
+## Helden
+
+Im Rathaus, ab der Griechenzeit. Jedes Volk hat drei historische Helden (Griechen-, Römer- und Ritterzeit), dazu kommen acht
+aus der Familie, die allen offenstehen. Es gibt immer nur einen je Spieler. Fällt er, dauert es eine Minute bis zum nächsten.
+
+- Die Aura wirkt von selbst auf alle eigenen und verbündeten Truppen im Umkreis (`AURAS`)
+- Die Fähigkeit löst man mit dem Knopf aus, danach braucht sie 70 Sekunden (`POWERS`, Wirkung in `usePower` in `sim.ts`)
+- Namen, Werte und Christophs Wortschatz stehen in `defs.ts` unter `HEROES`, `FAMILY` und `WORDS`
+- Modelle: `world/h0` bis `h5` je Volk, `world/hx` für die Familie. Sie laden erst nach dem Start der Partie
+
 ## Leistung
 
 - Gezeichnet wird nur, was im Bild ist (`inView`). Ab 30 bis 70 sichtbaren Trupps kommen einfache Figuren (`crowd` in `scene.ts`), danach kleinere

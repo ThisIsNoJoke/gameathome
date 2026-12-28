@@ -97,19 +97,20 @@ def villager(nm,fem,act):
     prop(t,"weapon_L",TL+"axe.xml",{"chop"}); prop(t,"weapon_R",TL+"pick.xml",{"mine"}); prop(t,"weapon_R",TL+"mallet.xml",{"build","attack"}); prop(t,"root",TL+"basket_berries.xml",{"pick"})
     prop(t,"weapon_L" if False else "weapon_R","props/units/shuttle_wood.xml",{"carryW"}); prop(t,"weapon_R","props/units/shuttle_metal.xml",{"carryG"}); prop(t,"back","props/units/shuttle_basket_back.xml",{"carryF"}); prop(t,"weapon_R",TL+"hoe.xml",{"farm"})
     unit(nm,t,[("idle",14),("walk",14),("carryF",14),("carryW",14),("carryG",14),("chop",18),("mine",18),("pick",16),("farm",18),("build",16),("attack",16)],HM)
-def horseman(nm,act,sp):
+def horseman(nm,act,sp,arm="props/units/weapons/spear.xml",sc=.27):
     t=T(act); rider=[p for a,p in t["props"] if a=="rider"][0]
-    if "elm" not in nm: rider["props"]=[(a,p) for a,p in rider["props"] if "cape" not in p["actor"] and a!="back"]
+    if "hero" not in nm: rider["props"]=[(a,p) for a,p in rider["props"] if "cape" not in p["actor"] and a!="back"]
     t["clips"]={k:(v,) for k,v in dict(idle=Q+"horse_idle_01.dae",walk=Q+"horse_gallop.dae",attack=Q+"horse_attack_01.dae").items()}
     if sp:
-        strip(rider,"weapon_R"); prop(rider,"weapon_R","props/units/weapons/spear.xml"); c=dict(idle=R+"spearman/idle_shield_relax_shoulder_01.dae",walk=R+"spearman/gallop_shield_ready.dae",attack=R+"spearman/attack_melee_shield_01.dae")
-    else: strip(rider,"weapon_R"); prop(rider,"weapon_R","props/units/weapons/spear.xml"); c=dict(idle=R+"spearman/idle_shield_relax_shoulder_01.dae",walk=R+"spearman/gallop_shield_relax.dae",attack=R+"spearman/attack_melee_shield_01.dae")
+        strip(rider,"weapon_R"); prop(rider,"weapon_R",arm); c=dict(idle=R+"spearman/idle_shield_relax_shoulder_01.dae",walk=R+"spearman/gallop_shield_ready.dae",attack=R+"spearman/attack_melee_shield_01.dae")
+    else: strip(rider,"weapon_R"); prop(rider,"weapon_R",arm); c=dict(idle=R+"spearman/idle_shield_relax_shoulder_01.dae",walk=R+"spearman/gallop_shield_relax.dae",attack=R+"spearman/attack_melee_shield_01.dae")
     for n in walk(rider):
         if n["mesh"] and "skeletal/new" in n["mesh"]: n["clips"]={k:(v,) for k,v in c.items()}
+        if n["mesh"] and "capes" in n["mesh"]: n["clips"]={k:(v,) for k,v in c.items()}
     # Pferdehaar folgt dem Pferdeskelett
     for a,p in t["props"]:
         if a!="rider" and p["mesh"] and load(MES+p["mesh"]).find_mesh()[0].inst[0][0]=="instance_controller": p["clips"]=t["clips"]
-    unit(nm,t,[("idle",14),("walk",14),("attack",18)],.27)
+    unit(nm,t,[("idle",14),("walk",14),("attack",18)],sc)
 def lane(name,act,width,height,depth,anim=None,sk=low,only=None):
     """Mauerstück oder Tor: Länge, Höhe über dem Boden und Tiefe getrennt festlegen, damit die Teile aneinanderpassen"""
     t=resolve(act)
@@ -127,11 +128,11 @@ def at(act,w,h,x=0,z=0,turn=0):
     return (act,D@rotY(turn)@np.diag([k,h/hi[1],k,1.0])@C)
 def group(name,*parts): static(name,list(parts),1.0,center=False,skip=low)
 
-def ELE(t):
-    EL=Q+"elephant_african_forest_"; t["clips"]=dict(idle=(EL+"idle_01.dae",),walk=(EL+"walk.dae",),attack=(EL+"attack_melee_01.dae",)); D=B+"rider/elephantry/driver/"
+def ELE(t,nm="elephant",EL=Q+"elephant_african_forest_",sc=.3):
+    t["clips"]=dict(idle=(EL+"idle_01.dae",),walk=(EL+"walk.dae",),attack=(EL+"attack_melee_01.dae",)); D=B+"rider/elephantry/driver/"
     for n in walk(t):
         if n["mesh"] and "skeletal/new" in n["mesh"]: n["clips"]={k:(v,) for k,v in dict(idle=D+"idle_ready.dae",walk=D+"walk_relax.dae",attack=D+"attack_melee_shield_01.dae").items()}
-    unit("elephant",t,CS,.3)
+    unit(nm,t,CS,sc)
 if PACK=="models":
     # ---------- Grundpaket: Natur, Palisade, Belagerung, gemeinsame Einheiten ----------
     t=T("units/romans/siege_onager.xml"); t["clips"]={"idle":("mechanical/siege_onager_idle.dae",),"attack":("mechanical/siege_onager_attack.dae",)}; unit("catapult",t,[("idle",2),("attack",30)],.20)
@@ -162,7 +163,7 @@ if PACK=="models":
     static("rock1",[("geology/snow1.xml",E)],0,fit=.7); static("rock2",[("geology/snow2.xml",E)],0,fit=1.2)
     static("arrow",[("props/units/weapons/arrow_front.xml",E)],.42)
     static("stone",[("props/units/siege_artillery/stone_projectile_large.xml",E)],0,fit=.42,skip=())
-elif PACK!="sparta":
+elif PACK[0]=="f":
     # ---------- Ein Volk ----------
     X=lambda c:S+c+"/"
     ro,he,at_,sp_,ma,ga,ce,ca,pe,br=(X(c) for c in("romans","hellenes","athenians","spartans","macedonians","gauls","celts","carthaginians","persians","britons"))
@@ -221,6 +222,45 @@ if PACK=="sparta":
         t=T("units/spartans/hero_infantry_spearman_leonidas_300.xml"); strip(t,"sheath_02_L",*([] if helm else ["helmet","root"]))
         human(t,dict(idle=H+"idle_relax_01.dae",walk=H+"run_ready.dae",attack=H+"attack_melee_01.dae",front=H+"idle_ready_front.dae",back=H+"idle_ready_back.dae",talk=H+"idle_relax_04.dae",cheer=I+"promotion.dae"))
         unit(nm,t,[("idle",14),("walk",14),("attack",18),("front",12),("back",12),("talk",16),("cheer",20)],HM)
+if PACK[0]=="h" and PACK!="hx":
+    # ---------- Helden: drei je Volk, passend zu HEROES in defs.ts ----------
+    HS=CS+[("cheer",18)]; CH=dict(cheer=I+"promotion.dae"); PW="props/units/weapons/"; sword=PW+"xiphos_alexander.xml"
+    def foot(i,act,c,sc=HM*1.12): t=T("units/"+act+".xml"); human(t,dict(c,**CH)); unit(f"hero{i}",t,HS,sc)
+    def ride(i,act,arm): horseman(f"hero{i}","units/"+act+"_m.xml",1,arm,.3)
+    def bow(i,act): foot(i,act,BOW)
+    def chariot(i,act):
+        t=T("units/"+act+"_m.xml"); strip(t,"horse1","horse4"); t["clips"]=dict(idle=("mechanical/pers_chariot_e_idle.dae",),walk=("mechanical/pers_chariot_e_move.dae",),attack=("mechanical/pers_chariot_e_idle.dae",))
+        for a,p in t["props"]:
+            if a.startswith("horse"): p["clips"]=dict(idle=(Q+"horse_idle_01.dae",),walk=(Q+"horse_gallop.dae",),attack=(Q+"horse_idle_02.dae",))
+            elif a.startswith("rider"): human(p,dict(idle=BOW["idle"],walk=BOW["idle"],attack=BOW["attack"]))
+            elif a.startswith("driver"): human(p,{k:B+"citizen/idle_relax_m_a.dae" for k in("idle","walk","attack")})
+            elif p["mesh"] and load(MES+p["mesh"]).find_mesh()[0].inst[0][0]=="instance_controller": p["clips"]=t["clips"]
+        unit(f"hero{i}",t,CS,.25)
+    if PACK=="h0": foot(1,"romans/hero_infantry_swordsman_maximus",SWORD); foot(2,"romans/hero_infantry_swordsman_marcellus",SWORD); ride(3,"romans/hero_cavalry_swordsman_scipio",PW+"gladius.xml")
+    if PACK=="h1": foot(1,"athenians/hero_infantry_spearman_pericles",SPEAR); foot(2,"spartans/hero_infantry_swordsman_brasidas",SWORD); ride(3,"macedonians/hero_cavalry_swordsman_alexander",sword)
+    if PACK=="h2": foot(1,"gauls/hero_infantry_swordsman_brennus",SWORD); foot(2,"gauls/hero_infantry_swordsman_vercingetorix",SWORD); ride(3,"gauls/hero_cavalry_spearman_viridomarus",PW+"spear.xml")
+    if PACK=="h3": foot(1,"carthaginians/hero_infantry_swordsman_hamilcar",SWORD); ride(2,"carthaginians/hero_cavalry_spearman_maharbal",PW+"spear.xml"); ELE(T("units/carthaginians/hero_elephantry_hannibal_m.xml"),"hero3",Q+"elephant_asian_",.3)
+    if PACK=="h4": ride(1,"persians/hero_cavalry_spearman_cyrus",PW+"spear.xml"); bow(2,"persians/hero_infantry_archer_xerxes"); chariot(3,"persians/hero_chariot_archer_xerxes")
+    if PACK=="h5": foot(1,"britons/hero_infantry_swordsman_boudicca",SWORD); foot(2,"britons/hero_infantry_swordsman_caratacos",SWORD); ride(3,"britons/hero_cavalry_swordsman_cunobelin",PW+"csword.xml")
+if PACK=="hx":
+    # ---------- Die Familie: FAMILY in defs.ts, gleiche Reihenfolge ----------
+    HS=CS+[("cheer",18)]; CH=dict(cheer=I+"promotion.dae"); PW="props/units/weapons/"; TL="props/units/tools/"
+    HEALF=dict(idle=B+"citizen/idle_relax_h_f.dae",walk=B+"citizen/walk_relax_h_f.dae",attack=B+"citizen/healing_f.dae"); HEALM=dict(idle=B+"citizen/idle_relax_h_m.dae",walk=B+"citizen/walk_relax_h_m.dae",attack=B+"citizen/healing_m.dae")
+    FEM=dict(idle=B+"citizen/idle_relax_f.dae",walk=B+"citizen/jog_f.dae",attack=I+"swordsman/attack_melee_shield_01.dae"); MAN=dict(idle=B+"citizen/idle_relax_m_a.dae",walk=B+"citizen/jog_m.dae",attack=B+"citizen/build.dae")
+    def fig(i,act,c,off=(),on=(),sc=HM*1.12):
+        t=T("units/"+act+".xml"); strip(t,*off)
+        for q,a in on: prop(t,q,a)
+        human(t,dict(c,**CH)); unit(f"hero{i}",t,HS,sc)
+    ARMS=("weapon_R","weapon_L","weapon_bow","shield","shield_arm","back","sheath_01_R","sheath_01_L","sheath_02_R","sheath_02_L")
+    CAPE=("root","props/units/capes/cape_long_player.xml")
+    fig(1,"romans/female_citizen",HEALF,ARMS,[("weapon_R",PW+"kart_healer_staff.xml"),CAPE])
+    fig(2,"athenians/hero_healer_hippocrates",HEALM)
+    fig(3,"ptolemies/hero_infantry_archer_cleopatra",HEALF,ARMS,[CAPE])
+    horseman("hero4","units/macedonians/hero_cavalry_swordsman_craterus_m.xml",1,PW+"xiphos_alexander.xml",.3)
+    fig(5,"spartans/female_gorgo",FEM,ARMS,[("weapon_R",PW+"axe_double.xml"),CAPE])
+    fig(6,"gauls/infantry_spearman_b",MAN,ARMS+("helmet",),[("weapon_R",TL+"mallet.xml"),("back","props/units/shuttle_basket_back.xml")])
+    fig(7,"celts/female_citizen",FEM,ARMS,[("weapon_R",PW+"kush_nubian_mace.xml")])
+    fig(8,"macedonians/hero_infantry_swordsman_demetrius",SWORD)
 # ---------- Texturen ----------
 def alpha_im(f):
     im=Image.open(f); return im.convert("RGBA")
@@ -230,7 +270,7 @@ def put(lst,size,pre):
         im=alpha_im(TEX+b); r=im.convert("RGB").resize((size,size),Image.LANCZOS); a=im.getchannel("A").resize((size,size),Image.LANCZOS)
         o=Image.new("RGB",(size*2,size)); o.paste(r,(0,0)); o.paste(a.convert("RGB"),(size,0)); fn=f"tex/{PACK}_{pre}{i}.webp"; o.save(OUT+"/"+fn,quality=74,method=6); out.append(fn)
     return out
-BS,SS=1024,512 if PACK=="sparta" else 256
+BS,SS=1024,512 if PACK=="sparta" or PACK[0]=="h" else 256
 tx=dict(big=dict(size=BS,files=put(big,BS,"b")),small=dict(size=SS,files=put(small,SS,"s")))
 if PACK=="models":
     TT=ART+"textures/terrain/types/"; TL=["alpine_snow_a.dds","alpine_snow_rocky.dds","alpine_arctic/cliff_02.png","alpine_arctic/gravel_dirt_01.png","alpine_arctic/forestfloor_02.png","alpine_arctic/ice_01.png","alpine_cliff_snow.dds","alpine_arctic/paving_stones_01.png"]

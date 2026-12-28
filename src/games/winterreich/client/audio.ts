@@ -47,7 +47,7 @@ const N: Record<string, number> = { C: 261.6, D: 293.7, E: 329.6, F: 349.2, G: 3
 // "O Tannenbaum", traditionelle Melodie (gemeinfrei), als Spieluhr
 const TUNE: [string, number][] = [["C", 1], ["F", 0.75], ["F", 0.25], ["F", 1.5], ["G", 0.5], ["A", 0.75], ["A", 0.25], ["A", 1.5], ["A", 0.5], ["G", 0.5], ["A", 0.5], ["B", 1], ["E", 1], ["G", 1], ["F", 1.5]];
 
-export type Sound = "tap" | "order" | "chop" | "mine" | "build" | "sword" | "arrow" | "boom" | "fall" | "die" | "done" | "age" | "alarm" | "sleigh" | "gift" | "win" | "lose" | "bell" | "warn" | "tune";
+export type Sound = "tap" | "order" | "chop" | "mine" | "build" | "sword" | "arrow" | "boom" | "fall" | "die" | "done" | "age" | "alarm" | "horn" | "sleigh" | "gift" | "win" | "lose" | "bell" | "warn" | "tune";
 const GAP: Partial<Record<Sound, number>> = { chop: 0.13, mine: 0.16, build: 0.15, sword: 0.09, arrow: 0.08, die: 0.12, boom: 0.15 };
 
 export function play(s: Sound, vol = 1): void {
@@ -69,6 +69,7 @@ export function play(s: Sound, vol = 1): void {
     case "die": tone(300 * r, t, 0.2, 0.12 * vol, "triangle", 120); break;
     case "done": bell(784, t, 0.12, 0.6); bell(1047, t + 0.1, 0.12, 0.8); break;
     case "age": [392, 523, 659, 784].forEach((f, i) => { tone(f, t + i * 0.16, i === 3 ? 0.9 : 0.24, 0.16, "sawtooth"); tone(f / 2, t + i * 0.16, i === 3 ? 0.9 : 0.24, 0.14, "triangle"); }); break;
+    case "horn": for (const [d, f, l] of [[0, 147, 0.5], [0.45, 220, 1.1]]) for (const k of [1, 1.5, 2]) tone(f * k, t + d, l, 0.12 / k * vol, "sawtooth", f * k * 1.01); break;
     case "alarm": for (const i of [0, 1]) { tone(330, t + i * 0.34, 0.28, 0.16, "sawtooth", 350); tone(247, t + i * 0.34, 0.28, 0.12, "sawtooth"); } break;
     case "sleigh": for (let i = 0; i < 18; i++) { const u = t + i * 0.13; bell(2300 + (i % 2) * 330, u, 0.05 * (i < 9 ? i / 9 + 0.2 : 2 - i / 9 + 0.2), 0.2); } break;
     case "gift": [659, 784, 988, 1319].forEach((f, i) => bell(f, t + i * 0.08, 0.13, 0.7)); break;

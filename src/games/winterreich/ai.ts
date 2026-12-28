@@ -1,5 +1,5 @@
 // src/games/winterreich/ai.ts — Computergegner. Spielt mit denselben Befehlen wie Menschen und schummelt nicht.
-import { buildCost, trainsOf, unitAge, unitCost, pathsFor, techCost, WALL_CAP, BUILDINGS, MAX_AGE, NODES, POP_CAP, TECHS, UNITS, type BotLevel, type BuildingType, type ResKind, type TechType, type UnitType } from "./defs";
+import { heroesOf, heroCost, buildCost, trainsOf, unitAge, unitCost, pathsFor, techCost, WALL_CAP, BUILDINGS, MAX_AGE, NODES, POP_CAP, TECHS, UNITS, type BotLevel, type BuildingType, type ResKind, type TechType, type UnitType } from "./defs";
 import type { Building, Game, Player, Unit } from "./sim";
 
 type Skill = {
@@ -55,6 +55,7 @@ export class Bot {
     this.build(p, vils, blds, tc);
     this.train(p, vils, army, blds, L.vils);
     this.war(p, army, blds, tc, L);
+    if (g.powerWorth(this.i)) g.command(this.i, { c: "power" });
     this.scout(mine);
     this.gifts(army);
   }
@@ -224,6 +225,12 @@ export class Bot {
     for (const b of blds) {
       if (b.prog < 1) continue;
       if (b.t === "tc") {
+        // Ein Held führt die Armee an, sobald sie sich lohnt
+        if (L.forge && p.age >= 2 && !saving && army.length >= 5 && !b.queue.length && g.time > p.heroAt && !g.heroOf(this.i)) {
+          // Meist der stärkste eigene, manchmal jemand aus der Familie
+          const l = heroesOf(p.faction), best = Math.min(p.age, 4), can = l.map((h, k) => k).filter((k) => l[k].age === best), n = can[(this.wave + this.i + g.map.seed) % can.length];
+          if (g.canPay(p, heroCost(l[n]))) g.command(this.i, { c: "hero", id: b.id, n });
+        }
         if (saving) { const w = pathsFor(p.age + 1, p.faction); g.command(this.i, { c: "tech", id: b.id, k: "age", path: w[(this.i + p.age + g.map.seed) % w.length] }); }
         if (b.queue.length < 1 && total < want && p.food >= 50 && !(saving && total > ageAt + 3)) g.command(this.i, { c: "train", id: b.id, u: "villager" });
       }
