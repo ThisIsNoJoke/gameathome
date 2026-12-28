@@ -135,6 +135,6 @@ test("Wer weg ist, wird vertreten, und der neue Start beginnt bei null", () => {
 });
 
 test("alle Bilder und Netze liegen im Repo, nichts kommt aus dem Internet", async () => {
-  for (const f of ["car.bin", "cars-top.webp", "asphalt.webp", "grass.webp", "noise.webp", "tufts.webp", "trees.webp", "trees-n.webp", "trees-top.webp", "sky-morgen.webp", "sky-nachmittag.webp", "sky-kueste.webp"]) expect(existsSync(`public/games/asphaltfieber/assets/${f}`)).toBe(true);
+  for (const f of ["car.bin", "cars-top.webp", "asphalt.webp", "grass.webp", "gravel.webp", "forest.webp", "trees-hd.webp", "noise.webp", "tufts.webp", "trees.webp", "trees-n.webp", "trees-top.webp", "sky-morgen.webp", "sky-nachmittag.webp", "sky-kueste.webp"]) expect(existsSync(`public/games/asphaltfieber/assets/${f}`)).toBe(true);
   for (const f of ["index.html", "style.css"]) expect((await Bun.file(`public/games/asphaltfieber/${f}`).text()).replace(/http:\/\/www\.w3\.org\S*/g, "")).not.toMatch(/https?:\/\//);
 });

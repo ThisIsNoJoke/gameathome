@@ -68,3 +68,5 @@ dialog { width: min(92vw, 560px); max-height: 94vh; overflow: auto; border: 0; p
 
 .result .btns { position: sticky; bottom: calc(-1 * var(--safe-b)); padding: 10px 0 max(10px, var(--safe-b)); background: linear-gradient(transparent, #0d0f12 18%); } .ended #tower, .ended #feed { display: none; } .tv .result .soft { font-size: 1em; }
 @media (max-height: 420px) { .result { gap: 8px; } .result ol { gap: 3px; } .result li { min-height: 30px; } .result h1 { font-size: 26px; } }
+/* Quer: Tacho neben die Bremse, damit das Heck frei bleibt */
+@media (orientation: landscape) { #gauge { left: auto; right: calc(var(--safe-r, 16px) + 150px); translate: none; transform: none; } .manual #gauge { right: calc(var(--safe-r, 16px) + 262px); } }

@@ -6,47 +6,42 @@ import { CarView, loadCar, type CarKit } from "./car";
 import type { Drive, Pose } from "./drive";
 import { Fx } from "./fx";
 import { type Light, makeLight, skyMesh } from "./look";
+import { Post } from "./post";
 import { makeWorld, type World } from "./world";
 
-export type Level = "sparsam" | "mittel" | "hoch";
+export type Level = "sparsam" | "mittel" | "hoch" | "ultra";
 /** Bildpunkte in Millionen, mehr wird nie gerechnet */
-const PIXELS: Record<Level, number> = { sparsam: 0.75, mittel: 1.35, hoch: 1.9 };
+const PIXELS: Record<Level, number> = { sparsam: 0.75, mittel: 1.35, hoch: 1.9, ultra: 2.5 };
 export const CAMS = ["Verfolger", "Nah", "Haube"] as const;
 
-/** Nachbearbeitung der Stufe „hoch": Leuchten, Bewegungsunschärfe am Rand, Randabdunklung */
-class Post {
-  private a: THREE.WebGLRenderTarget; private b: THREE.WebGLRenderTarget; private c: THREE.WebGLRenderTarget; private scene = new THREE.Scene(); private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); private quad: THREE.Mesh; private down: THREE.ShaderMaterial; private blur: THREE.ShaderMaterial; private out: THREE.ShaderMaterial;
-  constructor() {
-    const o = { type: THREE.HalfFloatType, depthBuffer: false }; this.a = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4, stencilBuffer: true }); this.b = new THREE.WebGLRenderTarget(4, 4, o); this.c = new THREE.WebGLRenderTarget(4, 4, o);
-    const v = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }`, m = (f: string, u: Record<string, THREE.IUniform>) => new THREE.ShaderMaterial({ vertexShader: v, fragmentShader: f, uniforms: u, depthTest: false, depthWrite: false });
-    this.down = m(`varying vec2 vUv; uniform sampler2D t; uniform vec2 px; void main(){ vec3 c = vec3(0.); for (int i = 0; i < 4; i++) { vec3 q = min(texture2D(t, vUv + px * (vec2(i & 1, i >> 1) * 2. - 1.)).rgb, vec3(12.)); c += q / (1. + max(q.r, max(q.g, q.b))); } c *= .25; c = c / max(.05, 1. - max(c.r, max(c.g, c.b))); gl_FragColor = vec4(max(c - 1.15, 0.) * .8, 1.); }`, { t: { value: null }, px: { value: new THREE.Vector2() } });
-    this.blur = m(`varying vec2 vUv; uniform sampler2D t; uniform vec2 px; void main(){ vec3 c = texture2D(t, vUv).rgb * .227; c += (texture2D(t, vUv + px * 1.385).rgb + texture2D(t, vUv - px * 1.385).rgb) * .316; c += (texture2D(t, vUv + px * 3.231).rgb + texture2D(t, vUv - px * 3.231).rgb) * .0703; gl_FragColor = vec4(c, 1.); }`, { t: { value: null }, px: { value: new THREE.Vector2() } });
-    this.out = m(`varying vec2 vUv; uniform sampler2D t, g; uniform float k; uniform vec2 mid; void main(){ vec2 d = vUv - mid; float r = smoothstep(.16, .75, length(d * vec2(1., .8))) * k; vec3 c = texture2D(t, vUv).rgb; if (r > .01) { float n = fract(52.9829 * fract(dot(gl_FragCoord.xy, vec2(.06711, .00584)))); for (int i = 1; i < 6; i++) c += texture2D(t, vUv - d * r * .075 * (float(i) - .5 + n * .8) / 5.).rgb; c /= 6.; }
-      c += texture2D(g, vUv).rgb; c *= 1. - .32 * smoothstep(.35, .95, length(vUv - .5)); gl_FragColor = vec4(c, 1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}`, { t: { value: null }, g: { value: null }, k: { value: 0 }, mid: { value: new THREE.Vector2(0.5, 0.55) } });
-    this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)); this.quad.frustumCulled = false; this.scene.add(this.quad);
+/** 0 sparsam bis 3 ultra */
+const RANK: Record<Level, 0 | 1 | 2 | 3> = { sparsam: 0, mittel: 1, hoch: 2, ultra: 3 };
+
+/** Spiegelbild der echten Umgebung für den Lack: ein Würfel ums eigene Auto, je Bild wird eine Seite erneuert */
+class Mirror {
+  private rt = new THREE.WebGLCubeRenderTarget(192, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }); private cube = new THREE.CubeCamera(0.4, 900, this.rt); private side = 0;
+  get map(): THREE.Texture { return this.rt.texture; }
+  update(r: THREE.WebGLRenderer, scene: THREE.Scene, x: number, y: number, z: number, all: boolean): void {
+    this.cube.position.set(x, y, z); if (this.cube.coordinateSystem !== r.coordinateSystem) { this.cube.coordinateSystem = r.coordinateSystem; this.cube.updateCoordinateSystem(); } this.cube.updateMatrixWorld();
+    for (let k = all ? 6 : 1; k--; ) { this.side = (this.side + 1) % 6; if (this.side === 3 && !all) this.side = 4; /* unten ist nur Asphalt */ r.setRenderTarget(this.rt, this.side); r.clear(); r.render(scene, this.cube.children[this.side] as THREE.Camera); }
+    r.setRenderTarget(null);
   }
-  render(r: THREE.WebGLRenderer, scene: THREE.Scene, cam: THREE.Camera, w: number, h: number, speed: number): void {
-    if (this.a.width !== w || this.a.height !== h) { this.a.setSize(w, h); this.b.setSize(w >> 2, h >> 2); this.c.setSize(w >> 2, h >> 2); }
-    r.setRenderTarget(this.a); r.clear(); r.render(scene, cam);
-    const pass = (m: THREE.ShaderMaterial, to: THREE.WebGLRenderTarget | null) => { this.quad.material = m; r.setRenderTarget(to); r.render(this.scene, this.cam); };
-    this.down.uniforms.t.value = this.a.texture; this.down.uniforms.px.value.set(1 / w, 1 / h); pass(this.down, this.b);
-    for (let i = 0; i < 2; i++) { const s = 1 + i * 1.6; this.blur.uniforms.t.value = this.b.texture; this.blur.uniforms.px.value.set((s * 4) / w, 0); pass(this.blur, this.c); this.blur.uniforms.t.value = this.c.texture; this.blur.uniforms.px.value.set(0, (s * 4) / h); pass(this.blur, this.b); }
-    this.out.uniforms.t.value = this.a.texture; this.out.uniforms.g.value = this.b.texture; this.out.uniforms.k.value = clamp((speed - 22) / 55, 0, 1); pass(this.out, null);
-  }
-  dispose(): void { for (const x of [this.a, this.b, this.c, this.down, this.blur, this.out, this.quad.geometry]) x.dispose(); }
+  dispose(): void { this.rt.dispose(); }
 }
 
 type Body = { view: CarView; roll: number; pitch: number; u: number; r: number; ax: number; lit: number; y: number };
 export class Stage {
   readonly renderer: THREE.WebGLRenderer; readonly scene = new THREE.Scene(); readonly cam = new THREE.PerspectiveCamera(52, 1, 0.12, 2600);
-  /** Die Stufe „hoch“ war zu viel für dieses Gerät */
-  onDrop: (() => void) | null = null;
+  /** Die Stufe war zu viel für dieses Gerät, hier ist die nächste */
+  onDrop: ((now: Level) => void) | null = null;
   level: Level; cam3 = 0; fps = 60; scale = 1;
-  private kit!: CarKit; private light: Light | null = null; private world: World | null = null; private track: Track | null = null; private bodies: Body[] = []; private fx: Fx | null = null; private post: Post | null = null; private job = 0; private made: Level | null = null;
+  private kit!: CarKit; private light: Light | null = null; private world: World | null = null; private track: Track | null = null; private bodies: Body[] = []; private fx: Fx | null = null; private post: Post | null = null; private mirror: Mirror | null = null; private newMirror = true; private camWas = -2; private job = 0; private made: Level | null = null;
   private yaw = 0; private camY = 0; private shake = 0; private w = 0; private h = 0; private seen = 0; private frames = 0; private slowFor = 0; private goodFor = 0; private turn = 0; private pose: Pose = { x: 0, z: 0, h: 0 }; private back = 5.9;
   constructor(canvas: HTMLCanvasElement, level: Level) {
     this.level = level;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, stencil: true, powerPreference: "high-performance" });
+    // Ohne Alpha: sonst scheint an Laubrändern und Autos die Seite durch
+    const o = { alpha: false, antialias: true, stencil: true, depth: true, powerPreference: "high-performance" } as const, context = canvas.getContext("webgl2", o) as WebGL2RenderingContext | null; if (!context) throw new Error("WebGL 2 fehlt");
+    this.renderer = new THREE.WebGLRenderer({ canvas, context, ...o });
     this.renderer.toneMapping = THREE.CustomToneMapping; this.renderer.info.autoReset = false;
   }
   get ready(): boolean { return !!this.world; }
@@ -65,17 +60,24 @@ export class Stage {
     if (job !== this.job) return;
     if (this.track !== track || !this.world || this.made !== this.level) {
       this.clear();
-      const light = await makeLight(this.renderer, track.theme), detail = this.level === "sparsam" ? 0 : this.level === "mittel" ? 1 : 2, world = await makeWorld(track, light, detail);
+      const light = await makeLight(this.renderer, track.theme), detail = RANK[this.level], world = await makeWorld(track, light, detail);
       if (job !== this.job) { world.dispose(); light.dispose(); return; }
       this.light = light; this.track = track; this.world = world; this.made = this.level; this.renderer.toneMappingExposure = light.look.exposure;
       this.fx = new Fx(light); this.scene.add(world.group, skyMesh(light), this.fx.group);
       const sun = new THREE.DirectionalLight(new THREE.Color(...light.look.sun), 0.62); sun.position.copy(light.dir).multiplyScalar(100); this.scene.add(sun);
     }
     const light = this.light!; for (const b of this.bodies) b.view.dispose();
-    this.bodies = seats.map((s, i) => { const view = new CarView(this.kit, light, s.color, i + 1, this.level !== "sparsam" && (i === you || this.level === "hoch")); this.scene.add(view.root); return { view, roll: 0, pitch: 0, u: 0, r: 0, ax: 0, lit: 1, y: 0 }; });
+    this.bodies = seats.map((s, i) => { const view = new CarView(this.kit, light, s.color, i + 1, this.level !== "sparsam" && (i === you || RANK[this.level] > 1)); this.scene.add(view.root); return { view, roll: 0, pitch: 0, u: 0, r: 0, ax: 0, lit: 1, y: 0 }; });
     this.yaw = track.h[0]; this.camY = track.y[0];
     // Alles vorab auf den Grafikchip, damit unterwegs nichts stockt
-    this.size(); await this.renderer.compileAsync(this.scene, this.cam).catch(() => {});
+    this.size(); this.newMirror = true; this.setup(); if (this.post) this.renderer.setRenderTarget(this.post.main); const ready = this.renderer.compileAsync(this.scene, this.cam).catch(() => {}); this.renderer.setRenderTarget(null); await ready;
+  }
+  /** Was die Stufe an Zwischenbildern braucht */
+  private setup(): void {
+    const k = RANK[this.level];
+    if (this.post && (k < 2 || this.post.ultra !== k > 2)) { this.post.dispose(); this.post = null; } if (k > 1) this.post ??= new Post(k > 2);
+    if (k > 2) { this.mirror ??= new Mirror(); } else { this.mirror?.dispose(); this.mirror = null; }
+    for (const b of this.bodies) b.view.reflect(this.mirror?.map ?? null);
   }
   paint(i: number, color: number): void { this.bodies[i]?.view.paint(color); }
   clear(): void {
@@ -101,8 +103,8 @@ export class Stage {
       const c = drive.cars[i], p = drive.pose(i, this.pose); this.seat(b, c, p);
       if (dt > 0) { const ax = clamp((c.u - b.u) / dt, -18, 12), k = 1 - Math.exp(-dt * 9); b.u = c.u; b.ax += (ax - b.ax) * k; b.roll += (clamp(-c.u * c.r * 0.0021, -0.045, 0.045) - b.roll) * k; b.pitch += (clamp(-b.ax * 0.0019, -0.022, 0.03) - b.pitch) * k; }
       b.lit += (world.shadeAt(p.x, p.z) - b.lit) * Math.min(1, dt * 14);
-      const dist = Math.hypot(p.x - this.cam.position.x, p.z - this.cam.position.z), low = this.level === "sparsam";
-      b.view.setLod(i === you ? (low ? 1 : 0) : dist < (low ? 0 : this.level === "hoch" ? 14 : 8) ? 0 : dist < (low ? 26 : 45) ? 1 : 2);
+      const dist = Math.hypot(p.x - this.cam.position.x, p.z - this.cam.position.z), rank = RANK[this.level], low = rank === 0;
+      b.view.setLod(i === you ? (low ? 1 : 0) : dist < [0, 8, 14, 24][rank] ? 0 : dist < (low ? 26 : 45) ? 1 : 2);
       b.view.update({ roll: b.roll, pitch: b.pitch, steer: -c.st * (0.42 / (1 + (Math.abs(c.u) / 17) ** 1.55) + 0.02), travel: Math.abs(c.u) * dt, brake: c.in.brake > 0.1 && drive.time > 0 || drive.time < 0, lit: b.lit });
       if (dist < 90 && dt > 0) this.tyres(i, c, p, b, fx);
       if (drive.hits[i] > 2.2) { const s = Math.sign(c.d) || 1, q = b.view.root.position; if (dist < 80) fx.spark(q.x - Math.cos(p.h) * s, q.y, q.z + Math.sin(p.h) * s, Math.sin(p.h) * c.u, Math.cos(p.h) * c.u); if (i === you) this.shake = Math.min(1, this.shake + drive.hits[i] * 0.06); }
@@ -129,7 +131,10 @@ export class Stage {
     if (aside) { cam.setViewOffset(this.w, this.h, tall ? 0 : this.w * 0.28, tall ? this.h * 0.28 : 0, this.w, this.h); } else if (cam.view) cam.clearViewOffset();
     world.lamps.value = lamps; world.update(cam.position, orbit === null ? sp : 0, new THREE.Vector3(Math.sin(p.h), 0, Math.cos(p.h)), this.turn); fx.update(dt, this.h / Math.tan((cam.fov * Math.PI) / 360) / 2);
     const r = this.renderer; r.info.reset();
-    if (this.level === "hoch") { this.post ??= new Post(); this.post.render(r, this.scene, cam, this.w, this.h, orbit === null ? sp : 0); } else { r.setRenderTarget(null); r.render(this.scene, cam); }
+    const mode = orbit !== null ? -1 : this.cam3;
+    if (this.mirror) { const was = root.visible, all = (m: THREE.Texture | null) => { for (const b of this.bodies) b.view.reflect(m); }; root.visible = false; all(null); this.mirror.update(r, this.scene, p.x, y + 0.75, p.z, this.newMirror); this.newMirror = false; all(this.mirror.map); root.visible = was; }
+    if (this.post) { if (mode !== this.camWas) this.post.cut(); this.post.render(r, this.scene, cam, this.w, this.h, orbit === null ? sp : 0, dt); } else { r.setRenderTarget(null); r.render(this.scene, cam); }
+    this.camWas = mode;
   }
   private tyres(i: number, c: Car, p: Pose, b: Body, fx: Fx): void {
     const sh = Math.sin(p.h), ch = Math.cos(p.h), wx = sh * c.u + ch * c.v, wz = ch * c.u - sh * c.v, sp = Math.abs(c.u);
@@ -146,12 +151,12 @@ export class Stage {
     this.seen += dt; this.frames++;
     if (this.seen < 1) return;
     this.fps = this.frames / this.seen; this.seen = this.frames = 0;
-    const drop = () => { this.setLevel("mittel"); this.made = "mittel"; this.onDrop?.(); };
+    const drop = () => { const to: Level = this.level === "ultra" ? "hoch" : "mittel"; this.setLevel(to); this.made = to; this.setup(); this.onDrop?.(to); };
     if (this.fps >= 50) { this.slowFor = 0; if (this.fps > 57 && ++this.goodFor > 12 && this.scale < 1) { this.scale = Math.min(1, this.scale * 1.08); this.goodFor = 0; } return; }
     this.goodFor = 0;
     if (++this.slowFor < 2) return;
     this.slowFor = 0;
-    if (this.level === "hoch" && (this.fps < 32 || this.scale <= 0.62)) drop(); else this.scale = Math.max(0.6, this.scale * (this.fps < 32 ? 0.75 : 0.88));
+    if (RANK[this.level] > 1 && (this.fps < 32 || this.scale <= 0.62)) drop(); else this.scale = Math.max(0.6, this.scale * (this.fps < 32 ? 0.75 : 0.88));
   }
 
 }

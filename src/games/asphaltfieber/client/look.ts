@@ -9,18 +9,16 @@ export type Look = {
   grass: [number, number, number]; dry: number; trees: number[]; tint: [number, number, number]; sea: boolean; lights: boolean;
 };
 export const LOOKS: Record<Theme, Look> = {
-  morgen: { sky: "morgen", sunU: 0.606, sunAz: 62, sunEl: 21, sun: [5.2, 3.7, 2.1], amb: [0.42, 0.52, 0.74], ground: [0.16, 0.17, 0.1], fog: 0.0036, exposure: 0.92, haze: 0.9, grass: [1.05, 1.12, 0.62], dry: 0.18, trees: [0, 1, 3, 0, 1, 2, 5, 7], tint: [1.05, 1, 0.8], sea: false, lights: true },
-  nachmittag: { sky: "nachmittag", sunU: 0.6, sunAz: 118, sunEl: 34, sun: [6, 5.2, 3.9], amb: [0.5, 0.66, 0.86], ground: [0.3, 0.26, 0.18], fog: 0.0009, exposure: 0.74, haze: 0.75, grass: [1.35, 1.18, 0.66], dry: 0.55, trees: [4, 5, 6, 4, 5, 6, 5, 7], tint: [1.1, 1, 0.82], sea: false, lights: false },
-  kueste: { sky: "kueste", sunU: 0.056, sunAz: 215, sunEl: 25, sun: [4.6, 3.6, 2.5], amb: [0.62, 0.7, 0.86], ground: [0.24, 0.23, 0.18], fog: 0.0012, exposure: 0.74, haze: 0.7, grass: [1.15, 1.12, 0.72], dry: 0.4, trees: [4, 5, 6, 7, 7, 0, 5, 7], tint: [1, 1, 0.92], sea: true, lights: false },
+  morgen: { sky: "morgen", sunU: 0.606, sunAz: 62, sunEl: 21, sun: [5.2, 3.7, 2.1], amb: [0.42, 0.52, 0.74], ground: [0.16, 0.17, 0.1], fog: 0.0036, exposure: 0.92, haze: 0.9, grass: [0.98, 1.16, 0.6], dry: 0.1, trees: [4, 5, 6, 0, 4, 3, 2, 1, 5, 4], tint: [1.05, 1, 0.8], sea: false, lights: true },
+  nachmittag: { sky: "nachmittag", sunU: 0.6, sunAz: 118, sunEl: 34, sun: [6, 5.2, 3.9], amb: [0.5, 0.66, 0.86], ground: [0.3, 0.26, 0.18], fog: 0.0009, exposure: 0.74, haze: 0.75, grass: [1.35, 1.18, 0.66], dry: 0.55, trees: [5, 6, 5, 4, 6, 5, 0, 6], tint: [1.1, 1, 0.82], sea: false, lights: false },
+  kueste: { sky: "kueste", sunU: 0.056, sunAz: 215, sunEl: 25, sun: [4.6, 3.6, 2.5], amb: [0.62, 0.7, 0.86], ground: [0.24, 0.23, 0.18], fog: 0.0012, exposure: 0.74, haze: 0.7, grass: [1.15, 1.12, 0.72], dry: 0.4, trees: [5, 6, 3, 6, 7, 1, 5, 7], tint: [1, 1, 0.92], sea: true, lights: false },
 };
 
-// Farbkurve wie Film (ACES-Näherung von S. Hill), für alle Materialien gleich
+// Farbkurve AgX: helle Farben bleichen aus wie auf einem Foto, statt grell zu werden. Danach etwas mehr Kontrast und Sättigung
 (THREE.ShaderChunk as Record<string, string>).tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace("vec3 CustomToneMapping( vec3 color ) { return color; }", `
 vec3 CustomToneMapping( vec3 color ) {
-  color *= toneMappingExposure;
-  color = mat3(.59719,.07600,.02840,.35458,.90834,.13383,.04823,.01566,.83777) * color;
-  color = (color * (color + .0245786) - .000090537) / (color * (.983729 * color + .4329510) + .238081);
-  return clamp(mat3(1.60475,-.10208,-.00327,-.53108,1.10813,-.07276,-.07367,-.00605,1.07602) * color, 0., 1.);
+  vec3 c = pow(max(AgXToneMapping(color * 1.9), 0.), vec3(1.22)) * 1.12; float l = dot(c, vec3(.2126, .7152, .0722));
+  return clamp(mix(vec3(l), c, 1.16), 0., 1.);
 }`);
 
 export const PARS = /* glsl */ `

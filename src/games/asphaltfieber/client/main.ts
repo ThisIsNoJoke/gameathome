@@ -29,7 +29,7 @@ const PREFS = {
   gas: { label: "Gas", values: ["automatisch", "selbst"], std: "automatisch", hint: "" },
   lenkung: { label: "Lenkung", values: ["ruhig", "normal", "direkt"], std: "normal", hint: "" },
   kamera: { label: "Kamera", values: [...CAMS] as string[], std: "Verfolger", hint: "" },
-  grafik: { label: "Grafik", values: ["sparsam", "mittel", "hoch"], std: !touch || (devicePixelRatio >= 2.5 && (/iPhone|iPad/.test(navigator.userAgent) || (navigator.hardwareConcurrency ?? 4) >= 8)) ? "hoch" : "mittel", hint: "Wird es zu langsam, rechnet das Spiel von selbst mit weniger Bildpunkten." },
+  grafik: { label: "Grafik", values: ["sparsam", "mittel", "hoch", "ultra"], std: !touch || (devicePixelRatio >= 2.5 && (/iPhone|iPad/.test(navigator.userAgent) || (navigator.hardwareConcurrency ?? 4) >= 8)) ? "ultra" : "hoch", hint: "Wird es zu langsam, rechnet das Spiel von selbst mit weniger Bildpunkten." },
 };
 type Pref = keyof typeof PREFS;
 const pref = (k: Pref) => { const v = store.get(k), p = PREFS[k]; return v && p.values.includes(v) ? v : p.std; };
@@ -218,7 +218,9 @@ function loop(now: number): void {
   const intro3 = d.time < -5 ? clamp((d.time + COUNTDOWN) / 2, 0, 1) : null, done = !!snap?.c[d.you]?.[15];
   stage.frame(d, dt, intro3 ?? (done ? 0.5 + 0.45 * Math.sin(turn * 0.3) : null), lamps(d.time)); if (snap) updateHud(now, d, snap); hear(d);
 }
-if (stage) stage.onDrop = () => { store.set("grafik", "mittel"); scene = scene.replace("|hoch|", "|mittel|"); };
+if (stage) stage.onDrop = (now) => { store.set("grafik", now); scene = scene.replace(/\|(hoch|ultra)\|/, `|${now}|`); };
+// Dem Handy ist der Grafikspeicher ausgegangen: eine Stufe tiefer neu laden, der Server hält den Platz frei
+canvas.addEventListener("webglcontextlost", (e) => { if (!stage) return; e.preventDefault(); const v = PREFS.grafik.values; store.set("grafik", v[Math.max(0, v.indexOf(stage.level) - 1)]); setTimeout(() => location.reload(), 300); });
 if (stage) stage.cam3 = Math.max(0, CAMS.indexOf(pref("kamera") as (typeof CAMS)[number]));
 requestAnimationFrame(loop);
 (window as any).af = { ctl, send, get drive() { return drive; }, get lobby() { return lobby; }, get snap() { return snap; }, get stage() { return stage; }, get loading() { return loading; } };

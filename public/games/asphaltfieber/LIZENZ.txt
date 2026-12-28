@@ -2,9 +2,9 @@ Bilder und Modelle in diesem Ordner. Einzelheiten: src/games/asphaltfieber/READM
 
 assets/car.bin, assets/cars-top.webp: "Car Concept" von Eric Chadwick und Unity Fan (Khronos glTF-Sample-Assets), CC BY 4.0,
 https://creativecommons.org/licenses/by/4.0/ Verändert: Logos entfernt, vereinfacht, neu lackiert.
-assets/sky-*.webp: Poly Haven, CC0.
+assets/sky-*.webp, trees*.webp, tufts.webp, asphalt.webp, gravel.webp, forest.webp: Poly Haven (polyhaven.com), CC0.
 title.woff2, text.woff2: Barlow Condensed, OFL, siehe title-LICENSE.txt.
-assets/trees*.webp, assets/grass.webp: erzeugt mit bzw. aus @dgreenheck/ez-tree, MIT:
+assets/grass.webp: aus @dgreenheck/ez-tree, MIT:
 
 MIT License
 

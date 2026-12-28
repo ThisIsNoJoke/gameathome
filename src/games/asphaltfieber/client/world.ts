@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { at, clamp, CURB, lerp, place, type Track } from "../track";
 import { FINISH, image, type Light, PARS, texture } from "./look";
 
-type Detail = 0 | 1 | 2;
+type Detail = 0 | 1 | 2 | 3;
 const rng = (a: number) => () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const smooth = (a: number, b: number, v: number) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
@@ -20,13 +20,18 @@ const VERT = /* glsl */ `
 varying vec3 vW, vN, vAir; varying float vFog;
 void air(vec3 w){ vec3 d = w - cameraPosition; float l = length(d); vFog = airAmount(l, w.y); vAir = airColor(d / max(l, .01)); }`;
 
+/** Farbe der Wiese an einer Stelle. Boden und Halme rechnen gleich, damit sie ineinander übergehen */
+const TURF = /* glsl */ `uniform vec3 uTint; uniform float uDry;
+vec3 turf(vec3 g, vec2 p, float lod){ vec3 n1 = textureLod(uNoise, p / 47., lod).rgb, n2 = textureLod(uNoise, p.yx / 13., lod).rgb, n3 = textureLod(uNoise, p / 230., lod).rgb; float l = dot(g, vec3(.3, .6, .1)); vec3 col = mix(vec3(l), g, .78) * uTint * (.62 + .75 * n1.r) * (.8 + .4 * n3.g);
+  return mix(col, l * vec3(1.6, 1.38, .86), clamp(uDry * 1.25 * smoothstep(.3, .75, n1.g * .6 + n3.r * .55) + .22 * smoothstep(.55, .8, n2.b), 0., .85)); }`;
+
 export type World = { group: THREE.Group; lamps: { value: number }; height(x: number, z: number): number; shadeAt(x: number, z: number): number; update(cam: THREE.Vector3, speed: number, dir: THREE.Vector3, time: number): void; dispose(): void };
 
 export async function makeWorld(t: Track, light: Light, detail: Detail): Promise<World> {
   const group = new THREE.Group(), R = rng(t.id.length * 977 + t.n), look = light.look, trash: { dispose(): void }[] = [];
   const keep = <T extends { dispose(): void }>(x: T): T => { trash.push(x); return x; };
-  const [asphalt, grass, treeTex, treeN, tuftTex] = await Promise.all([texture("asphalt.webp"), texture("grass.webp", true), texture("trees.webp", true, false, 4), texture("trees-n.webp", false, false, 2), texture("tufts.webp", true, false, 2)]);
-  [asphalt, grass, treeTex, treeN, tuftTex].forEach(keep);
+  const [asphalt, grass, gravel, forest, treeTex, treeN, tuftTex] = await Promise.all([texture("asphalt.webp"), texture("grass.webp", true), texture("gravel.webp", true), texture("forest.webp", true), texture(detail > 1 ? "trees-hd.webp" : "trees.webp", true, false, 4), texture("trees-n.webp", false, false, 2), texture("tufts.webp", true, false, 2)]);
+  [asphalt, grass, gravel, forest, treeTex, treeN, tuftTex].forEach(keep);
   const U = light.uniforms, n = t.n, idx = (i: number) => ((i % n) + n) % n;
   const mat = (o: THREE.ShaderMaterialParameters & { uniforms?: Record<string, THREE.IUniform> }) => keep(new THREE.ShaderMaterial({ ...o, uniforms: { ...U, ...o.uniforms } }));
   const add = (g: THREE.BufferGeometry, m: THREE.Material, order = 0) => { const q = new THREE.Mesh(keep(g), m); q.renderOrder = order; q.matrixAutoUpdate = false; group.add(q); return q; };
@@ -59,9 +64,9 @@ export async function makeWorld(t: Track, light: Light, detail: Detail): Promise
     fragmentShader: `${PARS} varying vec3 vW, vN, vAir; varying float vFog; varying vec4 vR; varying vec2 vC; uniform sampler2D uMap; uniform float uHalf, uLen; uniform vec2 uBlur;
       float band(float x, float a, float b, float w){ return smoothstep(a - w, a + w, x) * (1. - smoothstep(b - w, b + w, x)); }
       void main(){
-        float d = vR.x, s = vR.y, e = abs(d); vec2 uv = vW.xz / 2.6, gx = dFdx(uv), gy = dFdy(uv);
+        float d = vR.x, s = vR.y, e = abs(d); vec2 uv = vW.xz / 3.4, gx = dFdx(uv), gy = dFdy(uv);
         // Bewegungsunschärfe: entlang der Fahrt über mehr Textur mitteln (kostet nichts, das macht der Texturfilter)
-        vec2 mb = uBlur / 2.6; gy += mb * sign(dot(gy, mb) + 1e-5);
+        vec2 mb = uBlur / 3.4; gy += mb * sign(dot(gy, mb) + 1e-5);
         vec3 a = textureGrad(uMap, uv, gx, gy).xyz, big = texture2D(uNoise, vW.xz / 61.).rgb, mid = texture2D(uNoise, vec2(d / 9., s / 34.)).rgb;
         float w = max(fwidth(d), .004), ws = fwidth(s) + length(uBlur) * .5;
         float dist = length(vW - cameraPosition), sharp = 1. - smoothstep(12., 70., dist);
@@ -100,21 +105,21 @@ export async function makeWorld(t: Track, light: Light, detail: Detail): Promise
     const k = idx(i), s = i * t.step;
     for (const sd of [-1, 1]) {
       const from = t.half + CURB - 0.02, to = (sd > 0 ? t.right[k] : t.left[k]), wide = to - from, trap = smooth(8, 12, wide), up = new THREE.Vector3(Math.cos(t.h[k]) * t.bank[k], 1, -Math.sin(t.h[k]) * t.bank[k]).normalize();
-      steps.forEach((q, j) => { const e = j === 4 ? to + 7 : from + wide * q, p = place(t, s, sd * e), inner = 0.72 / Math.max(1e-4, -sd * t.k[k]); let y = p.y; if (j === 4) { const g = near(p.x, p.z); y = Math.min(p.y, shape(p.x, p.z, g)) - 0.05; } ground.v({ position: [p.x, y - (j === 0 ? 0.0 : 0.03), p.z], normal: up.toArray(), aG: [j > 0 && j < 3 && inner > e ? trap : 0, 0] }); });
+      steps.forEach((q, j) => { const e = j === 4 ? to + 7 : from + wide * q, p = place(t, s, sd * e), inner = 0.72 / Math.max(1e-4, -sd * t.k[k]); let y = p.y; if (j === 4) { const g = near(p.x, p.z); y = Math.min(p.y, shape(p.x, p.z, g)) - 0.05; } ground.v({ position: [p.x, y - (j === 0 ? 0.0 : 0.03), p.z], normal: up.toArray(), aG: [j > 0 && j < 3 && inner > e ? trap : 0, j === 4 ? 1 : 0] }); });
     }
   }
-  const G = steps.length, groundMat = mat({ uniforms: { uMap: { value: grass }, uStone: { value: asphalt }, uTint: { value: new THREE.Vector3(...look.grass) }, uDry: { value: look.dry } },
+  const G = steps.length, groundMat = mat({ uniforms: { uMap: { value: grass }, uStone: { value: gravel }, uWood: { value: forest }, uTint: { value: new THREE.Vector3(...look.grass) }, uDry: { value: look.dry } },
     vertexShader: `${PARS}${VERT} attribute vec2 aG; varying vec2 vG; void main(){ vW = position; vN = normal; vG = aG; air(vW); gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }`,
-    fragmentShader: `${PARS} varying vec3 vW, vN, vAir; varying float vFog; varying vec2 vG; uniform sampler2D uMap, uStone; uniform vec3 uTint; uniform float uDry;
+    fragmentShader: `${PARS} varying vec3 vW, vN, vAir; varying float vFog; varying vec2 vG; uniform sampler2D uMap, uStone, uWood; ${TURF}
       void main(){
         vec3 V = cameraPosition - vW; float dist = length(V); V /= dist; vec2 p = vW.xz;
-        vec3 n1 = texture2D(uNoise, p / 47.).rgb, n2 = texture2D(uNoise, p.yx / 13.).rgb, n3 = texture2D(uNoise, p / 230.).rgb;
-        vec3 g = texture2D(uMap, p / 3.1).rgb, gf = texture2D(uMap, p.yx / 17.).rgb; g = mix(g, gf, smoothstep(10., 70., dist) * .7) * 1.35;
-        float l = dot(g, vec3(.3, .6, .1)); vec3 col = g * uTint * (.62 + .75 * n1.r) * (.8 + .4 * n3.g);
-        col = mix(col, l * vec3(1.75, 1.45, .8), clamp(uDry * 1.25 * smoothstep(.3, .75, n1.g * .6 + n3.r * .55) + .22 * smoothstep(.55, .8, n2.b), 0., .85));
+        vec3 n2 = texture2D(uNoise, p.yx / 13.).rgb, g = texture2D(uMap, p / 3.1).rgb, gf = texture2D(uMap, p.yx / 17.).rgb; g = mix(g, gf, smoothstep(10., 70., dist) * .7) * 1.35;
+        vec3 col = turf(g, p, 0.);
+        // Waldboden hinter der Leitplanke: Nadeln und Laub, dazwischen Gras
+        float wood = smoothstep(.42, .74, vG.y * .75 + (n2.g - .5) * .5 + (texture2D(uNoise, p / 61.).b - .5) * .6); vec3 wd = mix(texture2D(uWood, p / 3.7).rgb, texture2D(uWood, p.yx / 11.).rgb, .35); col = mix(col, wd * vec3(.44, .43, .33) * (.7 + .6 * n2.r), wood * .85);
         // Kiesbett
-        vec3 st = texture2D(uStone, p / 1.7).xyz; float gr = smoothstep(.42, .58, vG.x * 1.15 + (n2.r - .5) * .35); vec3 kies = vec3(.42, .36, .27) * (.35 + 1.25 * st.z) * (.8 + .35 * n2.g); col = mix(col, kies, gr);
-        float sh = shadeAt(p); vec3 N = normalize(vN + (vec3(n2.r, .5, n2.g) - .5) * .35 * (1. - gr) + vec3(st.x - .5, 0., st.y - .5) * gr);
+        vec3 st = mix(texture2D(uStone, p / 1.9).rgb, texture2D(uStone, p.yx / 7.3).rgb, .3 + .4 * smoothstep(15., 60., dist)); float gr = smoothstep(.42, .58, vG.x * 1.15 + (n2.r - .5) * .35); vec3 kies = st * vec3(1.02, .9, .72) * (.72 + .4 * n2.g); col = mix(col, kies, gr);
+        float sh = shadeAt(p); vec3 N = normalize(vN + (vec3(n2.r, .5, n2.g) - .5) * .35 * (1. - gr) );
         float nl = max(0., dot(N, uSunDir)), back = pow(max(0., dot(-V, normalize(uSunDir * vec3(1., .3, 1.)))), 3.) * (1. - gr);
         vec3 lit = col * (uSun * (nl * .8 + .13 + back * .55) * sh * .3183 * 1.7 + uAmb * mix(.55, 1., sh));
         gl_FragColor = vec4(mix(lit, vAir, vFog), 1.); ${FINISH} }` });
@@ -124,7 +129,7 @@ export async function makeWorld(t: Track, light: Light, detail: Detail): Promise
   for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) {
     const x = box.x0 - M + i * cell, z = box.z0 - M + j * cell, q = near(x, z); info.push(q);
     let y = shape(x, z, q); y -= 1.4 * (1 - smooth(q.edge + 3, q.edge + 17, q.dist)) + 0.1;
-    land.v({ position: [x, y, z], aG: [0, 0] });
+    land.v({ position: [x, y, z], aG: [0, look.sea && x > 60 ? 0.2 : 1] });
   }
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { const a = j * (nx + 1) + i, inside = [a, a + 1, a + nx + 1, a + nx + 2].every((k) => info[k].dist < info[k].edge - 6); if (!inside) land.quad(a, a + nx + 1, a + nx + 2, a + 1); }
   const landG = land.geometry(); landG.computeVertexNormals(); const landY = (x: number, z: number) => { const fx = clamp((x - box.x0 + M) / cell, 0, nx - 0.001), fz = clamp((z - box.z0 + M) / cell, 0, nz - 0.001), i = Math.floor(fx), j = Math.floor(fz), P = land.data.position, Y = (a: number, b: number) => P[(b * (nx + 1) + a) * 3 + 1]; return lerp(lerp(Y(i, j), Y(i + 1, j), fx - i), lerp(Y(i, j + 1), Y(i + 1, j + 1), fx - i), fz - j); };
@@ -221,54 +226,68 @@ export async function makeWorld(t: Track, light: Light, detail: Detail): Promise
   add(lamp.geometry(), mat({ side: THREE.DoubleSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uOn: lamps }, vertexShader: `attribute vec3 aL; varying vec3 vL; void main(){ vL = aL; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }`, fragmentShader: `varying vec3 vL; uniform float uOn; void main(){ float r = length(vL.xy), on = uOn > 5.5 ? 1. : step(vL.z + .5, uOn); vec3 c = uOn > 5.5 ? vec3(.1, 6., .8) : vec3(8., .15, .05); gl_FragColor = vec4(c * on * (smoothstep(.55, .42, r) + .25 * pow(max(0., 1. - r), 2.)), 1.); ${FINISH} }` }), 7);
 
   // ---------- Bäume ----------
-  type T3 = { x: number; y: number; z: number; c: number; h: number; f: number; w: number };
-  const trees: T3[] = [], tall = [15, 14, 14, 18, 18, 23, 12, 2.6];
+  type T3 = { x: number; y: number; z: number; c: number; h: number; f: number; w: number; wide?: number };
+  const trees: T3[] = [], tall = [11, 11, 19, 12, 21, 22, 17, 2.6], crown = [0.3, 0.45, 0.5, 0.45, 0.16, 0.18, 0.22, 0.2];
   const tryTree = (x: number, z: number, c: number, scale = 1) => {
-    const q = near(x, z), bush = c === 7; if (q.dist < q.edge + (bush ? 1.6 : 4.5) || (Math.abs(q.d) < 60 && (q.i * t.step > t.length - 150 || q.i * t.step < 40) && q.dist < q.edge + 26)) return;
+    const q = near(x, z), bush = c === 7; if (q.dist < q.edge + (bush ? 1.6 : 2 + tall[c] * crown[c]) || (Math.abs(q.d) < 60 && (q.i * t.step > t.length - 150 || q.i * t.step < 40) && q.dist < q.edge + 26)) return;
     const y = q.dist < q.edge + 7 ? t.y[q.i] - 0.1 : landY(x, z); if (look.sea && (y < -5.5 || (x > 62 + 18 * wave(z, x) && q.d < 0 === Math.abs(t.h[q.i]) < 1.6 && !bush && R() < 0.94))) return; // freier Blick aufs Meer
     trees.push({ x, y: y - 0.25, z, c, h: tall[c] * (0.72 + R() * 0.55) * scale, f: R() < 0.5 ? -1 : 1, w: R() });
   };
+  // Unterholz am Waldrand
   const pick = () => look.trees[Math.floor(R() * look.trees.length)], wood = look.sea ? 0.5 : t.theme === "nachmittag" ? 0.72 : 1;
   for (let i = 0; i < n; i++) for (const sd of [-1, 1]) {
     const clear = Math.sin(i * 0.05 + sd * 2) + Math.sin(i * 0.021 + 1 + sd), dens = wood * (clear > 1.1 ? 0.18 : 1), e = sd > 0 ? t.right[i] : t.left[i];
     for (const [a, b, p] of [[4.5, 9, 0.5], [9, 18, 0.62], [18, 34, 0.7], [34, 60, 0.6]]) if (R() < p * dens) { const q = place(t, (i + R()) * t.step, sd * (e + a + R() * (b - a))); tryTree(q.x, q.z, pick()); }
-    if (R() < 0.35) { const q = place(t, (i + R()) * t.step, sd * (e + 1.7 + R() * 3)); tryTree(q.x, q.z, 7, 0.8); }
+    for (let k = 0; k < 2; k++) if (R() < 0.42) { const q = place(t, (i + R()) * t.step, sd * (e + 1.7 + R() * R() * 16)); tryTree(q.x, q.z, 7, 0.6 + R() * 0.7); }
   }
   for (let i = 0; i < 900 * wood; i++) tryTree(box.x0 - M * 0.9 + R() * (box.x1 - box.x0 + M * 1.8), box.z0 - M * 0.9 + R() * (box.z1 - box.z0 + M * 1.8), pick() === 7 ? 0 : pick(), 1.1);
 
   const SPRITE = (cells: string) => `${PARS}${VERT} attribute vec4 iA, iB; varying vec2 vUv; varying vec3 vRight, vBase; varying float vTone, vLow, vFlip;
-    void main(){ vec3 to = cameraPosition - iA.xyz; to.y = 0.; to = normalize(to); vRight = vec3(to.z, 0., -to.x); vec3 p = iA.xyz + vRight * position.x * iA.w * iB.z ${cells === "tree" ? "" : "* 1.5"} + vec3(0., position.y * iA.w ${cells === "tree" ? "" : "* .55"}, 0.);
+    void main(){ vec3 to = cameraPosition - iA.xyz; to.y = 0.; to = normalize(to); vRight = vec3(to.z, 0., -to.x); vec3 p = iA.xyz + vRight * position.x * iA.w * iB.z ${cells === "tree" ? "" : "* 1.45"} + vec3(0., position.y * iA.w ${cells === "tree" ? "" : "* .85"}, 0.);
       vW = p; vN = to; vBase = iA.xyz; vTone = iB.w; vFlip = iB.y; vLow = position.y; air(p); vUv = ${cells === "tree" ? "vec2((mod(iB.x, 4.) + .5 + position.x * iB.y * .995) / 4., (iB.x < 3.5 ? .5 : 0.) + position.y * .4975 + .001)" : "vec2((iB.x + .5 + position.x * iB.y * .97) / 4., position.y)"}; gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.); }`;
   const quad = (list: T3[]): THREE.InstancedBufferGeometry => {
     const g = new THREE.InstancedBufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
-    g.setAttribute("iA", new THREE.InstancedBufferAttribute(new Float32Array(list.flatMap((q) => [q.x, q.y, q.z, q.h])), 4)); g.setAttribute("iB", new THREE.InstancedBufferAttribute(new Float32Array(list.flatMap((q) => [q.c, q.f, 1, q.w])), 4)); g.instanceCount = list.length;
+    g.setAttribute("iA", new THREE.InstancedBufferAttribute(new Float32Array(list.flatMap((q) => [q.x, q.y, q.z, q.h])), 4)); g.setAttribute("iB", new THREE.InstancedBufferAttribute(new Float32Array(list.flatMap((q) => [q.c, q.f, q.wide ?? 1, q.w])), 4)); g.instanceCount = list.length;
     const b = new THREE.Box3(); for (const q of list) { b.expandByPoint(new THREE.Vector3(q.x - q.h / 2, q.y, q.z - q.h / 2)); b.expandByPoint(new THREE.Vector3(q.x + q.h / 2, q.y + q.h, q.z + q.h / 2)); } g.boundingBox = b; g.boundingSphere = b.getBoundingSphere(new THREE.Sphere()); return g;
   };
   const tile = <Q extends { x: number; z: number }>(list: Q[], size: number) => { const m = new Map<string, Q[]>(); for (const q of list) { const k = `${Math.floor(q.x / size)},${Math.floor(q.z / size)}`; let l = m.get(k); if (!l) m.set(k, (l = [])); l.push(q); } return [...m.values()]; };
   const treeMat = mat({ side: THREE.DoubleSide, alphaToCoverage: true, uniforms: { uMap: { value: treeTex }, uNor: { value: treeN }, uTint: { value: new THREE.Vector3(...look.tint) } }, vertexShader: SPRITE("tree"),
     fragmentShader: `${PARS} varying vec3 vW, vN, vAir, vRight, vBase; varying float vFog, vTone, vLow, vFlip; varying vec2 vUv; uniform sampler2D uMap, uNor; uniform vec3 uTint;
-      void main(){ vec4 c = texture2D(uMap, vUv); vec2 q = vUv * vec2(2048., 1024.), dx = dFdx(q), dy = dFdy(q); float lod = max(0., .5 * log2(max(dot(dx, dx), dot(dy, dy)))); float a = c.a * (1. + lod * .28);
-        a = clamp((a - .5) / max(fwidth(a), .001) + .5, 0., 1.); if (a < .1) discard;
-        vec3 m = texture2D(uNor, vUv).xyz * 2. - 1.; vec3 N = normalize(vRight * m.x * vFlip + vec3(0., m.y, 0.) + vN * max(m.z, .1));
+      void main(){ vec4 c = texture2D(uMap, vUv); vec2 q = vUv * vec2(textureSize(uMap, 0)), dx = dFdx(q), dy = dFdy(q); float lod = max(0., .5 * log2(max(dot(dx, dx), dot(dy, dy)))); float a = c.a * (1. + lod * .28);
+        a = clamp((a - .42) / max(fwidth(a), .001) + .5, 0., 1.); if (a < .1) discard;
+        vec3 nt = texture2D(uNor, vUv).xyz, m = vec3(nt.xy * 2. - 1., 0.); m.z = sqrt(max(0., 1. - dot(m.xy, m.xy))); float ao = nt.z, open = smoothstep(.12, .62, ao); vec3 N = normalize(vRight * m.x * vFlip + vec3(0., m.y, 0.) + vN * max(m.z, .1));
         vec3 V = normalize(cameraPosition - vW); float nl = dot(N, uSunDir), back = pow(max(0., dot(-V, uSunDir)), 4.), low = smoothstep(0., .45, vLow);
-        vec3 col = c.rgb * mix(.55, 1., c.a) * uTint * mix(vec3(.72, .78, .7), vec3(1.22, 1.1, .84), vTone); float sh = mix(.35, 1., low);
-        vec3 l = col * (uSun * (max(0., nl) * .85 + max(0., -nl) * .16 + .05 + back * .8) * sh * .62 + mix(uGround, uAmb, N.y * .5 + .5) * 1.1 * mix(.6, 1., low));
+        vec3 col = c.rgb * uTint * mix(vec3(.82, .9, .85), vec3(1.25, 1.15, .95), vTone); float sh = mix(.35, 1., low);
+        vec3 l = col * (uSun * ((max(0., nl) * .9 + max(0., -nl) * .22 + .04) * open + back * .9 * open) * sh * .62 + mix(uGround, uAmb, N.y * .5 + .5) * 1.5 * mix(.12, 1., ao) * mix(.6, 1., low));
         gl_FragColor = vec4(mix(l, vAir, vFog), a); ${FINISH} }` });
   for (const l of tile(trees, 130)) add(quad(l), treeMat);
 
   // Grasbüschel nur in der Nähe
+  const tuftReach = [0, 40, 55, 75][detail];
   const tuftTiles: { m: THREE.Mesh; x: number; z: number }[] = [];
   if (detail > 0) {
-    const tufts: T3[] = [], per = detail > 1 ? 9 : 5;
-    for (let i = 0; i < n; i++) for (const sd of [-1, 1]) { const e0 = t.half + CURB + 0.3, e = sd > 0 ? t.right[i] : t.left[i], trap = e - t.half > 10; for (let q = 0; q < per * 2; q++) { const rail = q < per, d = rail ? e - 0.7 + R() * 3.4 : e0 + (trap ? 0 : R() * (e - e0)) + R() * 0.7; if (sd * t.k[i] < -0.0001 && d > 0.72 / Math.abs(t.k[i])) continue; const p = place(t, (i + R()) * t.step, sd * d); tufts.push({ x: p.x, y: p.y - 0.06, z: p.z, c: R() < look.dry ? 3 : Math.floor(R() * 3), h: rail ? 0.4 + R() * 0.7 : 0.16 + R() * 0.26, f: R() < 0.5 ? -1 : 1, w: R() }); } }
-    const tm = mat({ side: THREE.DoubleSide, alphaToCoverage: true, uniforms: { uMap: { value: tuftTex }, uTint: { value: new THREE.Vector3(...look.grass) } }, vertexShader: SPRITE("tuft"), fragmentShader: `${PARS} varying vec3 vW, vN, vAir, vBase; varying float vFog, vTone, vLow; varying vec2 vUv; uniform sampler2D uMap; uniform vec3 uTint;
-      void main(){ vec4 c = texture2D(uMap, vUv); float dist = length(vW - cameraPosition), a = clamp((c.a - .42) / max(fwidth(c.a), .001) + .5, 0., 1.) * (1. - smoothstep(45., 75., dist)); if (a < .1) discard; vec3 V = normalize(cameraPosition - vW); float sh = shadeAt(vBase.xz), back = pow(max(0., dot(-V, normalize(uSunDir * vec3(1., .3, 1.)))), 3.);
-        vec3 col = c.rgb * uTint * (.6 + .5 * vTone) * mix(.8, 1.3, vLow); gl_FragColor = vec4(mix(col * (uSun * (.34 + back * .6) * sh * .54 + uAmb * mix(.6, 1., sh)), vAir, vFog), a); ${FINISH} }` });
+    // Dichte Wiese auf den ersten Metern neben Straße und Leitplanke, dazu hohe Büschel am Pfosten, wo keiner mäht
+    const tufts: T3[] = [], per = [0, 1.3, 3, 8][detail];
+    for (let i = 0; i < n; i++) for (const sd of [-1, 1]) {
+      const e0 = t.half + CURB + 0.12, e = sd > 0 ? t.right[i] : t.left[i], wide = e - e0, trap = smooth(8, 12, wide), inner = 0.72 / Math.max(1e-4, -sd * t.k[i]), k1 = (i + 1) % n;
+      const put = (d: number, h: number, wide = 1) => { if (d > inner) return; const f = R(), p = place(t, (i + f) * t.step, sd * d); let y = p.y - 0.05; if (d > e) { const w = (d - e) / 7, q = place(t, (i + f) * t.step, sd * (e + 7)), o = { i: f < 0.5 ? i : k1, dist: e + 7, d: sd * (e + 7), edge: e }; y = lerp(p.y, Math.min(q.y, shape(q.x, q.z, o)) - 0.05, w) - 0.05; } tufts.push({ x: p.x, y, z: p.z, c: R() < look.dry * 0.8 ? 3 : Math.floor(R() * 3), h, f: R() < 0.5 ? -1 : 1, w: R(), wide }); };
+      const lawn = Math.round(per * t.step * Math.min(wide, 11) * (1 - trap));
+      for (let q = 0; q < lawn; q++) { const u = R(); put(e0 + u * wide, 0.2 + R() * R() * 0.22 + 0.12 * u, 2.3); }
+      for (let q = 0; q < per * t.step * 1.6; q++) put(e - 0.5 + R() * 1.6, 0.4 + R() * R() * 0.9);
+      for (let q = 0; q < per * t.step * 2.2; q++) put(e + 1 + R() * R() * 5.9, 0.35 + R() * 0.55);
+      if (trap > 0.5) for (let q = 0; q < per * t.step * 0.8; q++) put(e0 + R() * 0.9, 0.18 + R() * 0.24);
+    }
+    const tm = mat({ side: THREE.DoubleSide, alphaToCoverage: true, uniforms: { uMap: { value: tuftTex }, uGrass: { value: grass }, uTint: groundMat.uniforms.uTint, uDry: groundMat.uniforms.uDry, uT: clock },
+      vertexShader: SPRITE("tuft").replace("void main(){", `uniform sampler2D uGrass; uniform float uT; ${TURF} varying vec3 vCol; void main(){`).replace("vW = p;", "float sway = sin(uT * 1.7 + iA.x * .7 + iA.z * .4) * .06 * position.y; p += vec3(sway, 0., sway * .6) * iA.w; vW = p;").replace(/\}\s*$/, "vec3 gc = textureLod(uGrass, iA.xz / 3.1, 5.).rgb * 1.35; vCol = turf(gc, iA.xz, 2.) * mix(vec3(.85, .9, .85), vec3(1.2, 1.12, 1.), iB.w); }"),
+      fragmentShader: `${PARS} varying vec3 vW, vN, vAir, vBase, vCol; varying float vFog, vTone, vLow; varying vec2 vUv; uniform sampler2D uMap;
+      void main(){ vec4 c = texture2D(uMap, vUv); float dist = length(vW - cameraPosition), a = clamp((c.a - .36) / max(fwidth(c.a), .001) + .5, 0., 1.) * (1. - smoothstep(${(tuftReach * 0.6).toFixed(1)}, ${tuftReach.toFixed(1)}, dist)); if (a < .1) discard; vec3 V = normalize(cameraPosition - vW); float sh = shadeAt(vBase.xz), back = pow(max(0., dot(-V, normalize(uSunDir * vec3(1., .3, 1.)))), 3.);
+        float l = dot(c.rgb, vec3(.3, .6, .1)) / .1; vec3 col = vCol * mix(1., l, .3) * mix(vec3(1.), c.rgb / max(.001, dot(c.rgb, vec3(.3, .6, .1))), .35) * mix(.85, 1.12, vLow);
+        gl_FragColor = vec4(mix(col * (uSun * (.8 * max(.15, uSunDir.y) + .16 + back * .7) * sh * .54 + uAmb * mix(.55, 1., sh)), vAir, vFog), a); ${FINISH} }` });
     for (const l of tile(tufts, 45)) { const g = quad(l), m = add(g, tm); m.visible = false; tuftTiles.push({ m, x: g.boundingSphere!.center.x, z: g.boundingSphere!.center.z }); }
   }
 
   // ---------- Schatten der Bäume und Bauten, einmal in eine Karte gezeichnet ----------
-  const SZ = detail > 0 ? 2048 : 1024, sx = box.x0 - 45, sz = box.z0 - 45, ex = Math.max(box.x1 - box.x0, box.z1 - box.z0) + 90, sc = SZ / ex, can = document.createElement("canvas"); can.width = can.height = SZ;
+  const SZ = [1024, 2048, 2048, 4096][detail], sx = box.x0 - 45, sz = box.z0 - 45, ex = Math.max(box.x1 - box.x0, box.z1 - box.z0) + 90, sc = SZ / ex, can = document.createElement("canvas"); can.width = can.height = SZ;
   const c2 = can.getContext("2d", { willReadFrequently: true })!, atlas = await image("trees.webp"), dark = document.createElement("canvas"); dark.width = 1024; dark.height = 512; const dg = dark.getContext("2d")!; dg.drawImage(atlas, 0, 0, 1024, 512); dg.globalCompositeOperation = "source-in"; dg.fillStyle = "rgba(0,0,0,.86)"; dg.fillRect(0, 0, 1024, 512);
   c2.fillStyle = "#fff"; c2.fillRect(0, 0, SZ, SZ);
   const L = light.dir, long = Math.min(2.4, Math.hypot(L.x, L.z) / L.y); // Baumkrone zeigt von der Sonne weg
@@ -284,7 +303,7 @@ export async function makeWorld(t: Track, light: Light, detail: Detail): Promise
   return {
     group, lamps, height: landY,
     shadeAt: (x, z) => { const i = clamp(Math.floor(((x - sx) / ex) * 512), 0, 511), j = clamp(Math.floor(((z - sz) / ex) * 512), 0, 511); return px[(j * 512 + i) * 4] / 255; },
-    update(cam, speed, dir, time) { blurSet.set(dir.x, dir.z).multiplyScalar(Math.min(0.9, speed / 95)); clock.value = time; for (const q of tuftTiles) q.m.visible = (q.x - cam.x) ** 2 + (q.z - cam.z) ** 2 < 105 ** 2; },
+    update(cam, speed, dir, time) { blurSet.set(dir.x, dir.z).multiplyScalar(Math.min(0.9, speed / 95)); clock.value = time; for (const q of tuftTiles) q.m.visible = (q.x - cam.x) ** 2 + (q.z - cam.z) ** 2 < (tuftReach + 34) ** 2; },
     dispose() { for (const x of trash) x.dispose(); group.removeFromParent(); },
   };
 }

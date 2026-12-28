@@ -70,7 +70,7 @@ Sobald es spielbar ist, `ready: true` in `src/games/turbo-kartel/server.ts` setz
 ## Asphaltfieber
 
 - [x] Zweites Rennspiel: 3D-Bild auf den Handys, Fernseher nur Vogelperspektive des vorderen Felds und Streckenplan
-- [x] Drei Strecken, Computerfahrer, Fahrhilfen, Vorausrechnen am Handy, drei Grafikstufen mit selbsttätiger Auflösung, Tests
+- [x] Drei Strecken, Computerfahrer, Fahrhilfen, Vorausrechnen am Handy, vier Grafikstufen bis „ultra“ mit gescannten Bäumen und Böden, selbsttätige Auflösung, Tests
 - [ ] Probespiel auf echten Handys: Bildrate, Wärme und Akku messen, danach Stufen in `client/stage.ts` und `client/main.ts` nachstellen
 - [ ] Zweites Automodell
 
