@@ -63,9 +63,10 @@ Sobald es spielbar ist, `ready: true` in `src/games/turbo-kartel/server.ts` setz
 
 - [x] Karten für drei und vier Teams, Zoom am Handy, Flottenübersicht am Fernseher
 - [x] Sieben Seekarten für zwei Teams (Inseln, lange Küste, Moor, Fjord), bis 8 gegen 8, Truppen auf die Straßen verteilt, fünf Nebenaufträge in den Buchten
-- [x] Truppen in jeder Straße, Türme, Festungen, fünf Rümpfe, elf Teile zum Ausrüsten, Computerkapitäne, Tests
+- [x] Truppen in jeder Straße, Türme, Festungen, Schiffsbaum mit 13 Schiffen, elf Teile mit je zwei Meisterstufen, Computerkapitäne, Tests
 - [x] Bildschirm zeigt das ganze Meer, Handys das eigene Schiff von oben
 - [x] Ruckler bei Mitspielern: Puffer nach Netzlage, eigenes Schiff vorausberechnet, nur Änderungen übertragen (`src/kit/playback.ts`, `src/kit/delta.ts`), Messung mit `bun run perf`
+- [x] Rückstand spät in der Partie: Stände binär (`pack.ts`), im Dauerstau lässt der Server Stände aus (`src/kit/rooms.ts`)
 - [ ] Zweites Probespiel auf echten Handys mit Netz-Anzeige, danach Balancing in `src/games/breitseite/defs.ts`
 
 ## Asphaltfieber

@@ -1,7 +1,7 @@
 // src/games/breitseite/client/main.ts — Handy: das eigene Schiff von oben, die Kamera fährt mit. Bildschirm (?watch=1): das ganze Meer.
 import { Bits, buzz, COLOR, layer, mix, mixAngle, runGame, shade, sound, tag, TEAM, type Area, type Ctl, type View } from "../../../kit/client";
 import type { LobbyMsg } from "../../../kit/rooms";
-import { ABILITIES, BAY, BEAST, CARGO, DOCK, GEAR, HULLS, KRAKEN, LEVEL_POWER, NEST, QUESTS } from "../defs";
+import { ABILITIES, BAY, BEAST, CARGO, DOCK, GEAR, gearName, gearStats, HULLS, KRAKEN, NEST, QUESTS, reachOf } from "../defs";
 import { BALL, FORT, HARBOR_ID, SHELL, TOWER_ID, TROOP_ID, WILD, type Intro, type Snap } from "../engine";
 import { MAPS, type SeaMap } from "../maps";
 import { box, detail, disc, harbor, hero, kraken, mist, mount, QUEST_COLOR, questIcon, questSpot, sea, tower, troop, type G } from "./art";
@@ -12,7 +12,7 @@ import { Shop } from "./shop";
 
 const FONT = '"Alfa Slab One", system-ui, sans-serif';
 type Pos = { x: number; y: number; d: number };
-type Flight = { x: number; y: number; to: number; tx: number; ty: number; t: number; dur: number; g: number; team: number };
+type Flight = { x: number; y: number; to: number; tx: number; ty: number; t: number; dur: number; g: number; team: number; /** Umkreis des Einschlags */ r: number };
 /** So viel Meer wird rund um die Karte mitgezeichnet */
 const EDGE = 5;
 const NOWHERE: Pos = { x: 0, y: 0, d: 0 };
@@ -93,7 +93,7 @@ class SeaView implements View<Snap> {
           (this.aims.get(n) ?? this.aims.set(n, []).get(n)!)[slot] = a; (this.kicks.get(n) ?? this.kicks.set(n, []).get(n)!)[slot] = 1;
         } else { this.aims.set(n, [a]); this.kicks.set(n, [1]); }
         x += Math.cos(a) * 0.5; y += Math.sin(a) * 0.5;
-        this.flights.push({ x, y, to: m, tx: to.x, ty: to.y, t: 0, dur: Math.max(0.05, Number(e[4])), g, team: n < HARBOR_ID ? this.team(n) : n < TOWER_ID ? n - HARBOR_ID : n < TROOP_ID ? this.m.towers[n - TOWER_ID].team : this.after.get(n)?.[2] ?? 0 });
+        this.flights.push({ x, y, to: m, tx: to.x, ty: to.y, t: 0, dur: Math.max(0.05, Number(e[4])), g, r: (n < HARBOR_ID && s.p[n].sl[slot] !== undefined ? gearStats(Math.floor(s.p[n].sl[slot] / 10), s.p[n].sl[slot] % 10).gun?.splash : undefined) ?? (g === SHELL ? 1.2 : g === FORT ? 1 : 0), team: n < HARBOR_ID ? this.team(n) : n < TOWER_ID ? n - HARBOR_ID : n < TROOP_ID ? this.m.towers[n - TOWER_ID].team : this.after.get(n)?.[2] ?? 0 });
         if (g !== 1 && g !== 5) { this.smoke.burst(x, y, g >= FORT ? 5 : 2, 0.9, ["rgba(240,240,235,.6)", "rgba(205,210,208,.5)"], g >= BALL && g < FORT ? 0.3 : 0.45, 0.7); this.bits.burst(x, y, 2, 3, ["#fff2b0", "#ffb52e"], 0.14, 0.14); }
         const mine = n === you ? 1 : 0.5;
         this.hear(g >= BALL && g < FORT ? "small" : "gun" + g, x, y, (v) => {
@@ -126,13 +126,14 @@ class SeaView implements View<Snap> {
       else if (k === "use") {
         const p = this.place(n), ab = HULLS[s.p[n].hl].ability;
         if (ab === "welle") { this.rings.push({ x: p.x, y: p.y, r: 6.5, left: 0.7, life: 0.7, c: "#e6fbff" }, { x: p.x, y: p.y, r: 5, left: 0.55, life: 0.55, c: "#8fe0ff" }); this.wake.burst(p.x, p.y, 40, 9, ["#e9fbf7", "#a6e3e0"], 0.5, 0.9, 1.5); }
+        else if (ab === "heilung" || ab === "befehl") this.rings.push({ x: p.x, y: p.y, r: 9, left: 0.7, life: 0.7, c: ab === "heilung" ? "#7be06a" : "#ffb52e" });
         else this.rings.push({ x: p.x, y: p.y, r: 2.6, left: 0.4, life: 0.4, c: ab === "salve" ? "#ffb52e" : "#fff" });
         this.pops.push({ x: p.x, y: p.y - 3, text: ABILITIES[ab].name, left: 1.2, color: "#fff", size: 1 });
         this.hear("use", p.x, p.y, (v) => (ab === "welle" ? sound("noise", 500, 1600, 0.6, 0.35 * v) : sound("sawtooth", 220, 520, 0.25, 0.1 * v)));
         if (n === you) buzz(35);
       } else if (k === "spawn") { this.pos.delete(n); this.pos.set(n, { x: s.p[n].x, y: s.p[n].y, d: s.p[n].d }); if (n === you) this.cam.set = false; }
       else if (k === "no") { if (n === you) shop.say(String(e[2])); }
-      else if (k === "buy") { if (n === you) shop.say(`${GEAR[m].name} eingebaut`, true); }
+      else if (k === "buy") { if (n === you) shop.say(`${gearName(m, Number(e[3]))} eingebaut`, true); }
       else if (k === "hull") { const p = this.place(n); this.rings.push({ x: p.x, y: p.y, r: 3, left: 0.6, life: 0.6, c: "#ffd977" }); if (n === you) shop.say(`${HULLS[m].name} vom Stapel gelaufen`, true); }
       else if (k === "sell") { if (n === you) shop.say("Verkauft", true); }
       else if (k === "quest") { const p = this.m.bays[n], me = this.pos.get(you); if (me && Math.hypot(me.x - p.x, me.y - p.y) < 40) say(`${QUESTS[m].name}: ${QUESTS[m].text}`, QUEST_COLOR[m]); }
@@ -159,8 +160,9 @@ class SeaView implements View<Snap> {
     this.rings.push({ x, y, r: r * 1.2, left: 0.35, life: 0.35, c: "#fff2c0" });
   }
   private impact(f: Flight): void {
-    const gun = GEAR[f.g]?.gun, solid = f.to < TROOP_ID && f.to >= HARBOR_ID, r = gun?.splash ?? (f.g === SHELL ? 1.2 : f.g === FORT ? 1 : 0);
-    if (r) { this.blast(f.tx, f.ty, r); if (f.g === 2) for (let k = 0; k < 5; k++) this.bits.burst(f.tx + (Math.random() - 0.5) * r * 1.6, f.ty + (Math.random() - 0.5) * r * 1.6, 3, 1, ["#ff7a3c", "#ffd36b"], 0.35, 0.8); this.hear("boom", f.tx, f.ty, (v) => sound("noise", 700, 60, 0.3, 0.25 * v), 0.12); }
+    const solid = f.to < TROOP_ID && f.to >= HARBOR_ID, r = f.r;
+    if (r && f.g === 3) { this.bits.burst(f.tx, f.ty, 14, 4, ["#dff6ff", "#8fe0ff"], 0.24, 0.5); this.rings.push({ x: f.tx, y: f.ty, r, left: 0.35, life: 0.35, c: "#8fe0ff" }); }
+    else if (r) { this.blast(f.tx, f.ty, r); if (f.g === 2) for (let k = 0; k < 5; k++) this.bits.burst(f.tx + (Math.random() - 0.5) * r * 1.6, f.ty + (Math.random() - 0.5) * r * 1.6, 3, 1, ["#ff7a3c", "#ffd36b"], 0.35, 0.8); this.hear("boom", f.tx, f.ty, (v) => sound("noise", 700, 60, 0.3, 0.25 * v), 0.12); }
     else if (f.g === 3) this.bits.burst(f.tx, f.ty, 7, 3, ["#dff6ff", "#8fe0ff"], 0.2, 0.4);
     else this.bits.burst(f.tx, f.ty, 4, 3.4, solid ? ["#cfccbd", "#fff"] : ["#ffd9a0", "#a9794a", "#e9fbf7"], 0.16, 0.35);
   }
@@ -236,7 +238,7 @@ class SeaView implements View<Snap> {
     m.towers.forEach((w, k) => inside({ ...w, d: 0 }) && tower(g, w.x, w.y, TEAM[w.team].color, b.f[k + m.harbors.length], this.aims.get(TOWER_ID + k)?.[0] ?? (this.west(w) ? Math.PI : 0), this.kicks.get(TOWER_ID + k)?.[0] ?? 0));
     for (const c of this.boats) { const w = this.pos.get(c[0]); if (!w || !inside(w)) continue; g.save(); g.translate(w.x, w.y); if (c[1] === KRAKEN) kraken(g, this.clock); else troop(g, c[1], flag(c[2]), w.d); g.restore(); }
     if (own && me.on) {
-      const w = this.pos.get(l.you)!, reach = Math.max(...me.sl.map((z) => GEAR[Math.floor(z / 10)].gun?.range ?? 0)) * (1 + me.sl.reduce((n, z) => n + (GEAR[Math.floor(z / 10)].range ?? 0) * LEVEL_POWER[z % 10], 0));
+      const w = this.pos.get(l.you)!, reach = reachOf(me.sl);
       g.strokeStyle = "rgba(255,255,255,.2)"; g.lineWidth = 0.06; g.beginPath(); g.arc(w.x, w.y, reach, 0, 7); g.stroke();
       g.strokeStyle = "rgba(255,255,255,.75)"; g.lineWidth = 0.08; g.setLineDash([0.4, 0.3]); g.lineDashOffset = -this.clock * 0.6; g.beginPath(); g.arc(w.x, w.y, HULLS[me.hl].len * 0.66, 0, 7); g.stroke(); g.setLineDash([]);
     }
@@ -430,7 +432,7 @@ runGame<Snap>({
     "Lenk dein Schiff mit dem linken Daumen. <b>Deine Waffen schießen von selbst</b> auf alles in Reichweite.",
     "Deine Truppen segeln ständig zur gegnerischen Festung. Fahr hinter ihnen her: Türme schießen zuerst auf Truppen, dann auf dich.",
     "Versenkte Gegner bringen Gold. Oben links geht es zur <b>Werft</b>: Waffen, Ausbau und größere Rümpfe gibt es im Hafen oder während du versenkt bist.",
-    "Gleiches noch einmal kaufen verbessert es bis Stufe 3. „Zum Hafen“ bringt dich nach 3 Sekunden Stillhalten heim, ein Treffer bricht ab.",
+    "Gleiches noch einmal kaufen verbessert es bis Stufe 3, danach wählst du eine von zwei Meisterstufen. Schiffe baust du auf vier Wegen aus: Jagd, Panzer, Kanonen, Helfer. Das <b>i</b> zeigt alle Einzelheiten. „Zum Hafen“ bringt dich nach 3 Sekunden Stillhalten heim, ein Treffer bricht ab.",
     "In den <b>Buchten</b> warten Nebenaufträge: Wrack bergen, Piraten versenken, Eilfracht liefern, Signalfeuer entzünden, später der Krake. Der Pfeil am Bildrand zeigt zum nächsten. Im Moor bremst der braune Morast dein Schiff.",
     "Sind in einer Straße alle Türme gefallen, ist die Festung angreifbar. <b>Fällt die Festung, ist die Partie gewonnen.</b> Nach gut der Hälfte der Zeit kommt Sturm auf, dann bröckeln alle Mauern.",
     "<b>Zoomen:</b> zwei Finger auf dem Meer auseinander- oder zusammenziehen, oder die Knöpfe + und − oben rechts. Ein Tipp auf die kleine Seekarte zeigt das ganze Meer.",
