@@ -2,16 +2,16 @@
 import { expect, test } from "bun:test";
 import type { Conn } from "../src/games/types";
 import { parseIfconfig, parseOverride, rankAddresses } from "../src/net";
-import { DEFAULT_CODE, Sessions } from "../src/party/sessions";
+import { Session } from "../src/party/session";
 
 type State = { t: string; phase: string; you: number; room: string; left: number | null; tie: boolean; need: number; game: { id: string } | null; members: { name: string; on: boolean; vote: string | null }[]; games: { id: string; playable: boolean }[] };
 
 function setup(random = () => 0) {
   let now = 1000;
-  const s = new Sessions(() => now, random);
-  const connect = (pid: string, name = pid, watch = false, room = DEFAULT_CODE) => {
+  const s = new Session(() => now, random);
+  const connect = (pid: string, name = pid, watch = false) => {
     let last: State | null = null;
-    const conn: Conn = { pid, room, name, watch, send: (d) => { last = JSON.parse(String(d)) as State; } };
+    const conn: Conn = { pid, room: "HAUS", name, watch, send: (d) => { last = JSON.parse(String(d)) as State; } };
     s.join(conn);
     return { conn, say: (m: unknown) => s.receive(conn, typeof m === "string" ? m : JSON.stringify(m)), get state() { return last!; } };
   };
@@ -108,14 +108,33 @@ test("Reconnect, persönliche Links, kaputte Nachrichten, Aufräumen", () => {
   expect(again.state.members).toMatchObject([{ name: "anna", on: true, vote: "winterreich" }]);
   expect(JSON.stringify(again.state)).not.toContain("pid");
   expect(connect("neu1", "").state.t).toBe("name");
+});
 
-  const code = s.create()!;
-  expect(s.overview().map((x) => x.code)).toEqual([DEFAULT_CODE, code]);
-  s.leave(again.conn);
-  wait(31 * 60_000);
-  expect(s.overview()).toEqual([{ code: DEFAULT_CODE, players: 0, playing: null }]);
-  while (s.create()) { /* bis zur Grenze */ }
-  expect(s.overview().length).toBe(30);
+test("Nur die laufende Partie ist erreichbar; wer lange weg war, fängt bei der Auswahl an", () => {
+  const { s, connect, wait } = setup(Math.random);
+  const tv = connect("tv-1", "", true), a = connect("anna"), b = connect("ben");
+  for (const p of [a, b]) p.say({ t: "vote", game: "winterreich" });
+  a.say({ t: "go" });
+  expect(s.running("winterreich", "")).toBe(false);
+  wait(3_500);
+  const room = a.state.room;
+  expect(s.running("winterreich", room.toLowerCase())).toBe(true);
+  for (const [id, r] of [["winterreich", "ZZZZ"], ["winterreich", null], ["turbo-kartel", room]] as const) expect(s.running(id, r)).toBe(false);
+
+  s.leave(b.conn);
+  wait(9 * 60_000);
+  const soon = connect("ben", ""); // kurze Pause: Platz ist noch da
+  wait(0);
+  expect(soon.state.t).toBe("state");
+  s.leave(soon.conn);
+  wait(11 * 60_000);
+  expect(connect("ben", "").state.t).toBe("name");
+  expect(a.state.phase).toBe("playing");
+
+  s.leave(a.conn); // alle weg, nur der Fernseher läuft noch
+  wait(11 * 60_000);
+  expect(tv.state).toMatchObject({ phase: "vote", members: [] });
+  expect(s.running("winterreich", room)).toBe(false);
 });
 
 test("Adressen: Hotspot vor WLAN, kein Mobilfunk, ADVERTISE_HOST mit und ohne Port", () => {

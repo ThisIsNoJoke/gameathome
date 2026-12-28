@@ -1,16 +1,14 @@
-// GEMEINSAM (Branch "basis"): Startseite = gemeinsamer Bildschirm einer Session
+// GEMEINSAM (Branch "basis"): Startseite = gemeinsamer Bildschirm der Runde
+import { refract } from "./glass.js";
 import { connect, drawGames, el, gameUrl, make, pawn, publicBase, randomId, showReveal } from "./common.js";
 
-const params = new URLSearchParams(location.search);
-const code = /^[A-Z0-9]{4}$/i.test(params.get("s") ?? "") ? params.get("s").toUpperCase() : "HAUS";
 const pid = "tv" + randomId();
 let state = null, before = null, info = null, shownUrl = "";
 
 const json = (url, body) => fetch(url, body === undefined ? undefined : { method: "POST", body: JSON.stringify(body) }).then((r) => r.json());
 
 function drawJoin() {
-  const url = `${publicBase(info)}/join/${code}`;
-  el("here").href = `/join/${code}`;
+  const url = `${publicBase(info)}/join`;
   if (url !== shownUrl) {
     shownUrl = url;
     const qr = window.qrcode(0, "M");
@@ -31,14 +29,8 @@ function drawJoin() {
 }
 async function refresh() {
   try {
-    const [i, sessions] = await Promise.all([json("/api/info"), json("/api/sessions")]);
-    info = i;
+    info = await json("/api/info");
     drawJoin();
-    el("sessions").replaceChildren(...(sessions.length > 1 ? sessions.map((s) => {
-      const a = make("a", { className: "btn quiet", href: `/?s=${s.code}`, textContent: `${s.code} (${s.players})` });
-      if (s.code === code) a.setAttribute("aria-current", "page");
-      return a;
-    }) : []));
   } catch { /* Server kurz weg */ }
 }
 
@@ -52,7 +44,7 @@ function statusText() {
   return voted ? `${voted} von ${here.length} haben gewählt` : "Was spielen wir? Stimmt am Handy ab.";
 }
 
-const link = connect(() => ({ room: code, pid, watch: "1" }), (m) => {
+const link = connect(() => ({ pid, watch: "1" }), (m) => {
   if (m.t !== "state") return;
   before = state?.phase ?? null;
   state = m;
@@ -66,12 +58,8 @@ const link = connect(() => ({ room: code, pid, watch: "1" }), (m) => {
   el("people").replaceChildren(...people);
 });
 
-el("new").onclick = async () => {
-  const r = await json("/api/sessions", {});
-  if (r.code) location.href = `/?s=${r.code}`;
-  else el("status").textContent = r.error;
-};
 setInterval(() => { el("status").textContent = statusText(); }, 250);
 setInterval(refresh, 4000);
+document.querySelectorAll(".glass").forEach(refract);
 drawJoin();
 refresh();

@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "bun run src/server.ts",
-    "dev": "bun --watch run src/server.ts",
+    "dev": "OPEN_GAMES=1 bun --watch run src/server.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun test",
     "build:client": "bun run scripts/build-client.ts",

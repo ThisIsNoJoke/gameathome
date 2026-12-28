@@ -1,24 +1,35 @@
 // src/party/server.ts — GEMEINSAM (Branch "basis"). Bindet den Spieleabend an HTTP und WebSockets an.
 import type { GameModule } from "../games/types";
 import { addresses, advertisedHost, chooseAddress, PORT } from "../net";
-import { Sessions } from "./sessions";
+import { Session } from "./session";
 
-const sessions = new Sessions();
+const session = new Session();
+/** Zum Entwickeln (bun run dev): Spiele ohne Abstimmung direkt öffnen */
+const OPEN_GAMES = process.env.OPEN_GAMES === "1";
 
 /** Läuft intern wie ein Spiel (/ws/party), steht aber nicht in der Spieleliste */
 export const party: GameModule = {
   id: "party", title: "Spieleabend", tagline: "", ready: false, tickMs: 200,
-  open: (c) => sessions.join(c),
-  message: (c, data) => sessions.receive(c, data),
-  close: (c) => sessions.leave(c),
-  tick: () => sessions.tick(),
+  open: (c) => session.join(c),
+  message: (c, data) => session.receive(c, data),
+  close: (c) => session.leave(c),
+  tick: () => session.tick(),
   rooms: () => [],
 };
+
+/** Spielseiten gibt es nur, solange genau diese Partie läuft. Alte Links, Lesezeichen und Tabs führen zur Auswahl. */
+export function backHome(req: Request, url: URL, gameId: string): Response | null {
+  const q = url.searchParams, room = q.get("room"), pid = q.get("partyPid") ?? "";
+  if (OPEN_GAMES || session.running(gameId, room)) return null;
+  const player = q.get("watch") !== "1" && (room !== null || pid !== "" || /Mobi/.test(req.headers.get("user-agent") ?? ""));
+  const home = !player ? "/" : /^[a-zA-Z0-9_-]{8,24}$/.test(pid) ? `/join?p=${pid}` : "/join";
+  return new Response(null, { status: 302, headers: { Location: home, "Cache-Control": "no-store" } });
+}
 
 /** HTML-Seite ausliefern; party.js bringt laufende Spiele wieder zurück zur Auswahl */
 export async function page(path: string): Promise<Response> {
   const html = await Bun.file(path).text();
-  return new Response(html.replace("<head>", '<head><script src="/party.js"></script>'), {
+  return new Response(html.replace("<head>", `<head><script src="/party.js"${OPEN_GAMES ? " data-open" : ""}></script>`), {
     headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache" },
   });
 }
@@ -37,11 +48,6 @@ export async function handlePartyRequest(req: Request, url: URL): Promise<Respon
   if (path === "/api/host" && req.method === "POST") {
     const body = (await req.json().catch(() => null)) as { ip?: unknown } | null;
     return Response.json({ ok: chooseAddress(body?.ip), advertisedHost: advertisedHost(req) });
-  }
-  if (path === "/api/sessions") {
-    if (req.method !== "POST") return Response.json(sessions.overview());
-    const code = sessions.create();
-    return code ? Response.json({ code }) : Response.json({ error: "Zu viele Sessions offen" }, { status: 429 });
   }
   return null;
 }

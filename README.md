@@ -8,10 +8,13 @@ bun run start    # dann http://localhost:3000 öffnen
 
 ## Ein Spieleabend
 
-1. Startseite `/` auf Fernseher, Laptop oder Host-Handy öffnen. Die Session `HAUS` ist immer da, mit „Neue Session“ kommen weitere dazu.
-2. Alle scannen den QR-Code, geben ihren Namen ein und bekommen einen persönlichen Link (`/join/HAUS?p=…`). Damit kommt man jederzeit als man selbst zurück.
+1. Startseite `/` auf Fernseher, Laptop oder Host-Handy öffnen. Es gibt genau eine Runde, alle im WLAN spielen zusammen.
+2. Alle scannen den QR-Code, geben ihren Namen ein und bekommen einen persönlichen Link (`/join?p=…`). Damit kommt man jederzeit als man selbst zurück.
 3. Alle stimmen am Handy ab. Die Mehrheit gewinnt, bei Gleichstand entscheidet das Los. Haben alle gewählt, geht es nach 6 Sekunden los, hat die Hälfte gewählt, nach 30.
 4. Alle Geräte springen von selbst ins gewählte Spiel. Zurück zur Auswahl: am Handy links auf den kleinen Reiter tippen, die Mehrheit muss zustimmen.
+
+Spielseiten sind nur offen, solange genau diese Partie läuft. Alte Links, Lesezeichen und Tabs führen zurück zur Auswahl.
+Wer länger als 10 Minuten weg war, landet ebenfalls dort. Zum Entwickeln öffnet `bun run dev` jedes Spiel direkt.
 
 Glutwacht, Turbo Kartel, Zappelbude und Orb Rush brauchen einen gemeinsamen Bildschirm mit offener Startseite. Das kann auch das Server-Handy sein. Winterreich, Kistenkracher,
 Querschläger und Malen und Raten laufen auch nur mit Handys, ein Fernseher zeigt dann zusätzlich das Spielfeld.
@@ -21,7 +24,7 @@ Eine feste Adresse geht mit `ADVERTISE_HOST=192.168.1.5 bun run start`.
 
 ## Die Spiele
 
-| Spiel | Worum es geht | Spieler | Fernseher nötig | Adresse |
+| Spiel | Worum es geht | Spieler | Fernseher nötig | Adresse (direkt nur mit `bun run dev`) |
 |---|---|---|---|---|
 | [Winterreich](src/games/winterreich/README.md) | Aufbau-Strategie im Winter | 1 bis 6 | nein | `/g/winterreich/` |
 | [Glutwacht](src/games/glutwacht/README.md) | Gemeinsam überleben: Wildnis erkunden, Feuer hüten, Raubtiere abwehren | 1 bis 8 | ja | `/g/glutwacht/` |
@@ -108,10 +111,10 @@ Voraussetzung: Bun 1.5 (`bun --version`).
 
 ```sh
 bun install
-bun run start          # http://<handy-ip>:3000/tv  und  /pad?room=XXXX
+bun run start          # http://<handy-ip>:3000/
 ```
 
-- TV: `/tv` oder `/tv?room=ABCD` (neuer Raumcode wird automatisch erzeugt und als QR angezeigt)
+- Direkt, nur mit `bun run dev`: TV `/tv` oder `/tv?room=ABCD` (neuer Raumcode wird automatisch erzeugt und als QR angezeigt)
 - Controller: `/pad?room=ABCD` (oder QR vom TV scannen)
 - API: `/api/room?code=ABCD`, `/health`
 - Build + Typecheck: `bun x tsc --noEmit && bun build ./src/server.ts --compile --outfile ./dist/party-server`

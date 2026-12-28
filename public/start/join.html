@@ -3,24 +3,25 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#14463d" />
   <title>Spieleabend: Mitspielen</title>
   <link rel="stylesheet" href="/start/start.css" />
 </head>
 <body>
   <main class="hand">
-    <form id="hello" hidden>
+    <form id="hello" class="glass" hidden>
       <h1>Wie heißt du?</h1>
       <input id="name" maxlength="14" autocomplete="nickname" aria-label="Dein Name" required />
       <button class="main wide">Mitspielen</button>
     </form>
     <div id="room" hidden style="display:contents">
-      <div class="bar"><span id="me"></span><button class="quiet" id="rename" type="button">Name ändern</button></div>
+      <div class="bar glass"><span id="me"></span><button class="quiet" id="rename" type="button">Name ändern</button></div>
       <h1 id="title"></h1>
       <p id="status" aria-live="polite"></p>
       <a class="btn main wide" id="back" hidden></a>
       <button class="main wide" id="go" type="button" hidden></button>
       <div id="list"></div>
-      <div class="link">Diese Seite ist dein persönlicher Link. Damit kommst du jederzeit als du selbst zurück, auch auf einem anderen Gerät.<br /><button class="quiet" id="copy" type="button">Meinen Link kopieren</button></div>
+      <div class="link glass">Diese Seite ist dein persönlicher Link. Damit kommst du jederzeit als du selbst zurück, auch auf einem anderen Gerät.<br /><button class="quiet" id="copy" type="button">Meinen Link kopieren</button></div>
     </div>
   </main>
   <div id="reveal" hidden></div>

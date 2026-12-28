@@ -1,21 +1,31 @@
 // GEMEINSAM (Branch "basis"): Der Server setzt dieses Skript in jede Spielseite ein.
-// Kommt jemand über die Startseite, hält es die Verbindung zur Session und bringt die Gruppe
-// nach einer Abstimmung zurück zur Auswahl. Ohne Session tut es nichts.
+// Es hält die Verbindung zur Runde und bringt alle nach einer Abstimmung zurück zur Auswahl,
+// ebenso jeden, der so lange weg war, dass sein Platz verfallen ist.
 (() => {
-  const q = new URLSearchParams(location.search);
-  let s = null;
+  if (/^\/(join|$)/.test(location.pathname)) { try { sessionStorage.removeItem("inParty"); } catch { /* egal */ } return; }
+  const q = new URLSearchParams(location.search), dev = "open" in document.currentScript.dataset;
+  const screen = q.get("watch") === "1" || /^\/tv/.test(location.pathname);
+  let pid = q.get("partyPid"), here = q.has("party");
   try {
     // Manche Spiele kürzen ihre Adresse, deshalb zusätzlich im Tab merken
-    if (q.has("party")) sessionStorage.setItem("party", JSON.stringify({ code: q.get("party"), pid: q.get("partyPid") }));
-    s = JSON.parse(sessionStorage.getItem("party"));
+    if (here) sessionStorage.setItem("inParty", pid ?? "");
+    here ||= sessionStorage.getItem("inParty") !== null;
+    pid ||= sessionStorage.getItem("inParty") || localStorage.getItem("partyPid");
     // Winterreich liest den Namen aus dem Speicher
     if (q.has("party") && q.get("name")) localStorage.setItem("wr-name", q.get("name"));
   } catch { /* privater Modus */ }
-  if (/^\/(join\/|$)/.test(location.pathname)) { try { sessionStorage.removeItem("party"); } catch { /* egal */ } return; }
-  if (!s || !/^[A-Z0-9]{4}$/.test(s.code)) return;
+  if (dev && !here) return;
+  // Wer den QR-Code im Spiel scannt, hat noch keinen Platz in der Runde: erst nach dem Namen fragen
+  if (!screen && !pid) { location.replace("/join"); return; }
 
-  const home = s.pid ? `/join/${s.code}?p=${encodeURIComponent(s.pid)}` : `/?s=${s.code}`;
-  const id = s.pid || "tv" + Math.random().toString(36).slice(2, 12).padEnd(8, "0");
+  const home = screen ? "/" : `/join?p=${encodeURIComponent(pid)}`;
+  const id = screen ? "tv" + Math.random().toString(36).slice(2, 12).padEnd(8, "0") : pid;
+  // Links der Spiele auf "/" meinen am Handy die Auswahl, nicht die Ansicht für den Fernseher
+  addEventListener("click", (e) => {
+    if (screen || e.target.closest?.("a")?.getAttribute("href") !== "/") return;
+    e.preventDefault();
+    location.href = home;
+  }, true);
   let ws, state = null, askedBy = 0;
 
   const host = document.createElement("div");
@@ -24,13 +34,15 @@
     :host { all: initial; }
     * { box-sizing: border-box; font-family: system-ui, sans-serif; }
     [hidden] { display: none !important; }
-    #tab { position: fixed; left: 0; top: 50%; margin-top: -28px; width: 20px; height: 56px; padding: 0; border: 0; border-radius: 0 10px 10px 0; background: #fff6e3; color: #2a2118; opacity: .45; font-size: 16px; z-index: 99998; cursor: pointer; }
-    #box { position: fixed; left: 50%; top: 14px; transform: translateX(-50%); width: min(92vw, 400px); background: #fff6e3; color: #2a2118; border-radius: 16px; padding: 16px; box-shadow: 0 10px 40px #000a; z-index: 99999; font-size: 16px; line-height: 1.4; }
+    #tab { position: fixed; left: 0; top: 50%; margin-top: -28px; width: 20px; height: 56px; padding: 0; border: 0; border-radius: 0 10px 10px 0; background: #0a2a24a6; color: #fff6e3; box-shadow: inset -1px 1px 1px #ffffff80, inset -1px -1px 1px #ffffff40; opacity: .7; font-size: 16px; z-index: 99998; cursor: pointer; }
+    #box { position: fixed; left: 50%; top: 14px; transform: translateX(-50%); width: min(92vw, 400px); background: linear-gradient(145deg, #ffffff2e, #ffffff08 45%, #ffffff14), #0a2a24b3; -webkit-backdrop-filter: blur(12px) saturate(1.6); backdrop-filter: blur(12px) saturate(1.6); color: #fff6e3; border-radius: 28px; padding: 20px; box-shadow: inset 1.5px 1.5px 1px -.5px #ffffffb0, inset -1.5px -1.5px 1px -.5px #ffffff66, 0 14px 44px #0009; z-index: 99999; font-size: 16px; line-height: 1.4; }
     p { margin: 0 0 12px; font-weight: 600; }
-    button.b { font-size: 16px; font-weight: 800; border: 0; border-radius: 10px; padding: 11px 14px; margin: 0 8px 8px 0; background: #2a211822; color: inherit; cursor: pointer; }
-    #yes { background: #e4572e; color: #fff; }
+    button.b { font-size: 16px; font-weight: 800; border: 0; border-radius: 99px; padding: 12px 18px; flex: 1 0 auto; background: #ffffff2b; box-shadow: inset 1px 1px 1px #ffffff80, inset -1px -1px 1px #ffffff40; color: inherit; cursor: pointer; }
+    #row { display: flex; flex-wrap: wrap; gap: 10px; }
+    #yes { background: #d9481f; color: #fff; }
+    @media (prefers-reduced-transparency: reduce) { #tab, #box { background: #0d332c; } }
   </style><button id="tab" aria-label="Zurück zur Spielauswahl">‹</button>
-  <div id="box" role="dialog" hidden><p></p><button class="b" id="yes"></button><button class="b" id="no">Weiterspielen</button></div>`;
+  <div id="box" role="dialog" hidden><p></p><div id="row"><button class="b" id="yes"></button><button class="b" id="no">Weiterspielen</button></div></div>`;
   const $ = (x) => root.querySelector(x);
 
   function draw() {
@@ -48,15 +60,11 @@
   $("#no").onclick = () => { $("#box").hidden = true; if (state?.members[state.you]?.again) ws.send(JSON.stringify({ t: "again", on: false })); };
 
   function open() {
-    ws = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws/party?${new URLSearchParams(s.pid ? { room: s.code, pid: id } : { room: s.code, pid: id, watch: "1" })}`);
+    ws = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws/party?${new URLSearchParams({ room: "HAUS", pid: id, ...(screen ? { watch: "1" } : {}) })}`);
     ws.onmessage = (e) => {
       const m = JSON.parse(e.data);
-      if (m.t !== "state") return; // Session unbekannt, z. B. nach Server-Neustart: einfach weiterspielen
-      if (m.phase !== "playing") {
-        // Erst zurückspringen, wenn wir das laufende Spiel schon gesehen haben: Ein altes Lesezeichen bleibt, wo es ist
-        if (state) location.replace(home);
-        return;
-      }
+      // Kein Platz mehr (lange weg, Server neu gestartet) oder die Runde wählt schon neu
+      if (m.t !== "state" || m.phase !== "playing" || (state && state.room !== m.room)) { location.replace(home); return; }
       state = m;
       const n = m.members.filter((x) => x.on && x.again).length;
       if (n > askedBy && !m.members[m.you]?.again) $("#box").hidden = false; // jemand fragt: allen zeigen

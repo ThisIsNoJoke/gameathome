@@ -4,7 +4,7 @@ import { ARENA, PULSE_COOLDOWN_TICKS, TICK_RATE, timeLeftSeconds } from "./game/
 import { RoomManager, type ClientData } from "./game/rooms";
 import { closeGameSocket, handleGameRequest, messageGameSocket, openGameSocket, startGames, type GameSocketData } from "./games/host";
 import { addresses, PORT } from "./net";
-import { page } from "./party/server";
+import { backHome, page } from "./party/server";
 import {
   encodeServerMessage,
   parseClientPing,
@@ -138,7 +138,7 @@ const server = Bun.serve<ClientData | GameSocketData>({
     }
 
     if (url.pathname === "/tv" || url.pathname === "/pad" || url.pathname.startsWith("/tv/") || url.pathname.startsWith("/pad/")) {
-      return /^\/(tv|pad)\/?$/.test(url.pathname) ? page(`./public/${url.pathname.split("/")[1]}/index.html`) : serveStatic(url.pathname);
+      return /^\/(tv|pad)(\/(index\.html)?)?$/.test(url.pathname) ? backHome(req, url, "orb-rush") ?? page(`./public/${url.pathname.split("/")[1]}/index.html`) : serveStatic(url.pathname);
     }
 
     return new Response("Not found", { status: 404 });
