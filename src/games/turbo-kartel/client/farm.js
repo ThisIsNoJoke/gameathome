@@ -125,10 +125,10 @@ function alive(clock, from) {
   return m;
 }
 
-export function buildFarm({ scene, track, rnd, clock, shadows, scatter, bounds, updates }) {
-  const heightAt = buildLand({ scene, track, bounds, clock, shape: FARM, color: `
+export function buildFarm({ scene, track, rnd, clock, shade, shadows, scatter, bounds, updates }) {
+  const heightAt = buildLand({ scene, track, bounds, clock, shade, shape: FARM, color: `
         vec2 q = vW.xz, r = vec2(q.x * ${COS.toFixed(6)} + q.y * ${SIN.toFixed(6)}, q.y * ${COS.toFixed(6)} - q.x * ${SIN.toFixed(6)}) / vec2(${PLOT[0]}., ${PLOT[1]}.);
-        vec2 id = floor(r), f = fract(r); float kind = mod(id.x * 2. + id.y * 3., 6.), fine = f2(q * 1.2), wide = f2(q * .07);
+        vec2 id = floor(r), f = fract(r); float kind = mod(id.x * 2. + id.y * 3., 6.), fine = clod.g, wide = fbm(q * .07);
         vec3 meadow = mix(vec3(.10, .23, .03), vec3(.23, .37, .06), fine * .6 + wide * .4), c = meadow;
         float row = f.x * ${PLOT[0]}., soft = 1. - smoothstep(.15, .5, fwidth(row) / 1.6), furrow = .5 + .5 * sin(row * 3.927) * soft;
         if (kind == 1.) c = mix(vec3(.50, .33, .09), vec3(.72, .53, .19), furrow * .6 + fine * .4);

@@ -4,8 +4,9 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { inRange, pointAt } from "../track";
 import { buildFarm } from "./farm.js";
 import { buildForest, driftingFlakes } from "./forest.js";
-import { freeMaterial, GRAIN, grain, useLite } from "./lite.js";
+import { FINISH, freeMaterial, grain, MIRROR, mirror, NOISE, useLite } from "./lite.js";
 import { buildCanyon, buildCrater, buildReef } from "./scenery.js";
+import { bakeShade, makeShade, SHADE } from "./shade.js";
 
 /** Horizontaler Abstand und Höhe des nächsten Streckenpunkts */
 function nearest(t, x, z) {
@@ -17,28 +18,11 @@ function nearest(t, x, z) {
   return { dist: Math.sqrt(best), y };
 }
 
-/** Feinheit aller Rauschmuster (1 bis 5), gemeinsam für alle Materialien */
-const octaves = { value: 5 };
-
 /** Fester Zufall: die Kulisse sieht auf jedem Bildschirm gleich aus */
 function seeded(seed) {
   let s = seed;
   return () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646;
 }
-
-const NOISE = /* glsl */ `
-  float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-  #ifdef LITE
-  ${GRAIN}
-  float noise(vec2 p){ return grainAt(p).r; }
-  float fbm(vec2 p){ return grainAt(p).g; }
-  #else
-  float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
-    return mix(mix(hash(i), hash(i+vec2(1,0)), f.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y); }
-  uniform int octaves; // weniger Stufen = schneller; was fehlt, ersetzt der Mittelwert
-  float fbm(vec2 p){ float a = .5, s = 0.; for(int i=0;i<5;i++){ if (i >= octaves) break; s += a*noise(p); p = p*2.03 + 17.; a *= .5; } return s + a - .03125; }
-  #endif
-`;
 
 export const THEMES = {
   daemmerung: {
@@ -53,7 +37,7 @@ export const THEMES = {
     sun: [0.4, 0.55, -0.6], sunColor: "#9db4ff", sunPower: 1.5, ambient: ["#5a4bd0", "#1a0f30", 1.7],
     stars: 0.8, aurora: 0, clouds: 0.35, sea: 1, seaA: "#070a1e", seaB: "#c026d3",
     road: "#141627", roadAlt: "#1b1e36", neonL: "#22d3ee", neonR: "#f0359c", rail: "#22d3ee", slab: "#10111f",
-    bloom: 0.6, exposure: 1.05,
+    bloom: 0.42, exposure: 1.05,
   },
   polar: {
     top: "#030f24", mid: "#0f3350", low: "#5fa5b5", fog: "#6fa9bb", fogDensity: 0.0023,
@@ -65,7 +49,7 @@ export const THEMES = {
   // country: Landstraße mit Leitplanken statt Leuchtpiste; dust: was die Räder aufwirbeln
   wald: {
     country: true, leaves: true, dust: ["#a8400f", "#a86a10"],
-    top: "#4f86bd", mid: "#b9cdc9", low: "#ffdf9e", fog: "#dcc592", fogDensity: 0.0042,
+    top: "#2c6bb0", mid: "#94bccb", low: "#ffdf9e", fog: "#dcc592", fogDensity: 0.0042,
     sun: [-0.6, 0.34, 0.62], sunColor: "#ffdca0", sunPower: 4, ambient: ["#cfdcf0", "#6b5a30", 1.35],
     stars: 0, aurora: 0, clouds: 0.8, sea: null, seaA: "#000", seaB: "#000",
     road: "#45474a", roadAlt: "#4b4c4e", neonL: "#e9e6da", neonR: "#e9e6da", rail: "#b9bfc4", slab: "#5b5348",
@@ -73,7 +57,7 @@ export const THEMES = {
   },
   schlucht: {
     country: true, dust: ["#c98a55", "#a5623a"],
-    top: "#2f7fb8", mid: "#8fc3cf", low: "#ffd9a8", fog: "#e8b98c", fogDensity: 0.0029,
+    top: "#1565a6", mid: "#5caac6", low: "#ffd9a8", fog: "#e8b98c", fogDensity: 0.0029,
     sun: [0.62, 0.42, 0.5], sunColor: "#ffe0b0", sunPower: 4.4, ambient: ["#bcd9f0", "#9a5230", 1.35],
     stars: 0, aurora: 0, clouds: 0.35, sea: null, seaA: "#000", seaB: "#000",
     road: "#54474a", roadAlt: "#5a4c4d", neonL: "#f3e6cf", neonR: "#f3e6cf", rail: "#a87b5e", slab: "#7b4630",
@@ -82,7 +66,7 @@ export const THEMES = {
   // tractor: alle fahren Traktor; fence: Holzzaun statt Leitplanke
   hof: {
     country: true, tractor: true, fence: true, dust: ["#8a6a2c", "#6f4a24"],
-    top: "#3f8fd6", mid: "#9fd0ea", low: "#e9f3e2", fog: "#cfe3d8", fogDensity: 0.0031,
+    top: "#1a66c0", mid: "#68ade0", low: "#dcecea", fog: "#cfe3d8", fogDensity: 0.0031,
     sun: [-0.5, 0.55, 0.6], sunColor: "#fff0c8", sunPower: 3.7, ambient: ["#cfe6fa", "#6f7a35", 1.45],
     stars: 0, aurora: 0, clouds: 0.95, sea: null, seaA: "#000", seaB: "#000",
     road: "#4a4a4a", roadAlt: "#505050", neonL: "#f1ede0", neonR: "#f1ede0", rail: "#a87f52", slab: "#6b4d30",
@@ -112,7 +96,7 @@ function makeSky(th) {
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
     uniforms: {
-      octaves, grain, time: { value: 0 }, top: { value: col(th.top) }, mid: { value: col(th.mid) }, low: { value: col(th.low) },
+      grain, time: { value: 0 }, top: { value: col(th.top) }, mid: { value: col(th.mid) }, low: { value: col(th.low) },
       sun: { value: new THREE.Vector3(...th.sun).normalize() }, sunColor: { value: col(th.sunColor) },
       stars: { value: th.stars }, aurora: { value: th.aurora }, clouds: { value: th.clouds },
     },
@@ -130,13 +114,14 @@ function makeSky(th) {
         if (clouds > 0.) { vec2 cuv = d.xz / (d.y + .16) * .9 + time * .006;
           float n = smoothstep(.48, .85, fbm(cuv * 1.7)); float lit = fbm(cuv * 1.7 + sun.xz * .25);
           c = mix(c, mix(low * 1.05, sunColor, clamp((n - lit) * 1.2 + .3, 0., 1.)), n * clouds * smoothstep(.02, .2, y) * .7); }
-        if (aurora > 0.) { float a = atan(d.x, d.z);
+        if (aurora > 0.) { vec2 ring = normalize(d.xz + 1e-5); // im Kreis gelesen, sonst reißt das Band an einer Stelle
           for (int i = 0; i < 3; i++) { float f = float(i);
-            float wave = fbm(vec2(a * 2.2 + f * 5., time * .05 + f)) * .5 + .12 + f * .1;
+            float wave = fbm(ring * 2.1 + vec2(f * 5., time * .05 + f)) * .5 + .12 + f * .1;
             float band = smoothstep(wave - .015, wave, y) * exp(-(y - wave) * 7.);
-            float rays = .45 + .55 * noise(vec2(a * 46. + f * 9., time * .35));
+            float rays = .45 + .55 * noise(ring * 40. + vec2(f * 9., time * .35));
             c += mix(vec3(.12, 1., .62), vec3(.6, .25, 1.), clamp((y - wave) * 4. + f * .2, 0., 1.)) * band * rays * .75; } }
-        gl_FragColor = vec4(c, 1.);
+        gl_FragColor = vec4(c, 1.);${FINISH}
+        gl_FragColor.rgb += (hash(gl_FragCoord.xy * .37) - .5) / 255.;
       }`,
   });
   const mesh = new THREE.Mesh(new THREE.SphereGeometry(1000, 48, 24), mat);
@@ -149,7 +134,7 @@ function makeSea(th, cx, cz) {
   const mat = new THREE.ShaderMaterial({
     fog: false,
     uniforms: {
-      octaves, grain, time: { value: 0 }, a: { value: col(th.seaA) }, b: { value: col(th.seaB) }, fogC: { value: col(th.fog) },
+      grain, time: { value: 0 }, a: { value: col(th.seaA) }, b: { value: col(th.seaB) }, fogC: { value: col(th.fog) },
       dens: { value: th.fogDensity }, sun: { value: new THREE.Vector3(...th.sun).normalize() }, sunColor: { value: col(th.sunColor) },
     },
     vertexShader: `varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
@@ -180,7 +165,7 @@ function makeSea(th, cx, cz) {
           c = mix(c, a * 1.7, ice * (1. - smoothstep(.0, .018, crack)) * .7);
         #endif
         float dist = length(cameraPosition - vW); float fg = 1. - exp(-dens * dens * dist * dist * .8);
-        gl_FragColor = vec4(mix(c, fogC, clamp(fg, 0., 1.) * ${th.sea === 3 ? "0.7" : "1."}), 1.);
+        gl_FragColor = vec4(mix(c, fogC, clamp(fg, 0., 1.) * ${th.sea === 3 ? "0.7" : "1."}), 1.);${FINISH}
       }`,
   });
   const mesh = new THREE.Mesh(new THREE.CircleGeometry(1500, 48), mat);
@@ -190,9 +175,10 @@ function makeSea(th, cx, cz) {
   return mesh;
 }
 
-/** Zieht ein Querprofil [[d, y], ...] an der Strecke entlang; Attribut aTrack = (d, s). */
-function ribbon(t, profile, { skip = () => false, from = 0, to = t.length, sub = 1 } = {}) {
-  const pos = [], tr = [], idx = [];
+/** Zieht ein Querprofil [[d, y], ...] an der Strecke entlang; Attribut aTrack = (d, s).
+ *  lift: Höhe über der Fahrbahn für den Schattenwurf, rails: Querrichtung und ob hier eine Leuchtschiene steht */
+function ribbon(t, profile, { skip = () => false, from = 0, to = t.length, sub = 1, lift = false, rails = null } = {}) {
+  const pos = [], tr = [], idx = [], up = [], side = [];
   const step = t.step / sub;
   const count = Math.max(1, Math.round((to - from) / step));
   const len = (to - from) / count;
@@ -205,6 +191,8 @@ function ribbon(t, profile, { skip = () => false, from = 0, to = t.length, sub =
         const w = pointAt(t, s, p[0]);
         pos.push(w.x, w.y + p[1], w.z);
         tr.push(p[0], s);
+        if (lift) up.push(p[1]);
+        if (rails) side.push(-Math.cos(w.h), Math.sin(w.h), rails((s0 + s1) / 2) ? 1 : 0);
       }
       idx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
     }
@@ -212,55 +200,86 @@ function ribbon(t, profile, { skip = () => false, from = 0, to = t.length, sub =
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute("aTrack", new THREE.Float32BufferAttribute(tr, 2));
+  if (lift) g.setAttribute("aLift", new THREE.Float32BufferAttribute(up, 1));
+  if (rails) g.setAttribute("aSide", new THREE.Float32BufferAttribute(side, 3));
   g.setIndex(idx);
   g.computeVertexNormals();
   return g;
 }
 
-function roadMaterial(th, t, clock, country) {
+/** Fahrbahn: Landstraße aus Asphalt oder polierte Leuchtpiste, in der sich die Schienen spiegeln */
+function roadMaterial(th, t, clock, country, shade) {
   const mat = new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.55, metalness: 0.25 });
+  mat.userData.simple = true;
   mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, {
-      octaves, grain, time: clock, cA: { value: col(th.road) }, cB: { value: col(th.roadAlt) },
+    Object.assign(sh.uniforms, mirror, shade, {
+      grain, time: clock, cA: { value: col(th.road) }, cB: { value: col(th.roadAlt) },
       nL: { value: col(th.neonL) }, nR: { value: col(th.neonR) }, hw: { value: t.halfWidth }, edge: { value: t.edge },
     });
     sh.vertexShader = sh.vertexShader
-      .replace("#include <common>", "#include <common>\nattribute vec2 aTrack; varying vec2 vT;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvT = aTrack;");
+      .replace("#include <common>", `#include <common>\nattribute vec2 aTrack; attribute vec3 aSide; varying vec2 vT; varying vec3 vW, vSide;`)
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvT = aTrack; vW = position; vSide = aSide;");
     sh.fragmentShader = sh.fragmentShader
       .replace("#include <common>", `#include <common>
-        #define COUNTRY ${country}
+        #define COUNTRY ${Number(country)}
         #define LEAVES ${th.leaves ? "1." : "0."}
-        varying vec2 vT; uniform float time, hw, edge; uniform vec3 cA, cB, nL, nR; vec3 roadGlow; float wear; ${NOISE}
+        varying vec2 vT; varying vec3 vW, vSide; uniform float time, hw, edge; uniform vec3 cA, cB, nL, nR; vec3 roadGlow, bump; float wear, gloss; ${NOISE} ${MIRROR} ${SHADE}
         float band(float x, float c, float w){ float f = fwidth(x) + .001; return smoothstep(w + f, w - f, abs(x - c)); }`)
       .replace("#include <color_fragment>", `
-        float d = vT.x, s = vT.y, ad = abs(d); vec3 side = d < 0. ? nL : nR;
-        vec2 tile = vec2(d / 3., s / 6.); tile.x += .5 * mod(floor(tile.y), 2.); vec2 id = floor(tile), tf = fract(tile);
-        vec2 fw = fwidth(tile) + .001; float seam = max(1. - smoothstep(.0, .012 + fw.x, min(tf.x, 1. - tf.x)), 1. - smoothstep(0., .006 + fw.y, min(tf.y, 1. - tf.y)));
-        wear = hash(id); vec3 c = mix(cA, cB, wear) * (.85 + .3 * fbm(vT * .7)); c *= 1. - .45 * seam * smoothstep(.6, .1, max(fw.x, fw.y));
-        float sh = smoothstep(hw - .05, hw + .05, ad);
-        float st = fract((s + ad * 1.4) / 4.); float sf = fwidth((s + ad * 1.4) / 4.) + .001;
-        float stripe = smoothstep(.5 - sf, .5 + sf, st) * (1. - smoothstep(1. - sf, 1., st));
-        c = mix(c, mix(vec3(.05), side * .55, stripe), sh);
-        roadGlow = side * (band(ad, hw, .13) * 1.9 + band(ad, edge - .15, .1) * 1.5);
-        float run = exp(-fract(s / 60. - time * .55) * 7.); roadGlow += side * band(ad, hw, .22) * run * 2.6;
-        float dash = step(fract(s / 9.), .45) * band(ad, hw / 3., .09); c = mix(c, vec3(.85), dash * .75);
-        if (s < 3.2) { vec2 q = floor(vec2(d, s) / 1.05); float ch = mod(q.x + q.y, 2.); c = mix(vec3(.03), vec3(.95), ch); roadGlow *= .3; }
-        if (COUNTRY) {
-          float grain = noise(vT * 9.), patches = fbm(vT * vec2(.35, .09));
-          c = cA * (.62 + .22 * grain + .5 * patches); wear = .8;
-          float line = band(d, 2.7, .75) + band(d, -2.7, .75); c *= 1. - .22 * line * fbm(vec2(d * 2., s * .05)); // Fahrspuren
-          float worn = .55 + .45 * smoothstep(.3, .55, fbm(vT * 1.6));
+        float d = vT.x, s = vT.y, ad = abs(d); vec4 fine = grainAt(vW.xz * 3.7); bump = relief(fine, .5); vec3 c;
+        #if COUNTRY
+          vec4 coarse = grainAt(vT * vec2(.35, .09)); float grit = fine.g * 1.5 - .25, patches = coarse.g; // jeder Texturzugriff liefert mehrere Muster
+          c = cA * (.62 + .22 * grit + .5 * patches); wear = .8;
+          float tyres = band(d, 2.7, .75) + band(d, -2.7, .75), polish = tyres * (.3 + .5 * coarse.r); c *= 1. - .22 * polish; // Fahrspuren
+          float crack = smoothstep(.035, .0, abs(fbm(vT * vec2(.55, .3) + 9.) - .5)) * smoothstep(.45, .6, patches); c *= 1. - .35 * crack; // geflickte Risse
+          float worn = .55 + .45 * smoothstep(.3, .55, fine.g);
           c = mix(c, vec3(.82, .80, .74), (band(ad, hw - .35, .1) + step(fract(s / 9.), .5) * band(d, 0., .09)) * worn);
-          vec3 gravel = mix(vec3(.24, .19, .12), vec3(.46, .38, .26), noise(vT * 7.)); float lf = hash(floor(vT * 2.6));
+          float dirt = smoothstep(hw - .1, hw + .35, ad + (fine.r - .5) * .4);
+          vec3 gravel = mix(vec3(.24, .19, .12), vec3(.46, .38, .26), grit); float lf = hash(floor(vT * 2.6));
           gravel = mix(gravel, mix(vec3(.62, .2, .04), vec3(.75, .48, .1), fract(lf * 91.)), step(.72, lf) * LEAVES);
-          c = mix(c, gravel, smoothstep(hw - .1, hw + .35, ad + (noise(vT * 1.7) - .5) * .5));
-          roadGlow = vec3(0.);
+          c = mix(c, gravel, dirt); bump *= 1. + dirt * 1.8;
+          roadGlow = vec3(0.); gloss = (.3 + .5 * polish) * (1. - dirt);
           if (s < 3.2) { vec2 q = floor(vec2(d, s) / 1.05); c = mix(vec3(.05), vec3(.9), mod(q.x + q.y, 2.)); }
-        }
+          float dim = shadeAt(vW.xz, fine.g, length(vViewPosition)); c *= mix(vec3(1.), SHADOW, dim); gloss *= 1. - .6 * dim;
+        #else
+          vec3 side = d < 0. ? nL : nR;
+          vec2 tile = vec2(d / 3., s / 6.); tile.x += .5 * mod(floor(tile.y), 2.); vec2 id = floor(tile), tf = fract(tile);
+          vec2 fw = fwidth(tile) + .001; float seam = max(1. - smoothstep(.0, .012 + fw.x, min(tf.x, 1. - tf.x)), 1. - smoothstep(0., .006 + fw.y, min(tf.y, 1. - tf.y)));
+          wear = hash(id); c = mix(cA, cB, wear) * (.8 + .4 * fine.g); c *= 1. - .45 * seam * smoothstep(.6, .1, max(fw.x, fw.y));
+          float sh = smoothstep(hw - .05, hw + .05, ad);
+          float st = fract((s + ad * 1.4) / 4.); float sf = fwidth((s + ad * 1.4) / 4.) + .001;
+          float stripe = smoothstep(.5 - sf, .5 + sf, st) * (1. - smoothstep(1. - sf, 1., st));
+          c = mix(c, mix(vec3(.05), side * .55, stripe), sh);
+          float spill = edge - ad; spill = 1. / (1. + spill * spill * .16); // die Schienen leuchten auf die Fahrbahn
+          roadGlow = side * (band(ad, hw, .13) * 1.9 + band(ad, edge - .15, .1) * 1.5) + c * side * spill * 1.2;
+          float run = exp(-fract(s / 60. - time * .55) * 7.); roadGlow += side * band(ad, hw, .22) * run * 2.6;
+          float dash = step(fract(s / 9.), .45) * band(ad, hw / 3., .09); c = mix(c, vec3(.85), dash * .75);
+          if (s < 3.2) { vec2 q = floor(vec2(d, s) / 1.05); float ch = mod(q.x + q.y, 2.); c = mix(vec3(.03), vec3(.95), ch); roadGlow *= .3; }
+          bump *= .35; gloss = .9 - .5 * wear - .5 * seam;
+        #endif
         diffuseColor.rgb = c;`)
+      .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\nnormal = normalize(normal + mat3(viewMatrix) * bump);")
       .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = .28 + .4 * wear;")
-      .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += roadGlow;");
+      .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+        #if !COUNTRY || defined(LITE)
+          vec3 eye = normalize(vViewPosition), back = reflect(-eye, normal), flat3 = (vec4(back, 0.) * viewMatrix).xyz; // Spiegelrichtung, einmal für alles
+          float graze = 1. - max(dot(eye, normal), 0.);
+        #endif
+        #if !COUNTRY
+          float across = dot(flat3.xz, vSide.xy), reach = (across > 0. ? edge - d : edge + d) / max(abs(across), .02) * dot(back, normal);
+          roadGlow += (across > 0. ? nR : nL) * (exp(-(reach - 1.25) * (reach - 1.25) * 5.) + .12 * step(reach, 1.2)) * graze * graze * graze * gloss * vSide.z * .9;
+        #endif
+        totalEmissiveRadiance += roadGlow;`)
+      .replace("#include <opaque_fragment>", `
+        #ifdef LITE
+          float slant = graze * graze; slant *= slant;
+          outgoingLight += mix(skyLow, skyMid, min(abs(flat3.y) * 2.4, 1.)) * slant * gloss * .55;
+          #if NUM_DIR_LIGHTS > 0
+            float glint = max(dot(back, directionalLights[0].direction), 0.); glint *= glint; glint *= glint; glint *= glint; glint *= glint;
+            outgoingLight += directionalLights[0].color * glint * gloss * .06;
+          #endif
+        #endif
+        #include <opaque_fragment>`);
   };
   return mat;
 }
@@ -273,7 +292,7 @@ function fieldMaterial(color, clock) {
       void main(){ vT = aTrack; vUp = float(gl_VertexID % 2); vec4 m = modelViewMatrix * vec4(position, 1.); vZ = -m.z; gl_Position = projectionMatrix * m; }`,
     fragmentShader: `varying vec2 vT; varying float vUp, vZ; uniform float time; uniform vec3 c;
       void main(){ float l = smoothstep(.42, .5, abs(fract(vT.y / 2.2 + vUp * .5 - time * .8) - .5)) * smoothstep(120., 20., vZ);
-        gl_FragColor = vec4(c * (.10 + l * .4), 1.) * exp(-vZ * .006); }`,
+        gl_FragColor = vec4(c * (.10 + l * .4) * exp(-vZ * .006), 1.);${FINISH} }`,
   });
 }
 
@@ -284,8 +303,8 @@ function padMaterial(color, clock) {
     vertexShader: `attribute vec2 aTrack; attribute float aSide; varying vec2 vT; varying float vS; void main(){ vT = aTrack; vS = aSide; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
     fragmentShader: `varying vec2 vT; varying float vS; uniform float time; uniform vec3 c;
       void main(){ float a = abs(vS); float f = fract(vT.y / 1.7 + a * .8 - time * 2.6);
-        float ch = smoothstep(.0, .08, f) * smoothstep(.55, .47, f); float rim = smoothstep(.93, .96, a);
-        gl_FragColor = vec4(c * (.35 + ch * 2.4 + rim * 2.), .5 + .5 * max(ch, rim)); }`,
+        float ch = smoothstep(.0, .5, f) * smoothstep(.55, .5, f); float rim = smoothstep(.93, .96, a);
+        gl_FragColor = vec4(c * (.3 + ch * 2.2 + rim * 1.5), .25 + .65 * max(ch, rim));${FINISH} }`,
   });
 }
 
@@ -405,8 +424,9 @@ function bannerTexture(text, a, b) {
 
 function towerMaterial(clock) {
   const m = new THREE.MeshStandardMaterial({ color: "#12132a", roughness: 0.35, metalness: 0.6 });
+  m.userData.simple = true;
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, { octaves, grain, time: clock });
+    Object.assign(sh.uniforms, { grain, time: clock });
     sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vP; varying vec3 vN; varying float vSeed;")
       .replace("#include <begin_vertex>", `#include <begin_vertex>
         vec4 wp = instanceMatrix * vec4(position, 1.); vP = wp.xyz; vN = normal; vSeed = instanceMatrix[3].x * .37 + instanceMatrix[3].z;`);
@@ -425,7 +445,7 @@ function towerMaterial(clock) {
 export function buildWorld(track) {
   const shadows = true; // was Schatten wirft; ob welche berechnet werden, regelt setShadows
   const th = THEMES[track.theme];
-  const clock = { value: 0 };
+  const clock = { value: 0 }, shade = makeShade();
   const scene = new THREE.Scene();
   scene.fog = new THREE.FogExp2(th.fog, th.fogDensity);
   const rnd = seeded(track.name.length * 7919 + 13);
@@ -458,7 +478,7 @@ export function buildWorld(track) {
   const noRail = (s) => inGap(s) || inRange(track.open, s);
   const E = track.edge;
   const cols = [-E, -track.halfWidth, -track.halfWidth / 3, track.halfWidth / 3, track.halfWidth, E].map((d) => [d, 0]);
-  const road = new THREE.Mesh(ribbon(track, cols, { skip: inGap }), roadMaterial(th, track, clock, country));
+  const road = new THREE.Mesh(ribbon(track, cols, { skip: inGap, rails: country ? null : (s) => !noRail(s) }), roadMaterial(th, track, clock, country, shade));
   road.receiveShadow = true;
   road.renderOrder = 2; // nach den Fahrzeugen, vor Boden und Meer
   scene.add(road);
@@ -466,19 +486,20 @@ export function buildWorld(track) {
     ribbon(track, [[E, 0], [E + 0.5, -0.5], [E - 1.5, -1.7], [-E + 1.5, -1.7], [-E - 0.5, -0.5], [-E, 0]], { skip: inGap }),
     new THREE.MeshStandardMaterial({ color: th.slab, roughness: 0.6, metalness: 0.4, side: THREE.DoubleSide, flatShading: true })
   );
+  slab.material.userData.simple = true;
   slab.castShadow = shadows;
   scene.add(slab);
 
   if (th.fence) { // zwei Holzlatten je Seite
     const wood = new THREE.MeshStandardMaterial({ color: th.rail, roughness: 0.9, side: THREE.DoubleSide });
-    const rail = new THREE.Mesh(mergeGeometries([-1, 1].flatMap((side) => [0.42, 0.88].map((y) => ribbon(track, [[side * (E + 0.05), y], [side * (E + 0.05), y + 0.24]], { skip: noRail })))), wood);
+    const rail = new THREE.Mesh(mergeGeometries([-1, 1].flatMap((side) => [0.42, 0.88].map((y) => ribbon(track, [[side * (E + 0.05), y], [side * (E + 0.05), y + 0.24]], { skip: noRail, lift: true })))), wood);
     rail.castShadow = shadows;
     scene.add(rail);
   } else if (country) { // Leitplanken aus Blech
     const steel = new THREE.MeshStandardMaterial({ color: th.rail, metalness: 0.75, roughness: 0.42, side: THREE.DoubleSide });
     const rail = new THREE.Mesh(mergeGeometries([-1, 1].map((side) => {
       const o = side * (E + 0.15), i = side * (E + 0.02);
-      return ribbon(track, [[o, 0.5], [i, 0.58], [i, 0.68], [o, 0.76], [i, 0.84], [i, 0.94], [o, 1.02]], { skip: noRail });
+      return ribbon(track, [[o, 0.5], [i, 0.58], [i, 0.68], [o, 0.76], [i, 0.84], [i, 0.94], [o, 1.02]], { skip: noRail, lift: true });
     })), steel);
     rail.castShadow = shadows;
     scene.add(rail);
@@ -535,7 +556,7 @@ export function buildWorld(track) {
   const spot = (margin) => ({ x: minX - margin + rnd() * (maxX - minX + margin * 2), z: minZ - margin + rnd() * (maxZ - minZ + margin * 2) });
   let flakes = null;
   if (track.theme === "polar") flakes = driftingFlakes(clock, { count: 900, colors: ["#ffffff"], size: 0.1, fall: 2.2, sway: 1.2 });
-  const kit = { scene, track, rnd, clock, shadows, scatter, nearest, bounds: [minX, maxX, minZ, maxZ], updates, theme: th };
+  const kit = { scene, track, rnd, clock, shadows, scatter, nearest, bounds: [minX, maxX, minZ, maxZ], updates, theme: th, shade };
   if (track.theme === "schlucht") {
     flakes = driftingFlakes(clock, { count: 160, colors: ["#e0a878", "#c98a5a"], size: 0.09, fall: 0.3, sway: 3 });
     buildCanyon(kit);
@@ -593,7 +614,7 @@ export function buildWorld(track) {
       else if (r < 30) y = near.y - 13 - rnd() * 5; // unter der Strecke
       else continue;
       if (lists.flat().some((o) => Math.hypot(o.x - p.x, o.z - p.z) < (o.r0 + r) * 1.05)) continue;
-      lists[i % 3].push({ ...p, y, r0: r, r: rnd() * 6.28, s: [r, r * (0.7 + rnd() * 0.4), r] });
+      lists[i % 3].push({ ...p, y, r0: r, off: near.dist - r, r: rnd() * 6.28, s: [r, r * (0.7 + rnd() * 0.4), r] });
       const under = near.dist < r * 1.25 + E + 3;
       for (let k = 0; k < r * 0.75; k++) {
         const a = rnd() * 6.28, q = Math.sqrt(rnd()) * r * 0.72;
@@ -604,7 +625,8 @@ export function buildWorld(track) {
       if (!polar && r > 20 && !under && mills.length < 7) mills.push({ x: p.x, y, z: p.z });
     }
     const rock = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, flatShading: true });
-    geos.forEach((g, i) => scatter(scene, g, rock, lists[i], shadows, Infinity, plain[i]));
+    // Wer nie nah an die Kamera kommt, braucht keine feine Form
+    [1, 0].forEach((far) => lists.forEach((l, i) => { const some = l.filter((e) => Number(e.off > 45) === far); if (some.length) scatter(scene, (far ? plain : geos)[i], rock, some, shadows); }));
     scatter(scene, TREES[track.theme](), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, flatShading: true }), trees, shadows, Infinity, polar ? null : TREES[track.theme](true));
     scatter(scene, crystalGeometry(), new THREE.MeshPhysicalMaterial({ color: "#ffffff", emissive: polar ? "#2a86a8" : "#7a2f6a", emissiveIntensity: 0.7, roughness: 0.12, metalness: 0.1, clearcoat: 1, flatShading: true }), crystals, shadows);
     if (polar) {
@@ -652,7 +674,7 @@ export function buildWorld(track) {
   scene.matrixWorldAutoUpdate = false; // einmal je Bild (settle), nicht einmal je Ansicht
 
   return {
-    scene, theme: th, sparkPos,
+    scene, theme: th, sparkPos, shade, clock,
     /** Lage aller Dinge für dieses Bild festschreiben, vor der ersten Ansicht aufrufen */
     settle() { scene.updateMatrixWorld(); },
     focusSun(p) {
@@ -662,23 +684,23 @@ export function buildWorld(track) {
       sun.updateMatrixWorld();
     },
     setPointScale(v) { if (flakes) flakes.material.uniforms.scale.value = v; },
-    setShadows(on) { sun.castShadow = on; },
-    /** Feinheit der Muster, Sichtweite (1 = bis der Nebel alles schluckt) und Spiegelungen.
+    /** Echte Schatten rund um das Fahrzeug; dahinter und auf den anderen Stufen gelten die gebackenen */
+    setShadows(on) { sun.castShadow = on; shade.shadeFrom.value = on ? 34 : -99; },
+    /** Sichtweite (1 = bis der Nebel alles schluckt) und Spiegelungen.
      *  thin 0 bis 3: im Splitscreen und auf schwachen Geräten rückt der Nebel näher, dahinter wird nichts gezeichnet */
-    setDetail({ noise, view, reflections, lite }, thin) {
-      octaves.value = noise;
+    setDetail({ view, reflections, lite }, thin) {
       const density = th.fogDensity * [1, 1.25, 1.6, 2][thin];
       scene.fog.density = density;
       if (sea.material.uniforms) sea.material.uniforms.dens.value = density;
       reach = (2.1 / density) * (thin ? Math.min(view, 0.8) : view);
       horizon = thin ? 2.1 / density : Infinity;
-      near = thin > 1 ? -Infinity : thin || lite ? 70 : 120;
+      near = thin > 1 ? -Infinity : thin || lite > 1 ? 50 : 120;
       small = [1, 0.7, 0.5, 0.35][thin];
       scene.environment = reflections ? this.envTarget.texture : null;
       ambient.intensity = power * (reflections ? 1 : 1.3);
     },
-    /** Einfache Materialien für schwache Grafikchips; nur beim Wechsel der Stufe aufrufen */
-    setLite(on) { useLite(scene, on); },
+    /** Einfache Materialien (siehe useLite); nur beim Wechsel der Stufe aufrufen */
+    setLite(level) { useLite(scene, level); },
     followCamera(p) {
       sky.position.copy(p);
       sky.updateMatrixWorld();
@@ -704,21 +726,29 @@ export function buildWorld(track) {
       });
       sparks.instanceMatrix.needsUpdate = true;
     },
-    /** Umgebungsreflexionen aus dem Himmel */
+    /** Spiegelbild aus Himmel und dunklem Boden, dazu die Schatten der Kulisse */
     environment(renderer) {
       const pm = new THREE.PMREMGenerator(renderer), s = new THREE.Scene();
-      s.add(sky);
+      const floor = new THREE.Mesh(new THREE.CircleGeometry(900, 24).rotateX(-Math.PI / 2).translate(0, -12, 0), new THREE.MeshBasicMaterial({ color: col(th.road).multiplyScalar(0.8), fog: false }));
+      s.add(sky, floor);
       const rt = pm.fromScene(s, 0, 0.1, 2000);
       scene.add(sky);
       scene.environment = rt.texture;
       scene.environmentIntensity = 0.4;
       pm.dispose();
+      floor.geometry.dispose();
+      floor.material.dispose();
+      mirror.skyLow.value.set(th.low);
+      mirror.skyMid.value.set(th.mid);
+      mirror.skyGround.value.set(th.road).multiplyScalar(0.8);
+      if (country) this.shadeTarget = bakeShade(renderer, shade, scene, sunDir, [minX, maxX, minZ, maxZ]);
       this.envTarget = rt;
       // Glänzendes spiegelt immer; auf matten Flächen fällt es kaum auf, kostet aber viel (siehe setDetail)
       scene.traverse((m) => { if (m.material?.isMeshPhysicalMaterial || m.material?.metalness >= 0.3) Object.assign(m.material, { envMap: rt.texture, envMapIntensity: 0.4 }); });
     },
     dispose() {
       this.envTarget?.dispose();
+      this.shadeTarget?.dispose();
       scene.traverse((m) => {
         m.geometry?.dispose();
         m.userData.full?.dispose();

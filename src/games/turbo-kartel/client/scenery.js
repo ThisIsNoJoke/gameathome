@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { pointAt } from "../track";
 import { buildLand, painted, sunRays } from "./forest.js";
+import { FINISH } from "./lite.js";
 
 const smooth = THREE.MathUtils.smoothstep;
 const TAU = Math.PI * 2;
@@ -53,13 +54,13 @@ function mesa() {
   return mergeGeometries(parts);
 }
 
-export function buildCanyon({ scene, track, rnd, clock, shadows, scatter, nearest, bounds }) {
+export function buildCanyon({ scene, track, rnd, clock, shade, shadows, scatter, nearest, bounds }) {
   const heightAt = buildLand({
-    scene, track, bounds, clock, shape: CANYON, color: `
-        vec2 q = vW.xz; float fine = f2(q * 1.1), wide = f2(q * .05); float flatness = smoothstep(.72, .93, normalize(vUp).y);
+    scene, track, bounds, clock, shade, bumpy: 1.3, shape: CANYON, color: `
+        vec2 q = vW.xz; float fine = fbm(q * 1.1), wide = fbm(q * .05); float flatness = smoothstep(.72, .93, normalize(vUp).y);
         float b = fract(vW.y * .16 + wide * .5), t = fract(vW.y * .055 + wide * .3);
         vec3 rock = mix(vec3(.50, .16, .06), vec3(.72, .34, .15), smoothstep(.15, .5, b)); rock = mix(rock, vec3(.34, .09, .05), smoothstep(.7, .8, b)); rock = mix(rock, vec3(.80, .54, .33), smoothstep(.8, .9, t) * .7);
-        rock *= .7 + .5 * f2(vec2(q.x + q.y, vW.y * .7) * .8);
+        rock *= .7 + .5 * fbm(vec2(q.x + q.y, vW.y * .7) * .8);
         vec3 sand = mix(vec3(.62, .30, .13), vec3(.80, .48, .24), wide * .7 + fine * .4); sand *= .92 + .08 * sin(q.x * 1.7 + q.y * .9 + fine * 5.);
         vec3 c = mix(rock, sand, flatness);`,
   });
@@ -129,13 +130,13 @@ function shell(lift) {
 }
 
 export function buildReef(kit) {
-  const { scene, track, rnd, clock, shadows, scatter, bounds, updates } = kit;
+  const { scene, track, rnd, clock, shade, shadows, scatter, bounds, updates } = kit;
   const heightAt = buildLand({
-    scene, track, bounds, clock, shape: REEF, color: `
-        vec2 q = vW.xz; float fine = f2(q * .8), wide = f2(q * .045);
+    scene, track, bounds, clock, shade, shape: REEF, color: `
+        vec2 q = vW.xz; float fine = fbm(q * .8), wide = fbm(q * .045);
         vec3 c = mix(vec3(.30, .30, .22), vec3(.50, .46, .32), wide); c *= .86 + .14 * sin(q.x * 1.9 + q.y * 1.1 + fine * 6.);
-        c = mix(c, vec3(.07, .20, .17), smoothstep(.55, .75, f2(q * .09 + 9.)) * .75);
-        vec2 w = q * .22; float k = abs(sin(w.x * 1.3 + n2(w + time * .35) * 4.) + sin(w.y * 1.5 + n2(w * 1.3 - time * .3) * 4.));
+        c = mix(c, vec3(.07, .20, .17), smoothstep(.55, .75, fbm(q * .09 + 9.)) * .75);
+        vec2 w = q * .22; float k = abs(sin(w.x * 1.3 + noise(w + time * .35) * 4.) + sin(w.y * 1.5 + noise(w * 1.3 - time * .3) * 4.));
         c += vec3(.22, .50, .44) * pow(1. - clamp(k * .9, 0., 1.), 4.) * .8;`,
   });
   const palette = ["#ff7a6b", "#ff9ec7", "#ffc24d", "#b48cff", "#5fe0c0", "#ff5f8f"], pick = () => palette[Math.floor(rnd() * palette.length)];
@@ -259,7 +260,7 @@ export function buildCrater({ scene, track, rnd, clock, shadows, scatter, neares
         float w = (.10 + .16 * v.y) * lane; float s = smoothstep(w, w * .25, abs(fract(x) - .5)) * smoothstep(h(vec2(floor(x), 9.)) * .55, h(vec2(floor(x), 9.)) * .55 + .12, v.y);
         float flow = .65 + .5 * ns(vec2(x * 3., v.y * 26. + time * 1.1));
         vec3 c = mix(vec3(.09, .05, .055), vec3(.19, .10, .09), ns(v * vec2(70., 30.))) * (.6 + .5 * max(dot(normalize(n), normalize(vec3(-.5, .5, -.7))), 0.));
-        c = mix(fogC * .75, c, .35 + .55 * v.y); c += vec3(1.25, .26, .03) * s * flow + vec3(1.1, .22, .03) * smoothstep(.93, 1., v.y) * .9; gl_FragColor = vec4(c, 1.); }`,
+        c = mix(fogC * .75, c, .35 + .55 * v.y); c += vec3(1.25, .26, .03) * s * flow + vec3(1.1, .22, .03) * smoothstep(.93, 1., v.y) * .9; gl_FragColor = vec4(c, 1.);${FINISH} }`,
   });
   const volcano = new THREE.Mesh(cone, lava);
   volcano.position.set(vx, floor + H / 2 - 12, vz);

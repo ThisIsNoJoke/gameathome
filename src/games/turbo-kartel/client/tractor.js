@@ -11,7 +11,7 @@ const HOOD = (() => { // Haube fällt nach vorn leicht ab
 const FENDER = new THREE.CylinderGeometry(1.02, 1.02, 0.52, 14, 1, false, -0.35, Math.PI + 0.1).rotateZ(Math.PI / 2);
 
 /** Rad mit Stollen */
-function wheel(r, w, DARK, tyre, hub, mesh, bake) {
+function wheel(r, w, DARK, tyre, hub, mesh) {
   const g = new THREE.Group();
   g.add(mesh(new THREE.CylinderGeometry(r * 0.93, r * 0.93, w, 20).rotateZ(Math.PI / 2), tyre));
   g.add(mesh(new THREE.CylinderGeometry(r * 0.55, r * 0.55, w + 0.04, 14).rotateZ(Math.PI / 2), hub));
@@ -22,12 +22,11 @@ function wheel(r, w, DARK, tyre, hub, mesh, bake) {
     lug.rotation.x = a;
     g.add(lug);
   }
-  bake(g);
   return g;
 }
 
 /** Fügt den Traktor in body ein und liefert die Räder */
-export function addTractor(body, { paint, DARK, CHROME, lit, std, glow, mesh, bake }) {
+export function addTractor(body, { paint, DARK, CHROME, lit, std, glow, mesh }) {
   const tyre = std("#1b1a19", { roughness: 0.95 }), hub = std("#f2c230", { roughness: 0.6 });
   body.add(mesh(HOOD, paint, 0, 1.0, 1.1), mesh(box(0.7, 0.4, 3.4), DARK, 0, 0.58, 0.3), mesh(box(1.25, 0.16, 1.3), DARK, 0, 0.82, -0.6));
   body.add(mesh(box(0.62, 0.42, 0.06), DARK, 0, 0.9, 2.1), mesh(box(0.5, 0.05, 1.7), lit, 0, 1.33, 0.75));
@@ -43,12 +42,6 @@ export function addTractor(body, { paint, DARK, CHROME, lit, std, glow, mesh, ba
   // Auspuffrohr, Anhängerkupplung
   body.add(mesh(new THREE.CylinderGeometry(0.07, 0.08, 1.0, 10), CHROME, 0.36, 1.7, 1.2), mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.4, 10), DARK, 0.36, 1.6, 1.2));
   body.add(mesh(box(0.9, 0.3, 0.3), DARK, 0, 0.7, -1.75), mesh(box(0.12, 0.1, 0.5), CHROME, 0, 0.5, -2.05));
-  bake(body);
-  return [[-1, 1.4], [1, 1.4], [-1, -0.95], [1, -0.95]].map(([s, z]) => {
-    const front = z > 0, r = front ? 0.52 : 0.88, steer = new THREE.Group(), spin = wheel(r, front ? 0.32 : 0.5, DARK, tyre, hub, mesh, bake);
-    steer.add(spin);
-    steer.position.set(s * (front ? 0.88 : 1.02), r, z);
-    body.add(steer);
-    return { steer, spin, front, r };
-  });
+  const small = wheel(0.52, 0.32, DARK, tyre, hub, mesh), big = wheel(0.88, 0.5, DARK, tyre, hub, mesh);
+  return [[-1, 1.4], [1, 1.4], [-1, -0.95], [1, -0.95]].map(([s, z]) => (z > 0 ? { model: small, x: s * 0.88, z, r: 0.52, front: true } : { model: big, x: s * 1.02, z, r: 0.88, front: false }));
 }

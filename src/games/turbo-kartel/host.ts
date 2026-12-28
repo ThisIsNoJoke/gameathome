@@ -151,6 +151,9 @@ export class KartGame {
       lvl: driftLevel(k),
       v: Math.round(Math.abs(k.v)),
       boost: k.boost > 0,
+      air: k.air,
+      drift: k.drift !== 0,
+      ride: s.track.theme === "hof" ? "tractor" : "car", // Fahrgeräusch, passend zu THEMES in client/world.js
       fin: k.finishTick !== null,
       points: k.points,
       events: mine,
@@ -163,7 +166,7 @@ type Room = {
   game: KartGame;
   screens: Set<Conn>;
   pads: Map<string, Conn>;
-  /** Spieler ohne Verbindung und seit wann; ihr Schlitten fährt solange automatisch */
+  /** Spieler ohne Verbindung und seit wann; ihr Fahrzeug fährt solange automatisch */
   away: Map<string, number>;
   emptySince: number;
 };

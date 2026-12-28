@@ -166,7 +166,7 @@
       const before = state;
       state = m;
       const racing = show();
-      sound.motor(racing ? m.v : null, m.boost);
+      sound.motor(racing ? m.v : null, m);
       if (before && !el("race").hidden !== !!(before.phase === "playing" || before.phase === "countdown")) release();
       document.body.style.setProperty("--me", m.color);
       el("name").textContent = m.name;
@@ -193,7 +193,7 @@
       for (const e of m.events) {
         // Ein Haken auf mich kommt mit fremder Kennung an
         const t = e.t === "hook" && e.v === pid ? "hooked" : e.t;
-        sound.play(t, e.v);
+        sound.play(t, e.v, m.ride);
         if (e.t === "strike") toast(`${e.v} erwischt!`);
         if (e.t === "hit") buzz([90, 40, 90]);
         else if (e.t === "strike") buzz([25, 30, 25, 30, 60]);

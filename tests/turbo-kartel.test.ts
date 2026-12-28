@@ -150,7 +150,7 @@ test("Räume: Reconnect behält den Platz, kaputte Eingaben schaden nicht, leere
   now = 20_000;
   rooms.tick();
   expect(rooms.open()).toEqual([{ code: "ABCD", players: ["anna"], running: true }]);
-  expect(got.at(-1)).toMatchObject({ type: "pad_state", phase: "countdown", name: "anna" });
+  expect(got.at(-1)).toMatchObject({ type: "pad_state", phase: "countdown", name: "anna", ride: "car", air: false, drift: false });
   rooms.leave(again);
   rooms.leave(tv);
   now += 61_000;
@@ -212,6 +212,52 @@ test("Lenkung: Zucken am Daumen kommt gedämpft an, voller Einschlag bleibt mög
   expect(me.wheel).toBeGreaterThan(0.95);
   steer(0, 9);
   expect(Math.abs(me.wheel)).toBeLessThan(0.05);
+});
+
+describe("Drift", () => {
+  /** Fährt ab Streckenmeter from eine Weile mit DRIFT; thumb liefert die Lenkung nach der ersten Zehntelsekunde */
+  const slide = (track: number, from: number, dir: number, thumb: number, seconds: number, drift = true) => {
+    const s = race(track);
+    while (s.phase === "countdown") stepKartEngine(s);
+    for (const id of [...s.karts.keys()]) if (id !== "p1") s.karts.delete(id);
+    const me = s.karts.get("p1")!, p = pointAt(s.track, from, 0);
+    Object.assign(me, { x: p.x, y: p.y, z: p.z, h: p.h, v: 38, s: from, d: 0, dist: from, seg: Math.floor(from / s.track.step), wheel: 0, sparks: 0 });
+    let out = -Infinity, turned = 0, boost = 0;
+    for (let i = 0; i < seconds * KART_TICK_RATE; i++) {
+      const h = me.h;
+      setInput(s, "p1", { steer: i < 3 ? dir * 0.3 : dir * thumb, drift, brake: false, item: false });
+      stepKartEngine(s);
+      turned += Math.atan2(Math.sin(h - me.h), Math.cos(h - me.h)) * dir;
+      out = Math.max(out, Math.abs(me.d) - s.track.halfWidth);
+    }
+    setInput(s, "p1", { steer: 0, drift: false, brake: false, item: false });
+    stepKartEngine(s);
+    boost = me.boost;
+    return { turned, out, boost };
+  };
+  const bend = (t: (typeof TRACKS)[number], at: number) => { const a = pointAt(t, at + 25).h - pointAt(t, at).h; return -Math.atan2(Math.sin(a), Math.cos(a)); };
+
+  test("dreht nie stärker als normales Lenken, Gegenlenken hebt ihn auf", () => {
+    const t = TRACKS[7], straight = Array.from({ length: 200 }, (_, i) => i * 6).find((s) => [0, 15, 30].every((d) => Math.abs(bend(t, s + d)) < 0.05))!;
+    for (const dir of [-1, 1]) {
+      expect(slide(7, straight, dir, 1, 0.5).turned).toBeLessThanOrEqual(slide(7, straight, dir, 1, 0.5, false).turned + 0.02);
+      expect(slide(7, straight, dir, 0, 0.5).turned).toBeLessThan(0.2);
+      expect(Math.abs(slide(7, straight, dir, -1, 0.5).turned)).toBeLessThan(0.1);
+    }
+  });
+
+  test("hält auf jeder Strecke die Kurve fast von selbst und bringt Schub", () => {
+    let curves = 0;
+    for (const [i, t] of TRACKS.entries()) for (let s = 20; s < t.length - 80; s += 20) {
+      const a = bend(t, s), b = bend(t, s + 25), calm = !t.gaps.some(([from, to]) => s + 80 > from && s < to + 20);
+      if (!calm || Math.abs(a) < 0.3 || Math.abs(b) < 0.3 || a * b < 0) continue;
+      const r = slide(i, s, Math.sign(a), 0.15, 1.2);
+      curves++;
+      expect(r.out).toBeLessThan(0);
+      expect(r.boost).toBeGreaterThan(0.5);
+    }
+    expect(curves).toBeGreaterThan(40);
+  });
 });
 
 test("Wer trifft, erfährt wen; eigene Fallen zählen nicht", () => {
