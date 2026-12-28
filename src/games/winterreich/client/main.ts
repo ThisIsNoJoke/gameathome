@@ -179,7 +179,7 @@ function receive(m: Record<string, unknown> & { t: string }): void {
     case "s": snap(m as unknown as SnapMsg); break;
     case "tv": television(m as unknown as TvMsg); break;
     case "fp":
-      if (mode !== "tv" || ended) break;
+      if (mode !== "tv" || ended || !S.players.length) break;
       if (eyes.show(m as unknown as FightMsg)) ramparts();
       for (const v of (m as unknown as FightMsg).v) if (!eyes.event(v)) event(v);
       break;
@@ -845,7 +845,7 @@ $("mapWrap").addEventListener("pointermove", (e) => { if (e.buttons) miniMove(e)
 // ---------- Bild für Bild ----------
 let prev = performance.now(), wearAt = 0, gateAt = 0, fogAt = 0, uiAt = 0, miniAt = 0, slow = 0, frames = 0, autoQ = true;
 function unitFrame(u: VUnit, now: number, dt: number): void {
-  const k = Math.min(1, (now - u.at) / 115);
+  const k = Math.min(1, (now - u.at) / S.lag);
   u.x = u.sx + (u.tx - u.sx) * k; u.y = u.sy + (u.ty - u.sy) * k;
   if (!scene.inView(u.x, u.y)) return;
   let dd = u.tdir - u.dir;
@@ -914,13 +914,23 @@ function ramparts(): void {
 
 function frame(now: number): void {
   requestAnimationFrame(frame);
+  // Kampfansicht: 30 Bilder je Sekunde reichen
+  if (eyes.open && now - prev < 30) return;
   const raw = (now - prev) / 1000, dt = Math.min(0.1, raw);
   prev = now;
   step(now, dt);
   // Ruckelt es dauerhaft, Grafik stufenweise vereinfachen
   if (autoQ && (mode === "game" || eyes.open) && !document.hidden && raw < 0.5) {
     slow += raw; frames++;
-    if (frames >= 90) { if (slow / frames > 1 / 28 && scene.quality > 0) scene.setQuality(scene.quality - 1); slow = frames = 0; }
+    if (frames >= 90) { 
+      const fps = frames / slow;
+      if (eyes.open) {
+        // Schafft der Fernseher es auch in einfacher Grafik nicht, bestellt er die Kampfansicht ab. Eckdaten und Karte bleiben
+        if (fps < 14 && scene.quality === 0) { link?.send({ t: "eyes", on: false }); eyes.close(); }
+        else if (fps < 22 && scene.quality > 0) scene.setQuality(scene.quality - 1);
+      } else if (fps < 28 && scene.quality > 0) scene.setQuality(scene.quality - 1);
+      slow = frames = 0;
+    }
   }
 }
 function step(now: number, dt: number): void {
@@ -1010,6 +1020,7 @@ async function boot(): Promise<void> {
   }
   backdrop();
   // Fernseher: einmal vorab zeichnen, sonst stockt es, wenn der erste Kampf beginnt
+  if (watching) scene.setQuality(Math.min(1, scene.quality));
   if (watching) step(performance.now(), 0.016);
   if (hasServer && watching) joinRoom(room || roomCode(), true);
   else if (hasServer && room && name) joinRoom(room);

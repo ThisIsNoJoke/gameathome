@@ -1,7 +1,7 @@
 // src/games/winterreich/host.ts — Lobby + laufende Partie, unabhängig vom Transport.
 // Auf dem Server hängt ein WebSocket dran, im Solo-Modus ein direkter Funktionsaufruf.
 import { Bot } from "./ai";
-import { BattleCam } from "./battle";
+import { BattleCam, EYE_EVERY } from "./battle";
 import { BOT_DEFAULT, BOT_LEVELS, BOT_STAND_IN, BUILDINGS, DEFAULT_LAND, DEFAULT_PACE, FACTIONS, LANDS, MAX_PLAYERS, PACES, PATH_KEYS, SHOUTS, TECH_KEYS, TICK_RATE, UNITS, WONDER_SECONDS, type BotLevel, type BuildingType, type UnitType } from "./defs";
 import { Game, type Building, type Command, type GameEvent, type Unit } from "./sim";
 
@@ -9,7 +9,7 @@ export const UNIT_KEYS = Object.keys(UNITS) as UnitType[];
 export const BUILDING_KEYS = Object.keys(BUILDINGS) as BuildingType[];
 
 export type Seat = { pid: string | null; name: string; color: number; team: number; bot: BotLevel | 0; faction: number; on: boolean; offAt: number };
-export type Client = { pid: string; send: (msg: string) => void; watch: boolean; known: Map<string, string>; synced: boolean };
+export type Client = { pid: string; send: (msg: string) => void; watch: boolean; known: Map<string, string>; synced: boolean; /** Fernseher zu schwach für die Kampfansicht */ noEyes?: boolean };
 
 export type LobbyMsg = { t: "lobby"; code: string; you: number; boss: boolean; phase: "lobby" | "game"; seats: { name: string; color: number; team: number; bot: number; faction: number; on: boolean }[]; watchers: number; pace: number; land: number };
 export type StartMsg = {
@@ -67,6 +67,8 @@ export class GameHost {
   private spotted = new Set<number>();
   private open = false;
   private readonly cam = new BattleCam();
+  /** Ereignisse, die auf das nächste Bild der Kampfansicht warten */
+  private felt: (string | number)[][] = [];
 
   constructor(public code: string) {}
 
@@ -132,6 +134,7 @@ export class GameHost {
     const boss = this.boss() === pid;
     switch (m.t) {
       case "ping": c.send(JSON.stringify({ t: "pong", at: m.at })); return;
+      case "eyes": c.noEyes = m.on === false; return;
       case "cmd":
         if (this.game && me >= 0 && !this.paused && m.cmd && typeof m.cmd === "object") {
           try { this.game.command(me, m.cmd as Command); } catch (err) { console.error("Ungültiger Befehl", err); }
@@ -255,7 +258,7 @@ export class GameHost {
   private screen(c: Client, events: (string | number)[][]): void {
     const g = this.game!, tree = g.buildings.find((b) => b.t === "wonder" && b.prog >= 1);
     const msg: TvMsg = {
-      t: "tv", k: g.tick, pause: this.paused, size: g.map.size, open: this.open, fight: this.cam.on, v: events, b: [], a: [],
+      t: "tv", k: g.tick, pause: this.paused, size: g.map.size, open: this.open, fight: this.cam.on && !c.noEyes, v: events, b: [], a: [],
       players: g.players.map(({ name, color, team, bot, faction }) => ({ name, color, team, bot, faction })), pl: this.stats(),
       met: this.seats.map((s, i) => (s.pid ? [...this.met[i]] : null)),
       wonder: tree ? [tree.o, Math.max(0, Math.ceil(WONDER_SECONDS - (g.time - tree.since)))] : null,
@@ -324,9 +327,11 @@ export class GameHost {
     const events = g.events, gone = g.gone;
     g.events = []; g.gone = [];
     const pl = this.stats();
-    const watched = !this.scenery && [...this.clients.values()].some((c) => c.synced && !this.seats.some((s) => s.pid === c.pid));
-    if (!watched) this.cam.reset(); else if (!this.paused) this.cam.step(g);
-    const fight = this.cam.on ? JSON.stringify(this.cam.frame(g, raw, events.map((ev) => ev.d), (q) => (q.k === 0 ? this.spied(q) : this.spotted.has(q.id)))) : "";
+    const watched = !this.scenery && [...this.clients.values()].some((c) => c.synced && !c.noEyes && !this.seats.some((s) => s.pid === c.pid));
+    const due = watched && !this.paused && g.tick % EYE_EVERY === 0;
+    if (!watched) this.cam.reset(); else if (due) this.cam.step(g);
+    if (this.cam.on) this.felt.push(...events.map((ev) => ev.d)); else this.felt.length = 0;
+    const fight = due && this.cam.on ? JSON.stringify(this.cam.frame(g, raw, this.felt.splice(0), (q) => (q.k === 0 ? this.spied(q) : this.spotted.has(q.id)))) : "";
 
     for (const c of this.clients.values()) {
       if (!c.synced) continue;
@@ -334,7 +339,7 @@ export class GameHost {
       if (you < 0 && !this.scenery) {
         const shown = events.filter((ev) => ev.to === -1 && PUBLIC_EVENTS.has(ev.d[0])).map((ev) => ev.d);
         if (shown.length || this.paused || g.tick % TV_EVERY === 0) this.screen(c, shown);
-        if (fight) c.send(fight);
+        if (fight && !c.noEyes) c.send(fight);
         continue;
       }
       const all = you < 0 || g.winner >= 0 || !g.players[you].alive;

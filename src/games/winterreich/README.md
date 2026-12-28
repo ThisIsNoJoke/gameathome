@@ -19,8 +19,10 @@ Truppen erscheinen nur, solange ein Gegner sie sieht, Überraschungsangriffe ble
 Abgelegene Gebäude fehlen darauf, bis ein Gegner sie gesehen hat. Standorte schickt der Server vorher an keinen Zuschauer,
 `watch=1` taugt also nicht zum Spicken.
 
-Bei Kämpfen blendet er die Sicht aus den Augen eines Kämpfers ein und wechselt etwa alle acht Sekunden oder wenn er fällt,
-möglichst zwischen beiden Lagern. Wo gekämpft wird, verrät das Bild nicht: Der Server schickt nur den Ausschnitt um den
+Laufen zwei Truppen aufeinander zu, blendet er die Sicht aus den Augen eines Kämpfers ein, bis kurz nach dem Zusammenprall.
+Beide Seiten müssen sich dafür schon sehen, Überraschungsangriffe bleiben geheim. Gab es 25 Sekunden lang keinen Anlauf, zeigt
+er kurz ein laufendes Gefecht. Zu schwache Fernseher bestellen die Ansicht ab und zeigen nur Eckdaten und Karte.
+Wo gekämpft wird, verrät das Bild nicht: Der Server schickt nur den Ausschnitt um den
 Kämpfer, verschoben und zufällig gedreht, und die Landschaft dazu ist erfunden. Truppen und Gebäude, die noch kein Gegner
 gesehen hat, fehlen im Bild.
 
