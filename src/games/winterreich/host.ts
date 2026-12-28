@@ -1,6 +1,7 @@
 // src/games/winterreich/host.ts — Lobby + laufende Partie, unabhängig vom Transport.
 // Auf dem Server hängt ein WebSocket dran, im Solo-Modus ein direkter Funktionsaufruf.
 import { Bot } from "./ai";
+import { BattleCam } from "./battle";
 import { BOT_DEFAULT, BOT_LEVELS, BOT_STAND_IN, BUILDINGS, DEFAULT_LAND, DEFAULT_PACE, FACTIONS, LANDS, MAX_PLAYERS, PACES, PATH_KEYS, SHOUTS, TECH_KEYS, TICK_RATE, UNITS, WONDER_SECONDS, type BotLevel, type BuildingType, type UnitType } from "./defs";
 import { Game, type Building, type Command, type GameEvent, type Unit } from "./sim";
 
@@ -24,6 +25,7 @@ export type SnapMsg = {
 /** Für Fernseher und Zuschauer: Standorte erst, wenn sich alle gefunden haben */
 export type TvMsg = {
   t: "tv"; k: number; pause: boolean; size: number; open: boolean;
+  /** Läuft gerade ein Kampf, den man aus der Ich-Perspektive sieht? Die Bilder dazu kommen als FightMsg */ fight: boolean;
   players: StartMsg["players"]; pl: number[][];
   /** Je Spieler die Nummern der gefundenen Gegner, null bei Computern */
   met: (number[] | null)[];
@@ -64,6 +66,7 @@ export class GameHost {
   private met: Set<number>[] = [];
   private spotted = new Set<number>();
   private open = false;
+  private readonly cam = new BattleCam();
 
   constructor(public code: string) {}
 
@@ -180,6 +183,7 @@ export class GameHost {
     this.paused = false;
     this.met = this.seats.map(() => new Set());
     this.spotted.clear();
+    this.cam.reset();
     this.open = false;
     for (const c of this.clients.values()) this.sync(c);
     this.lobby();
@@ -251,7 +255,7 @@ export class GameHost {
   private screen(c: Client, events: (string | number)[][]): void {
     const g = this.game!, tree = g.buildings.find((b) => b.t === "wonder" && b.prog >= 1);
     const msg: TvMsg = {
-      t: "tv", k: g.tick, pause: this.paused, size: g.map.size, open: this.open, v: events, b: [], a: [],
+      t: "tv", k: g.tick, pause: this.paused, size: g.map.size, open: this.open, fight: this.cam.on, v: events, b: [], a: [],
       players: g.players.map(({ name, color, team, bot, faction }) => ({ name, color, team, bot, faction })), pl: this.stats(),
       met: this.seats.map((s, i) => (s.pid ? [...this.met[i]] : null)),
       wonder: tree ? [tree.o, Math.max(0, Math.ceil(WONDER_SECONDS - (g.time - tree.since)))] : null,
@@ -270,14 +274,19 @@ export class GameHost {
     c.send(JSON.stringify(msg));
   }
 
+  /** Sieht gerade ein Gegner diese Figur? */
+  private spied(u: Unit): boolean {
+    const g = this.game!;
+    return g.winner >= 0 || g.players.some((p, i) => p.alive && !g.ally(i, u.o) && g.vis[i][(u.y | 0) * g.map.size + (u.x | 0)] === 1);
+  }
+
   /** Kämpfer zu Truppen zusammenfassen, aber nur die, die ein Gegner gerade sieht: Überraschungsangriffe bleiben geheim.
    *  Späher und Dorfbewohner zählen nicht */
   private troops(): number[][] {
     const g = this.game!;
-    const seen = (u: Unit) => g.winner >= 0 || g.players.some((p, i) => p.alive && !g.ally(i, u.o) && g.vis[i][(u.y | 0) * g.map.size + (u.x | 0)] === 1);
     let out: { id: number; o: number; list: Unit[] }[] = [];
     for (const u of g.units) {
-      if (u.inside || u.t === "scout" || !UNITS[u.t].military || !seen(u)) continue;
+      if (u.inside || u.t === "scout" || !UNITS[u.t].military || !this.spied(u)) continue;
       const near = out.filter((q) => q.o === u.o && q.list.some((v) => Math.hypot(v.x - u.x, v.y - u.y) < TROOP));
       if (near.length) out = out.filter((q) => !near.includes(q));
       out.push({ id: Math.min(u.id, ...near.map((q) => q.id)), o: u.o, list: [u, ...near.flatMap((q) => q.list)] });
@@ -315,6 +324,9 @@ export class GameHost {
     const events = g.events, gone = g.gone;
     g.events = []; g.gone = [];
     const pl = this.stats();
+    const watched = !this.scenery && [...this.clients.values()].some((c) => c.synced && !this.seats.some((s) => s.pid === c.pid));
+    if (!watched) this.cam.reset(); else if (!this.paused) this.cam.step(g);
+    const fight = this.cam.on ? JSON.stringify(this.cam.frame(g, raw, events.map((ev) => ev.d), (q) => (q.k === 0 ? this.spied(q) : this.spotted.has(q.id)))) : "";
 
     for (const c of this.clients.values()) {
       if (!c.synced) continue;
@@ -322,6 +334,7 @@ export class GameHost {
       if (you < 0 && !this.scenery) {
         const shown = events.filter((ev) => ev.to === -1 && PUBLIC_EVENTS.has(ev.d[0])).map((ev) => ev.d);
         if (shown.length || this.paused || g.tick % TV_EVERY === 0) this.screen(c, shown);
+        if (fight) c.send(fight);
         continue;
       }
       const all = you < 0 || g.winner >= 0 || !g.players[you].alive;

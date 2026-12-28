@@ -1,5 +1,6 @@
 // client/tv.ts — Ansicht für Fernseher und Zuschauer.
 // Erst nur Eckdaten je Spieler. Haben sich alle gefunden, kommt eine gezeichnete Karte der Dörfer dazu.
+// Bei Kämpfen sieht man durch die Augen eines Kämpfers; gezeichnet wird das in eyes.ts, hier ist nur der Rahmen.
 // Was hier ankommt, hat der Server schon gefiltert (siehe GameHost.screen).
 import { AGE_NAMES, BUILDINGS, MAX_AGE, TEAM_COLORS, TICK_RATE } from "../defs";
 import { BUILDING_KEYS, type TvMsg } from "../host";
@@ -12,6 +13,8 @@ type Troop = { o: number; x: number; y: number; tx: number; ty: number; n: numbe
 
 export class Television {
   readonly feed: HTMLElement;
+  /** Rahmen für die Ich-Perspektive */
+  readonly eyes: HTMLElement;
   private readonly head: HTMLElement;
   private readonly people: HTMLElement;
   private readonly canvas: HTMLCanvasElement;
@@ -25,11 +28,12 @@ export class Television {
   private html = "";
 
   constructor(private readonly root: HTMLElement) {
-    root.innerHTML = `<header></header><div class="map"><canvas></canvas><canvas></canvas></div><div class="people"></div><div class="news" aria-live="polite"></div><button class="plain out" data-a="leave">Verlassen</button>`;
+    root.innerHTML = `<header></header><div class="map"><canvas></canvas><canvas></canvas></div><div class="eyes"><i class="hit"></i><i class="lid"></i><p></p></div><div class="people"></div><div class="news" aria-live="polite"></div><button class="plain out" data-a="leave">Verlassen</button>`;
     this.head = root.querySelector("header")!;
     this.people = root.querySelector(".people")!;
     this.feed = root.querySelector(".news")!;
     [this.canvas, this.over] = [...root.querySelectorAll("canvas")];
+    this.eyes = root.querySelector(".eyes")!;
     setInterval(() => this.march(), 80);
     new ResizeObserver(() => { this.land = null; this.draw(); }).observe(this.canvas);
   }
@@ -56,6 +60,7 @@ export class Television {
     }
     for (const id of this.troops.keys()) if (!seen.has(id)) this.troops.delete(id);
     this.root.classList.toggle("found", m.open);
+    this.root.classList.toggle("fight", m.fight);
     this.root.style.setProperty("--n", String(m.players.length));
     const w = m.wonder;
     const note = m.pause ? "Pause" : w ? `Weihnachtsbaum von ${esc(m.players[w[0]].name)}: noch ${clock(w[1])}`

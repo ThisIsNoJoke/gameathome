@@ -19,6 +19,11 @@ Truppen erscheinen nur, solange ein Gegner sie sieht, Überraschungsangriffe ble
 Abgelegene Gebäude fehlen darauf, bis ein Gegner sie gesehen hat. Standorte schickt der Server vorher an keinen Zuschauer,
 `watch=1` taugt also nicht zum Spicken.
 
+Bei Kämpfen blendet er die Sicht aus den Augen eines Kämpfers ein und wechselt etwa alle acht Sekunden oder wenn er fällt,
+möglichst zwischen beiden Lagern. Wo gekämpft wird, verrät das Bild nicht: Der Server schickt nur den Ausschnitt um den
+Kämpfer, verschoben und zufällig gedreht, und die Landschaft dazu ist erfunden. Truppen und Gebäude, die noch kein Gegner
+gesehen hat, fehlen im Bild.
+
 ## Aufbau
 
 | Datei | Inhalt |
@@ -29,8 +34,9 @@ Abgelegene Gebäude fehlen darauf, bis ein Gegner sie gesehen hat. Standorte sch
 | `sim.ts` | Spielregeln, 10 Takte pro Sekunde, ohne Browser und Server lauffähig |
 | `ai.ts` | Computergegner, nutzt dieselben Befehle wie Menschen |
 | `host.ts` | Lobby, Wiederverbinden, schickt jedem nur, was er sehen darf |
+| `battle.ts` | Kampfkamera: wählt den Kämpfer für die Ich-Perspektive und macht den Ort unkenntlich |
 | `server.ts` | Anschluss an den gemeinsamen Server |
-| `client/` | `main.ts` Steuerung und Oberfläche, `tv.ts` Fernseher, `scene.ts` Darstellung, `assets.ts` lädt Modelle, `models.ts` Zusatzteile, `audio.ts` Töne |
+| `client/` | `main.ts` Steuerung und Oberfläche, `tv.ts` Fernseher, `eyes.ts` Ich-Perspektive, `scene.ts` Darstellung, `assets.ts` lädt Modelle, `models.ts` Zusatzteile, `audio.ts` Töne |
 | `tools/` | wandelt Modelle aus 0 A.D. um, nur bei Änderungen nötig |
 
 Im Solo-Modus läuft `host.ts` direkt im Browser, deshalb gibt es nur eine Spiellogik.
