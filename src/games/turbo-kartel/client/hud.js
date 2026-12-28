@@ -29,12 +29,20 @@ export class Hud {
       Object.assign(box.style, { left: `${((i % cols) / cols) * 100}%`, top: `${(Math.floor(i / cols) / rows) * 100}%`, width: `${100 / cols}%`, height: `${100 / rows}%` });
       box.style.setProperty("--w", `${1 / cols}vw`); // 1 % der Ansicht
       box.style.setProperty("--h", `${1 / rows}vh`);
-      if (v.mode !== "chase") return { tag: v.mode === "watch" ? div("tag", box) : null };
+      if (v.mode !== "chase") {
+        if (v.mode !== "board") return {};
+        // Bei zwei freien Feldern: eins für die Karte, eins für die Rangliste
+        const free = views.filter((x) => x.mode === "board"), first = free[0] === v, b = {};
+        box.classList.add("board");
+        if (first) box.append((b.mini = Object.assign(document.createElement("canvas"), { className: "big", width: 360, height: 360 })));
+        if (free.length === 1 || !first) b.rows = box.appendChild(document.createElement("ol"));
+        return b;
+      }
       const h = { box, note: div("note", box), who: div("who", box), lap: div("lap", box), place: div("place", box), speed: div("speed", box), mod: div("module", box) };
       h.cells = div("cells", h.mod);
       for (let c = 0; c < 5; c++) h.cells.append(document.createElement("b"));
       h.slot = div("slot", h.mod);
-      h.mini = Object.assign(document.createElement("canvas"), { className: "mini", width: 360, height: 360 });
+      h.mini = Object.assign(document.createElement("canvas"), { className: "mini", width: views.length > 2 ? 180 : 360, height: views.length > 2 ? 180 : 360 });
       box.append(h.mini);
       const swatch = document.createElement("i");
       h.whoText = document.createElement("span");
@@ -52,8 +60,7 @@ export class Hud {
 
   update(i, k, state, wrongWay) {
     const h = this.views[i];
-    if (!h || !k) return;
-    if (!h.box) { if (h.tag) set(h.tag, `Live: ${k.name}`); return; }
+    if (!h?.box || !k) return;
     set(h.whoText, k.name);
     h.swatch.style.background = k.color;
     const place = `${k.place}.`;
@@ -126,8 +133,24 @@ export class Hud {
     }
     for (const v of minis) {
       const m = v.mini.getContext("2d");
-      m.clearRect(0, 0, 360, 360);
-      m.drawImage(this.mapSource, 0, 0);
+      m.clearRect(0, 0, v.mini.width, v.mini.width);
+      m.drawImage(this.mapSource, 0, 0, v.mini.width, v.mini.width);
+    }
+  }
+
+  /** Rangliste in freien Feldern des Splitscreens */
+  board(karts) {
+    for (const { rows } of this.views) {
+      if (!rows) continue;
+      const order = [...karts].sort((a, b) => a.place - b.place);
+      while (rows.children.length < order.length) rows.append(document.createElement("li"));
+      while (rows.children.length > order.length) rows.lastChild.remove();
+      order.forEach((k, i) => {
+        const li = rows.children[i];
+        set(li, `${k.place}. ${k.name}`);
+        if (li.dataset.c !== k.color) { li.dataset.c = k.color; li.style.borderColor = k.color; }
+        if (li.classList.contains("me") === k.bot) li.classList.toggle("me", !k.bot);
+      });
     }
   }
 

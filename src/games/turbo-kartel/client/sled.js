@@ -204,9 +204,16 @@ function labelSprite(name, color) {
   return s;
 }
 
+/** Schatten aller Fahrzeuge in einem Zeichenaufruf */
+export function makeShadows(count) {
+  const m = new THREE.InstancedMesh(new THREE.PlaneGeometry(4, 5.2).rotateX(-Math.PI / 2).translate(0, 0.04, 0), SHADOW, count);
+  m.frustumCulled = false;
+  m.count = 0;
+  return m;
+}
 const SHADOW = new THREE.ShaderMaterial({
   transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
-  vertexShader: `varying vec2 v; void main(){ v = uv * 2. - 1.; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
+  vertexShader: `varying vec2 v; void main(){ v = uv * 2. - 1.; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.); }`,
   fragmentShader: `varying vec2 v; void main(){ gl_FragColor = vec4(0., 0., .02, .55 * smoothstep(1., .25, length(v))); }`,
 });
 const SHIELD = (color) => new THREE.ShaderMaterial({
@@ -261,15 +268,22 @@ export function makeSled(k, shadows, kind = "sled") {
   pilot.position.set(0, tractor ? 1.08 : car ? 0.72 : 0.86, tractor ? -0.55 : car ? -0.36 : -0.35);
   pilot.scale.setScalar(car ? 0.8 : 1.05);
   body.add(pilot);
-  const near = body.children.filter((o) => !flames.includes(o)), far = farCopy(body);
-  far.visible = false;
+  // Drei Fassungen: near mit allen Materialien, mid = Rumpf aus einem Stück plus drehende Räder, far = alles aus einem Stück
+  for (const w of wheels) { const one = farCopy(w.spin); w.spin.clear(); w.spin.add(one); }
+  const axles = wheels.map((w) => w.steer), near = body.children.filter((o) => !flames.includes(o) && !axles.includes(o)), far = farCopy(body);
+  for (const a of axles) body.remove(a);
+  const mid = axles.length ? farCopy(body) : far;
+  if (axles.length) body.add(...axles);
+  far.visible = mid.visible = false;
   body.add(far);
+  if (mid !== far) body.add(mid);
+  let detail = "near";
   body.traverse((o) => (o.castShadow = shadows && !o.material?.transparent));
 
   const shield = mesh(new THREE.SphereGeometry(2.35, 32, 20), SHIELD(k.color), 0, 0.7, 0);
   shield.visible = false;
   body.add(shield);
-  const under = mesh(new THREE.PlaneGeometry(4, 5.2).rotateX(-Math.PI / 2), SHADOW, 0, 0.04, 0);
+  const under = new THREE.Object3D();
   under.rotation.order = "YXZ";
   const label = labelSprite(k.name, k.color);
   root.add(label);
@@ -277,19 +291,58 @@ export function makeSled(k, shadows, kind = "sled") {
   return {
     root, body, pilot, wheels, car, flames, shield, under, label,
     key: sledKey(k),
-    setFar(on) {
-      if (far.visible === on) return;
-      far.visible = on;
-      for (const o of near) o.visible = !on;
+    /** "near", "mid" oder "far" */
+    setDetail(want) {
+      if (want === detail) return;
+      detail = want;
+      for (const o of near) o.visible = want === "near";
+      for (const o of axles) o.visible = want !== "far";
+      mid.visible = want === "mid";
+      far.visible = want === "far" || (mid === far && want === "mid");
     },
     dispose() {
       root.traverse((o) => { if (o.isMesh) o.geometry.dispose(); if (o.isSprite) { o.material.map.dispose(); o.material.dispose(); } });
       root.removeFromParent();
-      under.removeFromParent();
     },
   };
 }
 export const sledKey = (k) => `${k.color}|${k.pilot}|${k.name}`;
+
+const pool = (geometry, material, count) => {
+  const m = new THREE.InstancedMesh(geometry, material, count);
+  m.frustumCulled = false;
+  m.count = 0;
+  return m;
+};
+/** Alle Bolzen in einem Zeichenaufruf, Farbe je Fahrzeug */
+export function makeShots(count) {
+  const m = pool(mergeGeometries([
+    [new THREE.IcosahedronGeometry(0.42, 1).translate(0, 0, 0.3), 1.7], // heller Kern (überstrahlt), dahinter farbiger Schweif
+    [new THREE.ConeGeometry(0.72, 4.4, 8).rotateX(-Math.PI / 2).translate(0, 0, -2), 1],
+    [new THREE.IcosahedronGeometry(0.3, 1).translate(0, 0.62, 0), 1.7],
+    [new THREE.IcosahedronGeometry(0.3, 1).translate(0, -0.62, 0), 1.7],
+  ].map(([g, power]) => {
+    const o = g.index ? g.toNonIndexed() : g;
+    return o.setAttribute("color", new THREE.BufferAttribute(new Float32Array(o.attributes.position.count * 3).fill(power), 3));
+  })), new THREE.MeshBasicMaterial({ vertexColors: true }), count);
+  m.setColorAt(0, new THREE.Color("#ffffff"));
+  return m;
+}
+/** Ölflecken: dunkel, mit schillerndem Rand, damit man sie auf dunkler Straße sieht */
+export const makeOil = (count) => pool(new THREE.PlaneGeometry(7.4, 7.4).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+  vertexShader: "varying vec2 v; varying float n; void main() { v = uv * 2. - 1.; n = float(gl_InstanceID); gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.); }",
+  fragmentShader: `varying vec2 v; varying float n;
+    void main() {
+      float a = atan(v.y, v.x), r = length(v) / (.84 + .09 * sin(a * 3. + n) + .06 * sin(a * 7. - n * 2.));
+      if (r > 1.) discard;
+      vec3 film = .5 + .5 * cos(6.283 * (r * 1.7 + .12 * sin(a * 2.) + vec3(0., .33, .67)));
+      vec3 c = mix(vec3(.02, .015, .035), film * .5, smoothstep(.55, .85, r) * smoothstep(1., .9, r) * .75);
+      c += smoothstep(.2, .0, length(v - vec2(-.25, .3))) * .45;
+      gl_FragColor = vec4(c, .94 * smoothstep(1., .93, r));
+      #include <colorspace_fragment>
+    }`,
+}), count);
 
 export function makeTrap() {
   const g = new THREE.Group();

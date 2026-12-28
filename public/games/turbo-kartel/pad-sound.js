@@ -92,6 +92,8 @@ export class PadSound {
       case "hook": this.hiss(700, 3200, 0.22, 0.4); this.tone(320, 1500, 0.22, "sawtooth", 0.16); break;
       case "hooked": for (const w of [0, 0.16, 0.32]) this.tone(980, 740, 0.12, "square", 0.24, w); break; // Warnung
       case "wave": this.tone(75, 380, 0.5, "sine", 0.7); this.hiss(400, 2200, 0.45, 0.35); break;
+      case "shot": for (let i = 0; i < Math.min(3, value || 1); i++) this.tone(1300 + i * 160, 170, 0.2, "square", 0.24, i * 0.05); this.hiss(2600, 500, 0.2, 0.55); break;
+      case "oil": this.tone(420, 95, 0.28, "sine", 0.55); this.tone(300, 70, 0.3, "sine", 0.45, 0.14); this.hiss(700, 220, 0.35, 0.35, 0.05); break;
       case "trap": this.tone(520, 180, 0.16, "square", 0.2); this.tone(1200, 1200, 0.05, "square", 0.15, 0.18); break;
       case "boost": this.hiss(500, 3000, 0.45, 0.45); this.tone(180, 720, 0.4, "sawtooth", 0.14); break;
       case "spark": { const f = [262, 294, 330, 392, 440][value - 1] ?? 440; this.tone(f, f, 0.2, "sine", 0.4); this.tone(f * 1.5, f * 1.5, 0.12, "sine", 0.12); break; }

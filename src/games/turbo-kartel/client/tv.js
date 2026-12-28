@@ -9,8 +9,9 @@ import { Effects } from "./fx.js";
 import { gridFor, Hud } from "./hud.js";
 import { ITEM_NAMES } from "../../../../public/games/turbo-kartel/icons.js";
 import { useLite } from "./lite.js";
-import { makeSled, makeTrap, setReflections, sledKey } from "./sled.js";
+import { makeOil, makeShadows, makeShots, makeSled, makeTrap, setReflections, sledKey } from "./sled.js";
 import { pointAt, TRACKS as tracks, wrapAngle } from "../track";
+import { SHOT_SPEED } from "../engine";
 import { buildWorld } from "./world.js";
 
 const el = (id) => document.getElementById(id);
@@ -76,10 +77,14 @@ function applyQuality() {
   if (world) applyDetail(); else loadTrack(trackIndex);
 }
 
+/** Kulisse ausdünnen: mehr Ansichten zeichnen jeweils weniger, damit die Summe bezahlbar bleibt. thin kommt aus der Messung dazu. */
+let thin = 0;
+const thinness = () => Math.min(3, thin + (views.length > 4 ? 2 : views.length > 2 ? (QUALITY[quality].lite ? 2 : 1) : views.length > 1 && QUALITY[quality].lite ? 1 : 0));
+
 /** Ohne Neubau der Welt, damit das Umschalten im Rennen nicht hängt */
 function applyDetail() {
   const { lite } = QUALITY[quality];
-  world.setDetail(QUALITY[quality], views.length > 2);
+  world.setDetail(QUALITY[quality], thinness());
   world.setLite(lite);
   fx.setLimit(lite ? 1000 : Infinity);
   document.body.classList.toggle("lite", lite);
@@ -108,9 +113,10 @@ function resize() {
 addEventListener("resize", resize);
 
 // --- Welt ------------------------------------------------------------------
-let trackIndex = 0, track = null, world = null, fx = null;
+let trackIndex = 0, track = null, world = null, fx = null, shadows = null, shotPool = null, oilPool = null;
 let warm = false; // Neues in der Szene: vorab übersetzen und hochladen
 const sleds = new Map(), traps = new Map();
+let bolts = new Map(); // fliegende Bolzen, zwischen zwei Paketen berechnet
 
 function loadTrack(i) {
   trackIndex = i;
@@ -123,6 +129,11 @@ function loadTrack(i) {
   world.environment(renderer);
   setReflections(world.envTarget.texture);
   fx = new Effects(world.scene);
+  shadows = makeShadows(16);
+  shotPool = makeShots(24);
+  oilPool = makeOil(24);
+  bolts.clear();
+  world.scene.add(shadows, shotPool, oilPool);
   renderer.toneMappingExposure = world.theme.exposure;
   applyDetail();
   hud.setTrack(track);
@@ -211,6 +222,13 @@ function sample(t) {
   if (i > 0 && i === buffer.length - 1) i--;
   const a = buffer[i], b = buffer[i + 1] ?? a;
   const u = b === a ? 0 : Math.max(0, Math.min(3, (t - a.t) / (b.t - a.t)));
+  const flying = new Map(), gap = (b.t - a.t) || 1 / 30;
+  for (const x of b.shots ?? []) {
+    const p = a.shots?.find((o) => o.id === x.id), w = 1 - u;
+    flying.set(x.id, p ? { ...x, x: x.x + (p.x - x.x) * w, y: x.y + (p.y - x.y) * w, z: x.z + (p.z - x.z) * w } : { ...x, x: x.x - Math.sin(x.h) * SHOT_SPEED * gap * w, z: x.z - Math.cos(x.h) * SHOT_SPEED * gap * w });
+  }
+  if (fx && inPlay()) for (const [id, o] of bolts) if (!flying.has(id)) fx.burst(o, o.c ?? "#ffd166", 22, 11, { life: 0.45, size: 0.4 });
+  bolts = flying;
   return b.karts.map((k) => {
     const p = a.byId.get(k.id);
     if (!p || Math.hypot(p.x - k.x, p.z - k.z) > 9) return k;
@@ -220,6 +238,41 @@ function sample(t) {
     return { ...k, x: m("x"), y: m("y"), z: m("z"), v: m("v"), spin: m("spin"), steer: m("steer"), s: p.s + ds * u, h: p.h + wrapAngle(k.h - p.h) * u };
   });
 }
+
+const inPlay = () => state?.phase === "playing";
+const pose = new THREE.Object3D(), tint = new THREE.Color();
+pose.rotation.order = "YXZ";
+/** Bolzen und Ölflecken: je ein Zeichenaufruf für alle */
+function drawWeapons(now, dt) {
+  let n = 0;
+  for (const o of bolts.values()) {
+    if (n >= 24) break;
+    pose.position.set(o.x, o.y, o.z);
+    pose.rotation.set(0, o.h, now * 14);
+    pose.scale.setScalar(1);
+    pose.updateMatrix();
+    shotPool.setMatrixAt(n, pose.matrix);
+    shotPool.setColorAt(n++, tint.set(o.c ?? "#ffd166").lerp(WHITE, 0.12));
+    if (Math.random() < dt * 60) fx.emit(o.x, o.y, o.z, 0, 0.6, 0, o.c ?? "#ffd166", 0.4, 0.9);
+  }
+  shotPool.count = n;
+  shotPool.visible = n > 0;
+  if (n) shotPool.instanceMatrix.needsUpdate = shotPool.instanceColor.needsUpdate = true;
+  n = 0;
+  for (const o of state.traps) {
+    if (o.s === undefined || n >= 24) continue;
+    const g = pointAt(track, o.s);
+    pose.position.set(o.x, o.y + 0.07, o.z);
+    pose.rotation.set(-Math.atan(g.slope), g.h, -Math.atan(g.bank));
+    pose.scale.setScalar(1);
+    pose.updateMatrix();
+    oilPool.setMatrixAt(n++, pose.matrix);
+  }
+  oilPool.count = n;
+  oilPool.visible = n > 0;
+  if (n) oilPool.instanceMatrix.needsUpdate = true;
+}
+const WHITE = new THREE.Color("#ffffff");
 
 // --- Schlitten -------------------------------------------------------------------
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -232,7 +285,7 @@ function updateSled(k, index, count, time, dt) {
     s = makeSled(k, true, world.theme.tractor ? "tractor" : world.theme.country ? "car" : "sled");
     Object.assign(s, { lean: 0, yaw: 0, pitch: 0, roll: 0, flame: 0.3, trickAt: -9, phase: Math.random() * 6 });
     if (QUALITY[quality].lite) useLite(s.root, true);
-    world.scene.add(s.root, s.under);
+    world.scene.add(s.root);
     warm = true;
     sleds.set(k.id, s);
   }
@@ -267,14 +320,18 @@ function updateSled(k, index, count, time, dt) {
   for (const f of s.flames) {
     f.scale.set(...(s.car ? [0.45, 0.45] : k.boost > 0 ? [1.35, 1.35] : [1, 1]), s.flame * (0.85 + Math.random() * 0.3));
   }
+  const burning = s.flame > 0.02;
+  for (const f of s.flames) f.visible = burning;
   s.shield.visible = k.shield > 0 && (k.shield > 1.2 || Math.sin(time * 26) > -0.2);
   s.shield.material.uniforms.time.value = time;
-  s.under.visible = !k.fall && !(k.air && track.gaps.some(([a, b]) => k.s > a && k.s < b));
+  const grounded = !k.fall && !(k.air && track.gaps.some(([a, b]) => k.s > a && k.s < b));
   const right = [-Math.cos(g.h), Math.sin(g.h)], d = (k.x - g.x) * right[0] + (k.z - g.z) * right[1];
   k.d = d;
   s.under.position.set(k.x, g.y + g.bank * d + 0.06, k.z);
   s.under.rotation.set(-Math.atan(g.slope), k.h, -Math.atan(g.bank));
-  s.under.scale.setScalar(Math.max(0.35, 1 - Math.max(0, height) * 0.12));
+  s.under.scale.setScalar(grounded ? Math.max(0.35, 1 - Math.max(0, height) * 0.12) : 0);
+  s.under.updateMatrix();
+  shadows.setMatrixAt(index, s.under.matrix);
 
   // Partikel
   const fwd = [Math.sin(k.h + s.yaw), Math.cos(k.h + s.yaw)], side = [-fwd[1], fwd[0]];
@@ -310,6 +367,7 @@ function handleEvent(e, time) {
     case "boost": if (view >= 0) views[view].kick = 1; break;
     case "hit": fx.burst(p, "#ff5c7a", 40, 13); fx.burst(p, "#ffd166", 25, 9); break;
     case "block": fx.shockwave(p, s.k.color, 4); fx.burst(p, s.k.color, 25, 10); break;
+    case "shot": fx.burst(V(p.x + Math.sin(s.k.h) * 2.4, p.y, p.z + Math.cos(s.k.h) * 2.4), "#ffe2a8", 12, 7, { life: 0.25, size: 0.45 }); break;
     case "wave": fx.shockwave(p, "#a78bfa"); fx.shockwave(p, s.k.color, 15); break;
     case "land": fx.burst(p, "#dfe8ff", 16, 7, { up: 0.15, size: 0.6, gravity: 3 }); break;
     case "bump": fx.burst(p, "#ffe2a8", 10, 8, { life: 0.35, size: 0.25 }); break;
@@ -321,7 +379,7 @@ function handleEvent(e, time) {
   if (e.t === "hit" || e.t === "bump" || e.t === "land") views[view].shake = Math.max(views[view].shake, e.t === "hit" ? 1 : 0.35);
   if (e.t === "lap") hud.note(view, e.v === state.laps ? "Letzte Runde!" : `Runde ${e.v}`);
   if (e.t === "finish") hud.note(view, `${s.k.place}. Platz!`);
-  if (e.t === "hit") hud.note(view, "Erwischt!", "#ff5c7a");
+  if (e.t === "hit") hud.note(view, e.v === "oel" ? "Ausgerutscht!" : "Erwischt!", "#ff5c7a");
   if (e.t === "block") hud.note(view, "Abgewehrt!", "#8ff7cf");
   if (e.t === "trick") hud.note(view, "Trick!", "#5eead4");
   if (e.t === "item") hud.note(view, ITEM_NAMES[e.v], "#ffffff");
@@ -339,12 +397,14 @@ function arrangeViews(karts) {
   else {
     want = people.map((k) => ["chase", k.id]);
     [cols, rows] = gridFor(want.length);
-    for (let i = 1; want.length < cols * rows; i++) want.push(["watch", `P${i}`]);
+    for (let i = 1; want.length < cols * rows; i++) want.push(["board", `B${i}`]); // freie Felder: Karte und Rangliste statt einer weiteren 3D-Ansicht
   }
   if (want.length === 1) cols = rows = 1;
+  const before = views.length;
   views = want.map(([mode, id]) => views.find((v) => v.mode === mode && v.id === id) ?? makeView(mode, id));
   hud.layout(views, cols, rows);
-  world.setDetail(QUALITY[quality], views.length > 2);
+  if (views.length !== before) thin = 0;
+  world.setDetail(QUALITY[quality], thinness());
   world.setShadows(QUALITY[quality].shadows && views.length <= 2); // je Ansicht ein eigener Schattendurchlauf
 }
 
@@ -366,8 +426,7 @@ function moveCamera(v, time, dt, aspect) {
     }
     cam.fov = 58;
   } else {
-    const id = v.mode === "watch" ? state.karts.find((k) => k.place === Number(v.id.slice(1)))?.id : v.id;
-    const k = sleds.get(id)?.k;
+    const k = sleds.get(v.id)?.k;
     if (!k) return;
     v.shown = k;
     if (v.mode === "winner") {
@@ -375,14 +434,6 @@ function moveCamera(v, time, dt, aspect) {
       cam.position.set(k.x + Math.sin(a) * 9, k.y + 3.2, k.z + Math.cos(a) * 9);
       cam.lookAt(k.x, k.y + 1.4, k.z);
       cam.setViewOffset(100, 100, -18, 0, 100, 100);
-      cam.fov = 55;
-    } else if (v.mode === "watch") {
-      const p = pointAt(track, k.s + 16, Math.sin(time * 0.25) * 7);
-      p.y += 5.5;
-      if (!v.pos || v.pos.distanceTo(V(p.x, p.y, p.z)) > 60) v.pos = V(p.x, p.y, p.z);
-      v.pos.lerp(V(p.x, p.y, p.z), 1 - Math.exp(-3 * dt));
-      cam.position.copy(v.pos);
-      cam.lookAt(k.x, k.y + 1, k.z);
       cam.fov = 55;
     } else {
       if (v.yaw === null || Math.hypot(cam.position.x - k.x, cam.position.z - k.z) > 30) { v.yaw = k.h; v.y = k.y; v.slope = pointAt(track, k.s).slope; }
@@ -414,7 +465,10 @@ function drawViews(target) {
   const pr = renderer.getPixelRatio();
   renderer.setRenderTarget(target);
   renderer.autoClear = true;
+  world.settle();
+  const split = views.length > 2, close = split || QUALITY[quality].lite ? 28 : 45, tags = split ? 45 : 75;
   views.forEach((v, i) => {
+    if (v.mode === "board") return;
     const vw = Math.floor(w / cols), vh = Math.floor(h / rows), x = (i % cols) * vw, y = full - (Math.floor(i / cols) + 1) * vh;
     if (target) {
       target.viewport.set(x, y, vw, vh);
@@ -429,9 +483,10 @@ function drawViews(target) {
     const chase = v.mode === "chase";
     for (const [id, s] of sleds) {
       // Schlitten direkt vor der Linse ausblenden
-      s.root.visible = !s.blink && (!chase || id === v.id || s.root.position.distanceTo(v.cam.position) > 5.4);
-      s.setFar(s.root.position.distanceTo(v.cam.position) > (views.length > 2 || QUALITY[quality].lite ? 28 : 45));
-      s.label.visible = chase ? id !== v.id && s.k && Math.hypot(s.k.x - v.cam.position.x, s.k.z - v.cam.position.z) < 75 : state.phase === "lobby";
+      const away = s.root.position.distanceTo(v.cam.position);
+      s.root.visible = !s.blink && (!chase || id === v.id || away > 5.4);
+      s.setDetail(away > close ? "far" : split ? "mid" : "near");
+      s.label.visible = chase ? id !== v.id && s.k && Math.hypot(s.k.x - v.cam.position.x, s.k.z - v.cam.position.z) < tags : state.phase === "lobby";
     }
     const focus = v.mode === "orbit" || !v.shown ? pointAt(track, 5) : v.shown;
     world.focusSun(V(focus.x + Math.sin(focus.h) * 14, focus.y, focus.z + Math.cos(focus.h) * 14));
@@ -466,6 +521,8 @@ function frame(stamp = performance.now()) {
   for (const [id, s] of sleds) if (!state.byId.has(id)) { s.dispose(); sleds.delete(id); fx.dropTrail(id); sound.stopEngine(id); }
   arrangeViews(karts);
   karts.forEach((k, i) => updateSled(k, i, karts.length, now, dt));
+  shadows.count = karts.length;
+  shadows.instanceMatrix.needsUpdate = true;
   while (pending.length && pending[0].at <= t) handleEvent(pending.shift(), now);
 
   for (const k of karts) {
@@ -473,7 +530,8 @@ function frame(stamp = performance.now()) {
     if (b) fx.beam(k.id, a.root.position.clone().setY(a.root.position.y + 0.6), b.root.position.clone().setY(b.root.position.y + 0.6), now);
   }
   const live = new Set(state.traps.map((x) => x.id));
-  for (const x of state.traps) if (!traps.has(x.id)) {
+  drawWeapons(now, dt);
+  for (const x of state.traps) if (x.s === undefined && !traps.has(x.id)) {
     const m = makeTrap();
     m.position.set(x.x, x.y, x.z);
     if (QUALITY[quality].lite) useLite(m, true);
@@ -497,6 +555,7 @@ function frame(stamp = performance.now()) {
   if (drawMap) mapAt = now;
   const aspect = innerWidth / cols / (innerHeight / rows), people = karts.filter((k) => !k.bot);
   views.forEach((v, i) => {
+    if (v.mode === "board") return;
     moveCamera(v, now, dt, aspect);
     if (v.mode === "orbit" || v.mode === "winner") return;
     const k = v.shown;
@@ -507,6 +566,7 @@ function frame(stamp = performance.now()) {
   });
   if (drawHud) for (const k of people) sound.engine(k.id, Math.abs(k.v), { boost: k.boost > 0, air: k.air, kind: world.theme.tractor ? "tractor" : world.theme.country ? "car" : "sled", active: inRace && k.fin === null, count: people.length });
   if (drawMap) hud.map(karts);
+  if (drawHud) hud.board(karts);
 
   if (warm && !(inRace && state.phase === "playing")) preload();
   if (composer) composer.render(dt);
@@ -529,6 +589,7 @@ function preload() {
     if (o.userData.lite) swap.push(o);
   });
   renderer.shadowMap.autoUpdate = false;
+  world.settle();
   renderer.setRenderTarget(composer ? composer.renderTarget1 : null);
   renderer.setViewport(0, 0, 2, 2);
   renderer.setScissor(0, 0, 2, 2);
@@ -583,9 +644,11 @@ function measure(raw, now) {
   bad = 0;
   if (sinceRaise < 5) ceiling = share / 1.15; // das war zu viel, in diesem Rennen nicht noch einmal
   if (own > 0.02 || (before && mean > before.mean * 0.93)) {
-    // Weniger Bildpunkte helfen nicht: Es bremst der Prozessor. Schärfe zurück, dafür gleichmäßige 30 Bilder.
+    // Weniger Bildpunkte helfen nicht: Es bremsen Prozessor oder Formen. Schärfe zurück, erst Kulisse ausdünnen, dann ruhige 30 Bilder.
     if (before) share = before.share;
-    halfRate = true;
+    before = null;
+    if (thinness() < 3) thin++;
+    else halfRate = true;
     applyShare();
   } else if (share > MIN_SHARE) {
     before = { mean, share };

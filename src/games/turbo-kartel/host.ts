@@ -122,7 +122,8 @@ export class KartGame {
         fin: k.finishTick === null ? null : r2(k.finishTick / KART_TICK_RATE),
       })),
       taken: s.sparkBack.flatMap((back, i) => (back > s.tick ? [i] : [])),
-      traps: s.traps.map((t) => ({ id: t.id, x: r2(t.x), y: r2(t.y), z: r2(t.z) })),
+      traps: s.traps.map((t) => ({ id: t.id, x: r2(t.x), y: r2(t.y), z: r2(t.z), ...(t.oil ? { s: r2(t.oil.s), d: r2(t.oil.d) } : {}) })),
+      shots: s.shots.map((t) => ({ id: t.id, x: r2(t.x), y: r2(t.y), z: r2(t.z), h: r2(t.h), c: s.karts.get(t.owner)?.color })),
       events: s.events,
     });
   }
