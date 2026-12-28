@@ -1,6 +1,7 @@
 // src/kit/rooms.ts — GEMEINSAM. Räume für kleine Echtzeitspiele: Aufstellung, Computer, Wiederverbinden.
 // Ein Spiel liefert nur Regeln (Rules) und eine Partie (Match). Alle sehen dasselbe, geheim ist hier nichts.
 import type { Conn, GameModule, OpenRoom } from "../games/types";
+import { diff } from "./delta";
 
 export type Level = 0 | 1 | 2 | 3;
 export type Seat = { pid: string | null; name: string; color: number; team: number; bot: Level; on: boolean; offAt: number };
@@ -14,7 +15,7 @@ export interface Match {
   input(seat: number, msg: Record<string, unknown>): void;
   /** Alles, was ein Gerät beim Einstieg wissen muss */
   intro(): object;
-  /** Stand nach jedem Takt */
+  /** Stand nach jedem Takt, immer vollständig und jedes Mal neu gebaut. Übertragen wird nur, was sich geändert hat (delta.ts) */
   snapshot(): object;
 }
 export type Rules = {
@@ -48,6 +49,11 @@ class Room {
   match: Match | null = null;
   emptyAt = Date.now();
   private error = "";
+  /** Taktnummer der Partie: Daran erkennen die Geräte, wann ein Stand dran ist */
+  private n = 0;
+  private last: object | null = null;
+  /** Diese Verbindungen haben den letzten Stand schon, ihnen genügt die Änderung */
+  private readonly fed = new Set<Conn>();
 
   constructor(readonly code: string, private readonly rules: Rules) {
     this.settings = Object.fromEntries(rules.options.map((o) => [o.key, o.standard]));
@@ -88,10 +94,11 @@ class Room {
       else if (!this.match && this.seats.length < this.rules.maxSeats) this.seats.push({ pid: c.pid, name, color: this.free("color", COLORS), team, bot: 0, on: true, offAt: 0 });
     }
     this.lobby();
-    if (this.match) c.send(JSON.stringify({ t: "start", ...this.match.intro() }));
+    if (this.match) c.send(this.opening());
   }
 
   leave(c: Conn): void {
+    this.fed.delete(c);
     if (this.conns.get(c.pid) !== c) return; // alte Verbindung eines Reconnects
     this.conns.delete(c.pid);
     const s = this.seats.find((q) => q.pid === c.pid);
@@ -112,12 +119,13 @@ class Room {
     }
     this.error = "";
   }
-  private all(msg: object): void { const s = JSON.stringify(msg); for (const c of this.conns.values()) c.send(s); }
+  private opening(): string { return JSON.stringify({ t: "start", ms: 1000 / this.rules.tickRate, ...this.match!.intro() }); }
 
   receive(c: Conn, raw: string | Uint8Array): void {
     let m: Record<string, unknown>;
     try { m = JSON.parse(typeof raw === "string" ? raw : new TextDecoder().decode(raw)) as Record<string, unknown>; } catch { return; }
     if (!m || typeof m !== "object" || Array.isArray(m)) return;
+    if (m.t === "ping") return c.send(JSON.stringify({ t: "pong", at: Number(m.at) || 0 }));
     const i = this.seats.findIndex((s) => s.pid === c.pid), me = this.seats[i], boss = !!me && this.boss() === me;
     if (this.match) {
       if (me && m.t === "in") this.match.input(i, m);
@@ -152,8 +160,9 @@ class Room {
     else while (this.seats.length < 2) this.addBot(0);
     if (this.rules.teams && all.some((t) => !this.seats.some((s) => s.team === t))) { this.error = "Ein Team ist leer. Jemand muss wechseln."; return this.lobby(); }
     this.match = this.rules.create(this.seats, this.settings);
+    this.n = 0; this.last = null; this.fed.clear();
     this.lobby();
-    this.all({ t: "start", ...this.match.intro() });
+    for (const c of this.conns.values()) c.send(this.opening());
   }
   private stop(): void {
     this.match = null;
@@ -174,7 +183,13 @@ class Room {
   tick(): void {
     if (!this.match) { if (this.tidy(LEAVE_MS)) this.lobby(); return; }
     this.match.step();
-    this.all({ t: "s", ...this.match.snapshot() });
+    const s = this.match.snapshot(), n = ++this.n;
+    let full = "", part = "";
+    for (const c of this.conns.values()) {
+      if (this.last && this.fed.has(c)) c.send((part ||= JSON.stringify({ t: "d", n, d: diff(this.last, s) })));
+      else { c.send((full ||= JSON.stringify({ t: "s", n, s }))); this.fed.add(c); }
+    }
+    this.last = s;
   }
 }
 

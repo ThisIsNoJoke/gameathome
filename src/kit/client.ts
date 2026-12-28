@@ -1,5 +1,7 @@
 // src/kit/client.ts — GEMEINSAM. Browser-Seite kleiner Echtzeitspiele: Verbindung, Aufstellung, Touch-Steuerung, Ton, Zeichenschleife.
 // Ein Spiel liefert eine View (zeichnen, Eingabe, Ergebnis), der Rest passiert hier.
+import { patch } from "./delta";
+import { Playback } from "./playback";
 import type { LobbyMsg } from "./rooms";
 import css from "./client.css" with { type: "text" };
 
@@ -13,11 +15,15 @@ export type Result = { title: string; text: string; rows: { name: string; color:
 export interface View<S> {
   /** Neue Partie, auch beim Wiedereinstieg */
   start(intro: any, lobby: LobbyMsg): void;
-  /** Jeder neue Stand, hier Ereignisse auswerten */
+  /** Jeder neue Stand, sobald er gezeigt wird: hier Ereignisse auswerten. Stände nie verändern, sie teilen sich Teile */
   snap(s: S, lobby: LobbyMsg): void;
   /** t: Stelle zwischen den Ständen a und b */
   draw(g: CanvasRenderingContext2D, area: Area, a: S, b: S, t: number, dt: number): void;
   input(c: Ctl): object;
+  /** Neuester Stand gleich bei Ankunft, also vor snap: um die eigene Figur vorauszuberechnen */
+  fresh?(n: number, s: S, now: number): void;
+  /** Diese Eingabe ging gerade mit Nummer q zum Server */
+  sent?(q: number, m: object, now: number): void;
   result(s: S, lobby: LobbyMsg): Result | null;
   /** Aufschrift der beiden Knöpfe */
   buttons?(s: S): { a: string; b: string; bOn: boolean };
@@ -65,7 +71,7 @@ export function runGame<S extends { over: boolean }>(setup: Setup<S>): void {
   document.body.innerHTML = `<canvas id="view"></canvas>
     <div id="pads" hidden><div id="left"><i></i><b></b></div><div id="right"></div></div>
     <button id="menuBtn" hidden aria-label="Menü"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
-    <main id="ui"></main><dialog id="menu"></dialog><div id="net" hidden>Verbindung weg, ich versuche es weiter …</div>`;
+    <main id="ui"></main><dialog id="menu"></dialog><div id="net" hidden>Verbindung weg, ich versuche es weiter …</div><div id="meter" hidden></div>`;
   const $ = <T extends HTMLElement>(q: string) => document.querySelector<T>(q)!;
   const canvas = $<HTMLCanvasElement>("#view"), g = canvas.getContext("2d")!, ui = $("#ui"), pads = $("#pads"), left = $("#left"), right = $("#right"), menu = $<HTMLDialogElement>("#menu");
   const q = new URLSearchParams(location.search), watch = q.get("watch") === "1";
@@ -73,7 +79,7 @@ export function runGame<S extends { over: boolean }>(setup: Setup<S>): void {
   if (!q.has("pid") && !q.has("partyPid")) store.set("kit-pid", own);
   const pid = watch ? "tv" + random(10, "abcdefghijkmnpqrstuvwxyz") : own;
   let name = (q.get("name") ?? store.get("kit-name") ?? "").slice(0, 14), room = (q.get("room") ?? "").toUpperCase();
-  let ws: WebSocket | null = null, lobby: LobbyMsg | null = null, a: S | null = null, b: S | null = null, at = 0, gap = 33, joinUrl = "", ended = false;
+  let ws: WebSocket | null = null, lobby: LobbyMsg | null = null, b: S | null = null, raw: S | null = null, play = new Playback<S>(50), joinUrl = "", ended = false;
   const send = (m: object) => { if (ws?.readyState === 1) ws.send(JSON.stringify(m)); };
 
   // ---------- Verbindung ----------
@@ -82,19 +88,41 @@ export function runGame<S extends { over: boolean }>(setup: Setup<S>): void {
     ws.onopen = () => { $("#net").hidden = true; };
     ws.onmessage = (e) => {
       const m = JSON.parse(e.data as string);
-      if (m.t === "lobby") { const was = lobby?.running; lobby = m as LobbyMsg; if (!lobby.running) { a = b = null; if (was) menu.close(); } show(); }
-      else if (m.t === "start") { a = b = null; ended = false; setup.view.start(m, lobby!); show(); }
-      else if (m.t === "s") {
-        const now = performance.now();
-        if (b) gap = gap * 0.9 + Math.min(120, now - at) * 0.1;
-        a = b ?? m; b = m; at = now;
-        setup.view.snap(m, lobby!);
-        if (m.over !== ended) { ended = m.over; setTimeout(show, 1200); }
-        if (setup.view.buttons && setup.right === "buttons") label(setup.view.buttons(m));
+      if (m.t === "lobby") { const was = lobby?.running; lobby = m as LobbyMsg; if (!lobby.running) { b = raw = null; if (was) menu.close(); } show(); }
+      else if (m.t === "start") { b = raw = null; play = new Playback<S>(m.ms); ended = false; setup.view.start(m, lobby!); show(); }
+      else if (m.t === "s" || (m.t === "d" && raw)) {
+        const now = performance.now(), s = (raw = m.t === "s" ? (m.s as S) : patch(raw!, m.d));
+        play.push(m.n, s, now); meter.got(now);
+        setup.view.fresh?.(m.n, s, now);
+        if (play.waiting > 40) play.advance(now, reached); // Seite im Hintergrund: Es wird nicht gezeichnet, die Schlange darf nicht wachsen
       }
+      else if (m.t === "pong") meter.pong(performance.now() - m.at);
     };
     ws.onclose = () => { $("#net").hidden = false; setTimeout(connect, 1000); };
   }
+  /** Der Abspielkopf hat diesen Stand erreicht */
+  function reached(s: S): void {
+    b = s;
+    setup.view.snap(s, lobby!);
+    if (s.over !== ended) { ended = s.over; setTimeout(show, 1200); }
+    if (setup.view.buttons && setup.right === "buttons") label(setup.view.buttons(s));
+  }
+  // ---------- Messanzeige: woran hakt es, Netz oder Gerät? ----------
+  const meter = {
+    on: store.get("kit-meter") === "1", pings: [] as number[], gaps: [] as number[], frames: [] as number[], last: 0, shown: 0, asked: 0,
+    keep(list: number[], v: number, most: number) { list.push(v); if (list.length > most) list.shift(); },
+    got(now: number) { if (this.last) this.keep(this.gaps, now - this.last, 200); this.last = now; },
+    pong(ms: number) { this.keep(this.pings, ms, 10); },
+    frame(now: number, ms: number) {
+      if (!this.on) return;
+      this.keep(this.frames, ms, 120);
+      if (now - this.asked > 1000) { this.asked = now; send({ t: "ping", at: performance.now() }); }
+      if (now - this.shown < 500 || !this.frames.length) return;
+      this.shown = now;
+      const mid = (l: number[]) => Math.round([...l].sort((x, y) => x - y)[l.length >> 1] ?? 0);
+      $("#meter").textContent = `Ping ${mid(this.pings)} ms · längste Lücke ${Math.round(Math.max(0, ...this.gaps))} ms · Puffer ${Math.round(play.delay)} ms · ${Math.round(1000 / (this.frames.reduce((x, y) => x + y, 0) / this.frames.length))} Bilder/s`;
+    },
+  };
   function enter(code: string): void {
     room = code;
     const u = new URL(location.href);
@@ -169,6 +197,7 @@ export function runGame<S extends { over: boolean }>(setup: Setup<S>): void {
   }
   function openMenu(): void {
     menu.innerHTML = `<h2>Menü</h2><button data-do="mute">Ton ${muted ? "einschalten" : "ausschalten"}</button>
+      <button data-do="meter">Netz-Anzeige ${meter.on ? "ausblenden" : "einblenden"}</button>
       ${document.fullscreenEnabled ? `<button data-do="full">Vollbild</button>` : ""}
       ${lobby?.boss ? `<button data-do="lobby">Partie abbrechen</button>` : ""}<a href="/">Spiel verlassen</a><button data-do="close" class="go">Weiterspielen</button>`;
     menu.showModal();
@@ -181,6 +210,7 @@ export function runGame<S extends { over: boolean }>(setup: Setup<S>): void {
     if (el.id === "menuBtn") return openMenu();
     if (d.do === "new" || d.do === "join") { readName(); return enter(d.do === "join" ? room : random(4, "ABCDEFGHJKLMNPQRSTUVWXYZ23456789")); }
     if (d.do === "mute") { muted = !muted; store.set("kit-mute", muted ? "1" : "0"); return openMenu2(); }
+    if (d.do === "meter") { meter.on = !meter.on; store.set("kit-meter", meter.on ? "1" : "0"); $("#meter").hidden = !meter.on; return menu.close(); }
     if (d.do === "full") { void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}); return menu.close(); }
     if (d.do === "close") return menu.close();
     if (d.do === "lobby") menu.close();
@@ -235,16 +265,18 @@ export function runGame<S extends { over: boolean }>(setup: Setup<S>): void {
   document.addEventListener("touchmove", (e) => { if (lobby?.running && !menu.open) e.preventDefault(); }, { passive: false });
   document.addEventListener("dblclick", (e) => e.preventDefault());
 
-  let last = "", lastAt = 0;
+  /** Etwas kürzer als ein Takt von 50 ms: Öfter bringt nichts und belegt nur den Funk, den sich alle teilen */
+  const SEND_MS = 40;
+  let last = "", lastAt = 0, order = 0;
   function sendInput(now: number): void {
     if (!lobby?.running || lobby.you < 0 || !b) return;
     const kx = Number(keys.has("KeyD") || keys.has("ArrowRight")) - Number(keys.has("KeyA") || keys.has("ArrowLeft")), ky = Number(keys.has("KeyS") || keys.has("ArrowDown")) - Number(keys.has("KeyW") || keys.has("ArrowUp"));
     const c = { ...ctl, a: keys.has("Space") };
     if (kx || ky) { const l = Math.hypot(kx, ky); c.x = kx / l; c.y = ky / l; }
-    const edge = c.aEdge || c.bEdge, m = JSON.stringify({ t: "in", ...setup.view.input(c) });
-    if (!edge && (m === last || now - lastAt < 30) && now - lastAt < 150) return;
+    const edge = c.aEdge || c.bEdge, sentAt = performance.now(), msg = { t: "in", ...setup.view.input(c) }, m = JSON.stringify(msg);
+    if (!edge && (m === last || now - lastAt < SEND_MS) && now - lastAt < 150) return;
     last = m; lastAt = now; ctl.aEdge = ctl.bEdge = false;
-    if (ws?.readyState === 1) ws.send(m);
+    if (ws?.readyState === 1) { ws.send(JSON.stringify({ ...msg, q: ++order })); setup.view.sent?.(order, msg, sentAt); }
   }
 
   // ---------- Zeichenschleife ----------
@@ -252,16 +284,19 @@ export function runGame<S extends { over: boolean }>(setup: Setup<S>): void {
   function loop(now: number): void {
     requestAnimationFrame(loop);
     const dt = Math.min(0.1, (now - before) / 1000), ratio = Math.min(2, devicePixelRatio || 1), w = innerWidth, h = innerHeight;
+    meter.frame(now, now - before);
     before = now;
     if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(h * ratio)) { canvas.width = Math.round(w * ratio); canvas.height = Math.round(h * ratio); }
     g.setTransform(ratio, 0, 0, ratio, 0, 0);
     g.clearRect(0, 0, w, h);
     sendInput(now);
-    if (!a || !b) return;
+    const t = lobby?.running ? play.advance(performance.now(), reached) : null;
+    if (t === null || !play.a || !play.b) return;
     // Hochformat: Spielfeld oben, Daumen unten
     const tall = h > w && !pads.hidden;
-    setup.view.draw(g, { x: 0, y: 0, w, h: tall ? h - Math.min(h * 0.4, 300) : h }, a, b, Math.min(1.15, (now - at) / Math.max(16, gap)), dt);
+    setup.view.draw(g, { x: 0, y: 0, w, h: tall ? h - Math.min(h * 0.4, 300) : h }, play.a.s, play.b.s, t, dt);
   }
+  $("#meter").hidden = !meter.on;
   requestAnimationFrame(loop);
   (window as any).kit = { ctl, send, get lobby() { return lobby; }, get snap() { return b; } };
   if (/^[A-Z0-9]{4}$/.test(room) && (watch || name)) enter(room); else { if (!/^[A-Z0-9]{4}$/.test(room)) room = ""; watch ? enter(random(4, "ABCDEFGHJKLMNPQRSTUVWXYZ23456789")) : door(); }
