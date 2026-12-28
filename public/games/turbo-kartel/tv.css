@@ -76,3 +76,10 @@ body.race #tools:hover, body.race #tools:focus-within { opacity: 1; }
 body.lite .view > * { text-shadow: 0 2px 0 #0c0a1acc; }
 body.lite .cells b, body.lite .slot { transition: none; box-shadow: none; }
 body.lite #center { text-shadow: 0 .03em 0 #0c0a1a; }
+
+/* Hochformat, etwa ein Tablet: Menü über die ganze Breite oben, QR-Code unten */
+@media (max-aspect-ratio: 1/1) {
+  .panel { top: 3vh; transform: none; width: 92vw; max-height: 66vh; }
+  h1 { font-size: clamp(44px, 15vw, 132px); margin-bottom: 2vh; }
+  #join { bottom: 7vh; }
+}
