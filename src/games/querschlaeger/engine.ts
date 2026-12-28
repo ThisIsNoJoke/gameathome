@@ -303,7 +303,7 @@ export class Querschlaeger implements Match {
     const r = (v: number) => Math.round(v * 100) / 100, ev = this.events, board = this.changed ? { g: this.cells.join("") } : {};
     this.events = []; this.changed = false;
     return {
-      ...board, tm: r(this.time < 0 ? this.time : Math.max(0, this.limit - this.time)), sc: this.mode === "leben" ? [this.lives(0), this.lives(1)] : this.score, over: this.over, win: this.winner,
+      ...board, tm: r(this.time < 0 ? this.time : Math.max(0, this.limit - this.time)), sc: this.mode === "leben" ? [this.lives(0), this.lives(1)] : [...this.score], over: this.over, win: this.winner,
       p: this.tanks.map((t) => [r(t.x), r(t.y), r(t.dir), r(t.aim), t.alive ? t.hp : 0, t.safe > 0 ? 1 : 0, t.shield ? 1 : 0, t.turbo > 0 ? 1 : 0, t.hidden ? 1 : 0, t.shot, t.ammo, t.kills, t.deaths, t.alive || t.out ? 0 : r(t.back), t.out ? 1 : 0]),
       b: this.shells.map((s) => [s.id, r(s.x), r(s.y), s.kind, this.team(s.owner), r(Math.atan2(s.vy, s.vx))]),
       i: this.pads.flatMap((p) => (p.item ? [p.c, p.item] : [])), ev,

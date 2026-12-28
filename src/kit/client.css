@@ -108,3 +108,4 @@ dialog a { min-height: 40px; display: grid; place-items: center; }
   .team li button:not(.dot) { min-width: 36px; padding: 4px 6px; font-size: 14px; }
   .lobby footer .go { justify-self: stretch; }
 }
+#meter { position: fixed; left: 50%; top: 34px; translate: -50% 0; padding: 3px 10px; border-radius: 8px; background: rgba(8,12,18,.72); color: #dfeaf0; font: 600 11px/1.4 system-ui, sans-serif; white-space: nowrap; pointer-events: none; z-index: 5; }

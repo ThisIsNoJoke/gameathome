@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { patch } from "../src/kit/delta";
 import type { Level, Seat } from "../src/kit/rooms";
 import type { Conn } from "../src/games/types";
 import { GEAR, gearPrice, gearValue, HULLS, START_GOLD, TICK_RATE, TOWER } from "../src/games/breitseite/defs";
@@ -11,6 +12,9 @@ const seats = (bots: Level[]): Seat[] => bots.map((bot, i) => ({ pid: bot ? null
 const make = (bots: Level[] = [0, 0], map = "strassen", time = "12") => new Breitseite(seats(bots), { map, time }, rng(5));
 const run = (g: Breitseite, s: number) => { for (let i = 0; i < s * TICK_RATE && !g.over; i++) g.step(); };
 const events = (g: Breitseite) => (g.snapshot() as Snap).ev;
+
+/** Stand, wie ihn ein Handy aus den Nachrichten zusammensetzt */
+const state = (got: any[]) => got.reduce((s, m) => (m.t === "s" ? m.s : m.t === "d" ? patch(s, m.d) : s), null) as Snap;
 
 test("Karten: gespiegelt fair, Fahrrinnen frei von Inseln und Türmen, Türme erreichbar", () => {
   for (const m of MAPS) {
@@ -215,9 +219,9 @@ test("Über den Raum: beitreten, starten, einkaufen", () => {
   game.open(c); game.message(c, JSON.stringify({ t: "start" }));
   for (let i = 0; i < 70; i++) game.tick();
   game.message(c, JSON.stringify({ t: "in", gear: 6 })); game.tick();
-  const you = got.filter((m) => m.t === "lobby").at(-1).you, last = got.at(-1);
-  expect(last.t).toBe("s");
-  expect(last.p[you].sl).toEqual([1, 61]);
+  const you = got.filter((m) => m.t === "lobby").at(-1).you;
+  expect(got.at(-1).t).toBe("d");
+  expect(state(got).p[you].sl).toEqual([1, 61]);
   game.close(c);
 });
 
@@ -260,7 +264,7 @@ test("Aufstellung: Die Karte bestimmt die Zahl der Teams, alle werden gleichmä�
   say({ t: "team", team: 4 }); expect(lobby().seats[lobby().you].team).toBe(0);
   say({ t: "set", key: "map", v: "dreispitz" }); expect(sizes()).toEqual([3, 3, 3]);
   say({ t: "start" }); game.tick();
-  expect(got.at(-1).f.length).toBe(3 + 12);
+  expect(state(got).f.length).toBe(3 + 12);
   say({ t: "lobby" });
   game.close(c);
 });
