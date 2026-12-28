@@ -5,38 +5,50 @@ import { COLORS } from "../defs";
 import { noise } from "../map";
 import type { Assets } from "./assets";
 import { FIRE_MAX, liteBlob, groundTones, liteGround, liteModel, liteParts, type LiteUniforms } from "./lite";
+import { hideTexture } from "./sculpt";
 import { beaconModel, BEAST_MODELS, chestModel, fireModel } from "./models";
 
 const PARTS = /* glsl */ `
-attribute vec2 aMat;
-attribute vec4 aPart;
+attribute vec2 aMat; // Struktur der Haut, Leuchten
+attribute vec4 aPart; // Drehpunkt (z: Kniehöhe oder Seite), Körperteil + Anteil
 attribute vec3 iTeam;
-attribute vec4 iAnim; // Schrittphase, Gehstärke, Zubeißen, Aufblitzen bei Treffern
+attribute vec4 iAnim; // Schrittphase, Gehstärke (Drache: Flug), Zubeißen, Aufblitzen bei Treffern
 varying vec2 vMat;
+varying vec3 vHide;
 varying float vBuild;
 varying vec3 vWorld;
-uniform float uBuilding;
-float partAngle(float k) {
-  float s = sin(iAnim.x), w = iAnim.y;
-  if (k == 1.) return s * .7 * w;
-  if (k == 2.) return -s * .7 * w;
-  if (k == 3.) return iAnim.z > 0. ? .55 * sin(iAnim.z * 6.) + .1 : sin(iAnim.x * .5) * .06;
-  if (k == 4.) return sin(iAnim.x * .7) * .15;
-  return 0.;
-}
 vec2 rot2(vec2 v, float a) { float c = cos(a), s = sin(a); return vec2(c * v.x - s * v.y, s * v.x + c * v.y); }
+void animate(inout vec3 p, inout vec3 n) {
+  float k = floor(aPart.w + .001), wt = min(1., (aPart.w - k) / .98), ph = iAnim.x, w = iAnim.y;
+  vec3 q = p, m = n;
+  if (k < .5) return;
+  if (k < 2.5) { // Läufe: Schwung aus der Schulter, beim Vorsetzen knickt das Knie
+    float t = ph + (k > 1.5 ? 3.1416 : 0.), knee = smoothstep(aPart.z * 1.25, aPart.z * .8, p.y), b = -max(0., cos(t)) * .95 * w * knee, a = sin(t) * .55 * w;
+    q.xy = vec2(aPart.x, aPart.z) + rot2(q.xy - vec2(aPart.x, aPart.z), b);
+    q.xy = aPart.xy + rot2(q.xy - aPart.xy, a); m.xy = rot2(m.xy, a + b);
+  } else if (k < 3.5) {
+    float a = iAnim.z > 0. ? .42 * sin(iAnim.z * 6.) + .06 : sin(ph * .5) * .05;
+    q.xy = aPart.xy + rot2(q.xy - aPart.xy, a); m.xy = rot2(m.xy, a);
+  } else if (k < 4.5) {
+    float far = aPart.x - p.x, a = sin(ph * .7 - far * 1.1) * .16;
+    q.xz = aPart.xz + rot2(q.xz - aPart.xz, a * min(1.6, .4 + far)); m.xz = rot2(m.xz, a);
+  } else if (k < 6.5) { // Flügel: biegen sich nach außen durch, am Boden halb angelegt
+    float sd = k < 5.5 ? 1. : -1., far = abs(p.z - aPart.z), a = mix(.62 + sin(ph * .4) * .05 - far * .1, sin(ph) * .5 + sin(ph - 1.1) * .13 * far + .1, w);
+    vec2 r = vec2((p.z - aPart.z) * sd * mix(.6, 1., w), p.y - aPart.y);
+    r = rot2(r, a); q.z = aPart.z + r.x * sd; q.y = aPart.y + r.y; q.x -= (1. - w) * far * .28;
+    vec2 e = rot2(vec2(m.z * sd, m.y), a); m.z = e.x * sd; m.y = e.y;
+  } else {
+    float a = -.85 * w + sin(ph + aPart.x * 2. + sign(p.z) * 1.57) * .22 * (1. - w);
+    q.xy = aPart.xy + rot2(q.xy - aPart.xy, a); m.xy = rot2(m.xy, a);
+  }
+  p = mix(p, q, wt); n = normalize(mix(n, m, wt));
+}
+vec3 hideUv() { return vec3(position.x * 1.15, (position.y + position.z) * 1.9, aMat.x); }
 `;
-const PART_NORMAL = /* glsl */ `
-if (uBuilding < .5) objectNormal.xy = rot2(objectNormal.xy, partAngle(floor(aPart.w + .5)));
-`;
-const PART_POS = /* glsl */ `
-vBuild = 1.;
-if (uBuilding < .5) {
-  float k = floor(aPart.w + .5);
-  transformed.xy = aPart.xy + rot2(transformed.xy - aPart.xy, partAngle(k));
-  transformed.y += abs(sin(iAnim.x)) * .05 * iAnim.y;
-} else if (iAnim.x < 1.) vBuild = iAnim.x * iAnim.y - transformed.y + .15;
-`;
+const PART_NORMAL = "{ vec3 pp = position; animate(pp, objectNormal); }";
+const PART_POS = "vBuild = 1.; { vec3 nn = vec3(0., 1., 0.); animate(transformed, nn); } vHide = hideUv();";
+/** Fell oder Schuppen aus der gemeinsamen Struktur-Textur */
+const HIDE = "{ vec4 hd = texture2D(uHide, vHide.xy); diffuseColor.rgb *= vHide.z >= 0. ? mix(1., .45 + hd.r * 1.1, min(1., vHide.z)) : .5 + hd.g * .85; }";
 
 /** Für alle Oberflächen gleich: ziehende Wolkenschatten, Dunst in der Ferne, Nebel des Krieges */
 const MOOD = /* glsl */ `
@@ -178,9 +190,10 @@ export class ModelBatch {
 
 export type Uniforms = LiteUniforms;
 
-function patch(mat: THREE.Material, u: Uniforms, o: { building?: boolean; plain?: boolean }): void {
+const hide = hideTexture();
+function patch(mat: THREE.Material, u: Uniforms, o: { plain?: boolean }): void {
   mat.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, u, { uBuilding: { value: o.building ? 1 : 0 } });
+    Object.assign(s.uniforms, u, { uHide: { value: hide } });
     const isDepth = s.vertexShader.includes("vHighPrecisionZW");
     if (o.plain) {
       s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vWorld;")
@@ -189,11 +202,11 @@ function patch(mat: THREE.Material, u: Uniforms, o: { building?: boolean; plain?
       s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\n" + PARTS)
         .replace("#include <beginnormal_vertex>", "#include <beginnormal_vertex>\n" + (isDepth ? "" : PART_NORMAL))
         .replace("#include <begin_vertex>", "#include <begin_vertex>\n" + PART_POS)
-        .replace("#include <color_vertex>", "vColor.rgb = mix(mix(color, iTeam * (.35 + .65 * dot(color, vec3(.333))), aMat.x), vec3(1.), max(iAnim.w, 0.));\nvMat = aMat;")
+        .replace("#include <color_vertex>", "vColor.rgb = mix(color * iTeam, vec3(1.), max(iAnim.w, 0.));\nvMat = aMat;")
         .replace("#include <project_vertex>", "#include <project_vertex>\nvWorld = (modelMatrix * instanceMatrix * vec4(transformed, 1.)).xyz;");
     }
     s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>
-      varying vec3 vWorld; ${o.plain ? "" : "varying vec2 vMat; varying float vBuild;"}
+      varying vec3 vWorld; ${o.plain ? "" : "varying vec2 vMat; varying float vBuild; varying vec3 vHide; uniform sampler2D uHide;"}
       uniform sampler2D uFog; uniform float uSize, uFogOn, uTime; uniform vec4 uHaze;`);
     if (isDepth) {
       if (!o.plain) s.fragmentShader = s.fragmentShader.replace("#include <clipping_planes_fragment>", "if (vBuild < 0.) discard;");
@@ -201,6 +214,7 @@ function patch(mat: THREE.Material, u: Uniforms, o: { building?: boolean; plain?
     }
     if (!o.plain) {
       s.fragmentShader = s.fragmentShader.replace("#include <clipping_planes_fragment>", "if (vBuild < 0.) discard;")
+        .replace("#include <color_fragment>", "#include <color_fragment>\n" + HIDE)
         .replace("#include <emissivemap_fragment>", "totalEmissiveRadiance += vColor.rgb * vMat.y;");
     }
     s.fragmentShader = s.fragmentShader.replace("#include <opaque_fragment>", "#include <opaque_fragment>\n" + MOOD);
@@ -263,7 +277,8 @@ export class Scene {
   renderer: THREE.WebGLRenderer;
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(32, 1, 1, 220);
-  u: Uniforms = { uFog: { value: null }, uSize: { value: 64 }, uFogOn: { value: 1 }, uTime: { value: 0 }, uHaze: { value: new THREE.Vector4(0.36, 0.43, 0.55, 0) }, uSunC: { value: new THREE.Color() }, uSkyC: { value: new THREE.Color() }, uGndC: { value: new THREE.Color() }, uFire: { value: FIRE_MAX }, uGlow: { value: new THREE.Vector3() } };
+  u: Uniforms = { uFog: { value: null }, uSize: { value: 64 }, uFogOn: { value: 1 }, uTime: { value: 0 }, uHaze: { value: new THREE.Vector4(0.36, 0.43, 0.55, 0) }, uSunC: { value: new THREE.Color() }, uSkyC: { value: new THREE.Color() }, uGndC: { value: new THREE.Color() }, uFire: { value: FIRE_MAX }, uGlow: { value: new THREE.Vector3() }, uBig: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) } };
+  private bigN = 0;
   private a!: Assets;
   private models: Record<string, ModelBatch> = {};
   private things: Record<string, Batch> = {};
@@ -302,7 +317,7 @@ export class Scene {
   private snow: THREE.Points;
   private rings: THREE.InstancedMesh; private ringN = 0;
   private bars: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>;
-  private discs: THREE.InstancedMesh;
+  private discs: THREE.InstancedMesh; private warns: THREE.InstancedMesh; private warnN = 0;
   private yaw = Math.PI / 4;
   shake = 0;
 
@@ -328,9 +343,9 @@ export class Scene {
     this.uMat = new THREE.MeshLambertMaterial({ vertexColors: true });
     this.uDepth = new THREE.MeshDepthMaterial();
     patch(this.uMat, this.u, {}); patch(this.uDepth, this.u, {});
-    this.liteMat = liteParts(this.u, PARTS, PART_POS, PART_NORMAL);
+    this.liteMat = liteParts(this.u, hide, PARTS, PART_POS, PART_NORMAL);
 
-    for (const [k, m] of Object.entries(BEAST_MODELS)) this.things[k] = this.batch(m().build(), 60);
+    for (const [k, m] of Object.entries(BEAST_MODELS)) this.things[k] = this.batch(m().build(), k === "dragon" ? 2 : 60);
     this.things.fire = this.batch(fireModel().build(), 40);
     this.things.beacon = this.batch(beaconModel().build(), 8);
     this.things.chest = this.batch(chestModel(false).build(), 30);
@@ -369,7 +384,10 @@ export class Scene {
       return im;
     };
     this.rings = flat(new THREE.RingGeometry(0.86, 1, 28).rotateX(-Math.PI / 2), 0.95, 200);
-    this.discs = flat(new THREE.CircleGeometry(1, 40).rotateX(-Math.PI / 2), 0.3, 8);
+    this.discs = flat(new THREE.CircleGeometry(1, 40).rotateX(-Math.PI / 2), 0.3, 24);
+    this.warns = flat(new THREE.RingGeometry(0.93, 1, 44).rotateX(-Math.PI / 2), 0.95, 24);
+    // Warnflächen müssen immer ganz zu sehen sein, auch wo das Gelände höher liegt
+    for (const m of [this.discs, this.warns]) (m.material as THREE.Material).depthTest = false;
     this.blobs = flat(new THREE.CircleGeometry(1, 14).rotateX(-Math.PI / 2), 0.34, 160); this.blobs.material = liteBlob(); this.blobs.renderOrder = 0;
 
     // Lebensbalken
@@ -661,7 +679,7 @@ export class Scene {
   beginFrame(): void {
     for (const k in this.models) if (!STILL.test(k)) this.models[k].begin();
     for (const k in this.things) this.things[k].begin();
-    this.ringN = 0; this.blobN = 0; this.discN = 0; this.barN = 0;
+    this.ringN = 0; this.blobN = 0; this.bigN = 0; for (const b of this.u.uBig.value) b.w = 0; this.discN = 0; this.warnN = 0; this.barN = 0;
   }
   private discN = 0; private barN = 0;
   private mat4 = new THREE.Matrix4();
@@ -680,11 +698,22 @@ export class Scene {
     this.qt.setFromEuler(this.eu.set(0, -dir, Math.PI / 2, "YXZ"));
     this.models[name].addMatrix(this.mat4.compose(this.v3.set(x + Math.cos(dir) * 0.6, y + 0.22, z + Math.sin(dir) * 0.6), this.qt, this.big), this.teams[color], start, start);
   }
-  beast(kind: string, x: number, z: number, dir: number, phase: number, walk: number, bite: number, flash: number, s = 1): void { this.blob(x, z, (kind === "hare" ? 0.3 : kind === "bear" || kind === "boss" ? 0.95 : 0.6) * s); this.things[kind].add(x, this.height(x, z), z, -dir, s, this.white, phase, walk, bite, flash); }
+  beast(kind: string, x: number, z: number, dir: number, phase: number, walk: number, bite: number, flash: number, s = 1, lift = 0): void { 
+    const r = (kind === "hare" ? 0.3 : kind === "bear" || kind === "boss" ? 0.95 : kind === "dragon" ? 2.2 : 0.6) * s;
+    // Große Tiere: Schatten im Boden selbst, sonst schneidet das Gelände ihn an. In der Luft wandert er von der Sonne weg.
+    if (r > 0.9 && this.bigN < 4) this.u.uBig.value[this.bigN++].set(x + lift * 0.6, z - lift * 0.9, r * 1.1, 0.55 / (1 + lift * 0.12)); else this.blob(x, z, r);
+     this.things[kind].add(x, this.height(x, z) + lift, z, -dir, s, this.white, phase, walk, bite, flash); }
   thing(kind: string, x: number, z: number, ry: number, s = 1): void { this.things[kind].add(x, this.height(x, z), z, ry, s, this.white, 0, 0, 0, 0); }
   model(name: string, x: number, z: number, ry: number, s = 1, len = s): void { if (name !== "w1_wall") this.blob(x + 0.2, z - 0.2, name === "w1_post" ? 0.5 : name === "tower" ? 1.2 : 1.9); this.models[name].add(x, this.height(x, z) - 0.06, z, ry, s, this.white, 1, 9, 0, 0, s, len); }
-  private blob(x: number, z: number, r: number): void { if (this.lite) this.flat(this.blobs, this.blobN++, x, this.height(x, z) + 0.06, z, r * 1.25, r * 1.25, "#05080c"); }
+  private blob(x: number, z: number, r: number): void { 
+    if (!this.lite || this.blobN >= this.blobs.instanceMatrix.count) return;
+    // An den Hang gelegt, damit das Gelände ihn nicht anschneidet
+    const e = this.mat4.makeScale(r * 1.25, 1, r * 1.25).setPosition(x, this.height(x, z) + 0.1, z).elements;
+    e[1] = (this.height(x + r, z) - this.height(x - r, z)) * 0.625; e[9] = (this.height(x, z + r) - this.height(x, z - r)) * 0.625;
+    this.blobs.setMatrixAt(this.blobN++, this.mat4);
+  }
   ring(x: number, z: number, r: number, color: string): void { this.flat(this.rings, this.ringN++, x, this.height(x, z) + 0.07, z, r, r, color); }
+  warn(x: number, z: number, r: number, fill: number): void { const c = "#ff3b20"; this.disc(x, z, r * fill, c); this.flat(this.warns, this.warnN++, x, this.height(x, z) + 0.12, z, r, r, c); }
   disc(x: number, z: number, r: number, color: string): void { this.flat(this.discs, this.discN++, x, this.height(x, z) + 0.12, z, r, r, color); }
   private flat(im: THREE.InstancedMesh, i: number, x: number, y: number, z: number, sx: number, sz: number, color: string): void {
     if (i >= im.instanceMatrix.count) return;
@@ -845,7 +874,7 @@ export class Scene {
     this.fillNodes();
     for (const k in this.models) if (!STILL.test(k)) this.models[k].end();
     for (const k in this.things) this.things[k].end();
-    for (const [im, n] of [[this.rings, this.ringN], [this.discs, this.discN], [this.blobs, this.blobN]] as [THREE.InstancedMesh, number][]) {
+    for (const [im, n] of [[this.rings, this.ringN], [this.discs, this.discN], [this.warns, this.warnN], [this.blobs, this.blobN]] as [THREE.InstancedMesh, number][]) {
       im.count = Math.min(n, im.instanceMatrix.count); im.visible = n > 0;
       if (n) { im.instanceMatrix.needsUpdate = true; im.instanceColor!.needsUpdate = true; }
     }

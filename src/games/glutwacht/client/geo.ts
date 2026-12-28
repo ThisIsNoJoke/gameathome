@@ -1,11 +1,12 @@
 // client/geo.ts — kleiner Baukasten: Grundformen zu einem Modell verschmelzen, Rundes bleibt weich.
-// Jeder Eckpunkt trägt Farbe, Teamfarben-Anteil, Leuchten und ein Körperteil (für Animationen im Shader).
+// Jeder Eckpunkt trägt Farbe, Haut-Struktur, Leuchten und ein Körperteil (für Animationen im Shader).
 import * as THREE from "three";
+import type { Skin } from "./sculpt";
 
 export const enum Part {
-  Body = 0, LegA = 1, LegB = 2, Head = 3, Tail = 4,
+  Body = 0, LegA = 1, LegB = 2, Head = 3, Tail = 4, WingR = 5, WingL = 6, Claw = 7,
 }
-export type Opt = { team?: number; glow?: number; part?: Part; pivot?: [number, number, number]; rot?: [number, number, number]; s?: [number, number, number]; jitter?: number };
+export type Opt = { /** Struktur der Haut: über 0 Fell, unter 0 Schuppen */ hide?: number; glow?: number; part?: Part; pivot?: [number, number, number]; rot?: [number, number, number]; s?: [number, number, number]; jitter?: number };
 
 const c = new THREE.Color();
 const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
@@ -16,6 +17,7 @@ export class Model {
   private mat: number[] = [];
   private part: number[] = [];
   private nrm: number[] = [];
+  private idx: number[] = [];
 
   add(g: THREE.BufferGeometry, color: string, x = 0, y = 0, z = 0, o: Opt = {}): this {
     const flat = g.index ? g.toNonIndexed() : g;
@@ -26,24 +28,39 @@ export class Model {
     const v = new THREE.Vector3();
     c.set(color);
     let shade = 1;
+    const first = this.pos.length / 3;
+    for (let i = 0; i < p.count; i++) this.idx.push(first + i);
     for (let i = 0; i < p.count; i++) {
       v.fromBufferAttribute(p, i).applyMatrix4(m);
       if (o.jitter && i % 3 === 0) shade = 1 + (Math.sin(i * 12.9 + x * 7 + z * 3) * 0.5) * o.jitter;
       this.pos.push(v.x, v.y, v.z);
       this.col.push(c.r * shade, c.g * shade, c.b * shade);
-      this.mat.push(o.team ?? 0, o.glow ?? 0);
+      this.mat.push(o.hide ?? 0, o.glow ?? 0);
       v.fromBufferAttribute(nr, i).applyMatrix3(nm).normalize();
       this.nrm.push(v.x, v.y, v.z);
       const pv = o.pivot ?? [0, 0, 0];
-      this.part.push(pv[0], pv[1], pv[2], o.part ?? 0);
+      this.part.push(pv[0], pv[1], pv[2], o.part ? o.part + 0.98 : 0);
     }
     return this;
   }
 
+  /** Gegossene Haut aus sculpt.ts */
+  skin(s: Skin, hide: number): this {
+    const first = this.pos.length / 3, n = s.pos.length / 3;
+    for (const i of s.idx) this.idx.push(first + i);
+    for (const [to, from] of [[this.pos, s.pos], [this.col, s.col], [this.nrm, s.nrm], [this.part, s.part]]) for (const v of from) to.push(v);
+    for (let i = 0; i < n; i++) this.mat.push(hide, 0);
+    return this;
+  }
+  /** Stab zwischen zwei Punkten */
+  rod(a: number[], b: number[], ra: number, rb: number, color: string, o: Opt = {}): this {
+    const d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]), l = d.length(), t = new THREE.Euler().setFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.divideScalar(l)));
+    return this.add(new THREE.CylinderGeometry(rb, ra, l, 7, 5), color, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2, { ...o, rot: [t.x, t.y, t.z] });
+  }
   box(w: number, h: number, d: number, color: string, x: number, y: number, z: number, o?: Opt): this { return this.add(new THREE.BoxGeometry(w, h, d), color, x, y, z, o); }
   cyl(r0: number, r1: number, h: number, n: number, color: string, x: number, y: number, z: number, o?: Opt): this { return this.add(new THREE.CylinderGeometry(r0, r1, h, n), color, x, y, z, o); }
   cone(r: number, h: number, n: number, color: string, x: number, y: number, z: number, o?: Opt): this { return this.add(new THREE.ConeGeometry(r, h, n), color, x, y, z, o); }
-  ball(r: number, color: string, x: number, y: number, z: number, o?: Opt): this { return this.add(new THREE.SphereGeometry(r, 14, 10), color, x, y, z, o); }
+  ball(r: number, color: string, x: number, y: number, z: number, o?: Opt): this { return this.add(new THREE.SphereGeometry(r, r < 0.07 ? 8 : 12, r < 0.07 ? 6 : 8), color, x, y, z, o); }
   rock(r: number, color: string, x: number, y: number, z: number, o?: Opt): this { return this.add(new THREE.DodecahedronGeometry(r, 0), color, x, y, z, o); }
 
   build(): THREE.BufferGeometry {
@@ -53,6 +70,7 @@ export class Model {
     g.setAttribute("aMat", new THREE.Float32BufferAttribute(this.mat, 2));
     g.setAttribute("aPart", new THREE.Float32BufferAttribute(this.part, 4));
     g.setAttribute("normal", new THREE.Float32BufferAttribute(this.nrm, 3));
+    g.setIndex(this.idx);
     return g;
   }
 }

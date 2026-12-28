@@ -60,7 +60,7 @@ export function startTv(room: string, pid: string): void {
   let lobby: LobbyMsg | null = null, world: WorldMsg | null = null, a: StateMsg | null = null, b: StateMsg | null = null, at = 0, gap = 50, ready = false, qr = "", url = "";
   let demo = false, vis = new Uint8Array(1), explored = new Uint8Array(1), names: { name: string; color: number }[] = [];
   const people = new Map<number, Mover>(), beasts = new Map<number, Mover>();
-  let stomp: { x: number; y: number; r: number; t: number; dur: number } | null = null;
+  let marks: { x: number; y: number; r: number; t: number; dur: number }[] = [], flyby: { x: number; y: number; t: number } | null = null;
 
   const send = connect({ room, pid, watch: "1" }, (m) => {
     if (m.t === "lobby") { lobby = m; if (!m.running) { world = a = b = null; if (ready && !demo) showDemo(); } show(); }
@@ -99,7 +99,7 @@ export function startTv(room: string, pid: string): void {
     scene.loadMap(w.size, w.terrain, w.sites, w.nodes.map(([id, t]) => [id, t, id % w.size, Math.floor(id / w.size)]), w.seed, w.explored);
     vis = new Uint8Array(w.size * w.size);
     explored = Uint8Array.from(w.explored, (c) => Number(c));
-    people.clear(); beasts.clear(); stomp = null;
+    people.clear(); beasts.clear(); marks = []; flyby = null;
     $("#news").innerHTML = "";
     scene.target.set(w.sites[0].x, 0, w.sites[0].y);
     chart.reset(w);
@@ -117,7 +117,7 @@ export function startTv(room: string, pid: string): void {
       const best = (k: "wood" | "food" | "stone" | "kills" | "saves") => Math.max(1, ...b!.result!.map((r) => r[k]));
       const cell = (v: number, k: Parameters<typeof best>[0]) => `<td class="${v === best(k) ? "top" : ""}">${v}</td>`;
       $("#lobby").innerHTML = `<div class="end"><h1>${over === "won" ? "Die Wildnis gehört euch" : "Die letzte Glut ist erloschen"}</h1>
-        <p>${over === "won" ? "Der Urbär ist besiegt und alle Leuchtfeuer brennen." : "Beim nächsten Mal: mehr Holz ans Feuer und eng zusammenbleiben."} Tag ${b.day}, ${Math.round(b.k / TICK_RATE / 60)} Minuten, ${b.seen} % der Karte entdeckt.</p>
+        <p>${over === "won" ? "Urbär und Drache sind besiegt, alle Leuchtfeuer brennen." : "Beim nächsten Mal: mehr Holz ans Feuer und eng zusammenbleiben."} Tag ${b.day}, ${Math.round(b.k / TICK_RATE / 60)} Minuten, ${b.seen} % der Karte entdeckt.</p>
         <table><tr><th></th><th>Holz</th><th>Nahrung</th><th>Stein</th><th>Tiere besiegt</th><th>Aufgeholfen</th></tr>${b.result.map((r) => `<tr><th><i style="background:${COLORS[r.color]}"></i>${esc(r.name)}</th>${cell(r.wood, "wood")}${cell(r.food, "food")}${cell(r.stone, "stone")}${cell(r.kills, "kills")}${cell(r.saves, "saves")}</tr>`).join("")}</table>
         <p class="soft">${esc(l.people.find((p) => p.on)?.name ?? "Jemand")} kann am Handy gleich neu starten.</p></div>`;
       return;
@@ -184,8 +184,15 @@ export function startTv(room: string, pid: string): void {
       case "build": case "crack": scene.burst(x, y, 8, [0.6, 0.45, 0.3], 0.8); break;
       case "crash": scene.burst(x, y, 26, [0.5, 0.38, 0.26], 1.7); scene.shake = 0.15; break;
       case "lit": scene.burst(x, y, 70, [1, 0.62, 0.2], 3, 1.8); scene.shake = 0.25; break;
-      case "warn": stomp = { x, y, r: Number(e), t: 0, dur: Number(n) }; break;
-      case "stomp": stomp = null; scene.shake = 0.5; for (let i = 0; i < 40; i++) { const w = (i / 40) * 6.283; scene.puff(x + Math.cos(w) * 1.5, scene.height(x, y) + 0.2, y + Math.sin(w) * 1.5, { vx: Math.cos(w) * 5, vz: Math.sin(w) * 5, vy: 1, max: 0.7, size: 0.45, r: 0.9, g: 0.94, b: 1, a: 0.8 }); } break;
+      case "warn": marks.push({ x, y, r: Number(e), t: 0, dur: Number(n) }); break;
+      case "flyby": flyby = { x, y, t: 0 }; break;
+      case "frost": {
+        const r = Number(e), y0 = scene.height(x, y), few = scene.lite ? 12 : 26;
+        marks = marks.filter((q) => Math.hypot(q.x - x, q.y - y) > 0.3); scene.shake = Math.max(scene.shake, 0.18);
+        for (let i = 0; i < few; i++) { const w = Math.random() * 6.283, g = Math.sqrt(Math.random()) * r; scene.puff(x + Math.cos(w) * g, y0 + 0.15, y + Math.sin(w) * g, { vx: Math.cos(w) * 1.6, vz: Math.sin(w) * 1.6, vy: 1.6 + Math.random() * 2.6, max: 0.5 + Math.random() * 0.5, size: 0.3 + Math.random() * 0.5, r: 0.62, g: 0.86, b: 1, a: 0.75 }); }
+        break;
+      }
+      case "stomp": marks = marks.filter((q) => Math.hypot(q.x - x, q.y - y) > 0.6); scene.shake = 0.5; for (let i = 0; i < 40; i++) { const w = (i / 40) * 6.283; scene.puff(x + Math.cos(w) * 1.5, scene.height(x, y) + 0.2, y + Math.sin(w) * 1.5, { vx: Math.cos(w) * 5, vz: Math.sin(w) * 5, vy: 1, max: 0.7, size: 0.45, r: 0.9, g: 0.94, b: 1, a: 0.8 }); } break;
       case "roar": scene.shake = 0.4; break;
       case "out": float("Feuer erloschen", x, y, "schlecht"); for (let i = 0; i < 6; i++) scene.smoke(x, scene.height(x, y) + 0.4, y); break;
     }
@@ -198,17 +205,17 @@ export function startTv(room: string, pid: string): void {
     set("#hud .stock", m.stock.map((n, i) => `<span title="${GOOD_NAMES[GOODS[i]]}">${GOOD_ICONS[i]}<b>${n}</b></span>`).join("") + `<span class="ember" title="Glut">${FLAME}<b>${m.embers}</b></span>`);
     const done = m.si.filter((s, i) => world!.sites[i].kind === 1 && s[0]).length, all = world!.sites.filter((s) => s.kind === 1).length;
     set("#hud .time b", m.boss ? "Die letzte Nacht" : `Tag ${m.day}${m.storm ? ", Schneesturm" : m.night ? ", Nacht" : m.clock > DAY - 20 ? ", es dämmert" : ""}`);
-    set("#hud .time p", m.boss ? "Besiegt den Urbären" : `Leuchtfeuer ${done} von ${all}`);
+    set("#hud .time p", m.boss ? m.boss > 1 ? "Besiegt den Frostdrachen" : "Besiegt den Urbären" : `Leuchtfeuer ${done} von ${all}`);
     $("#hud .day").style.setProperty("--day", (DAY / (DAY + NIGHT)) * 100 + "%");
     $("#hud .day i").style.left = (m.boss ? 98 : (m.clock / (DAY + NIGHT)) * 100) + "%";
     set("#hud .party", m.pl.map(([id, , , , hp, warm, food, , down]) => {
       const p = names[id] ?? b?.result?.[id];
       return `<li class="${down ? "down" : ""}" style="--c:${COLORS[p?.color ?? 0]}"><b>${esc(p?.name ?? "")}</b>${down ? `<em>Am Boden, noch ${down} s</em>` : `<div class="mini ${hp < 30 ? "low" : ""}">${HEART}<i style="--v:${hp}%;--k:#ef5a4c"></i></div><div class="mini ${warm < 30 ? "low" : ""}">${WARM}<i style="--v:${warm}%;--k:#ff9a4a"></i></div><div class="mini ${food < 30 ? "low" : ""}">${GOOD_ICONS[1]}<i style="--v:${food}%;--k:#8fbf5a"></i></div>`}</li>`;
     }).join(""));
-    const boss = m.be.find((q) => BEAST_KEYS[q[1]] === "boss");
+    const boss = m.be.find((q) => BEAST_KEYS[q[1]] === "boss" || BEAST_KEYS[q[1]] === "dragon");
     $("#hud .boss").hidden = !boss;
     $("#hud").classList.toggle("fight", !!boss);
-    if (boss) $("#hud .boss i").style.width = boss[5] * 100 + "%";
+    if (boss) { $("#hud .boss i").style.width = boss[5] * 100 + "%"; set("#hud .boss b", BEASTS[BEAST_KEYS[boss[1]]].name); }
     set(".map figcaption", `${m.seen} % entdeckt`);
   }
 
@@ -323,7 +330,7 @@ export function startTv(room: string, pid: string): void {
     if (show.length) {
       const u = (u0 + u1) / 2, v = (v0 + v1) / 2, k = Math.min(1, dt * 2.6);
       scene.target.x += ((u + v) / 2 - scene.target.x) * k; scene.target.z += ((v - u) / 2 + 0.6 - scene.target.z) * k;
-      const need = Math.max(17, 12 + (u1 - u0) * Math.SQRT1_2 * 1.15 / Math.max(1, scene.camera.aspect / 1.4), 12 + (v1 - v0) * Math.SQRT1_2 * 1.75, B.boss ? 25 : 0);
+      const need = Math.max(17, 12 + (u1 - u0) * Math.SQRT1_2 * 1.15 / Math.max(1, scene.camera.aspect / 1.4), 12 + (v1 - v0) * Math.SQRT1_2 * 1.75, B.boss > 1 ? 27 : B.boss ? 25 : 0);
       scene.dist += (need - scene.dist) * Math.min(1, dt * 1.4);
     }
 
@@ -351,6 +358,7 @@ export function startTv(room: string, pid: string): void {
     if (B.k % 10 === 0) scene.wearChanged();
     // Tiere
     for (const p of B.be) {
+      if (BEAST_KEYS[p[1]] === "dragon") { dragon(A.be.find((q) => q[0] === p[0]) ?? p, p, t, dt, now, sec); continue; }
       const o = A.be.find((q) => q[0] === p[0]) ?? p, x = mix(o[2], p[2], t), y = mix(o[3], p[3], t), kind = BEAST_KEYS[p[1]], boss = kind === "boss";
       const q = track(beasts, p[0], x, y, p[4], p[6], dt, now, kind === "bear" ? 3.6 : boss ? 2.2 : kind === "hare" ? 9 : 5.2), bite = p[6] === 1 ? Math.min(1, (now - q.since) / 450) : 0;
       scene.beast(kind, x, y, q.dir, q.phase + (q.walk < 0.05 ? sec * 0.8 : 0), q.walk, bite, q.flash * 0.75, boss ? 1.75 : 1.12);
@@ -358,7 +366,13 @@ export function startTv(room: string, pid: string): void {
       if (p[6] === 2 && Math.random() < dt * 30) scene.puff(x, scene.height(x, y) + 0.2, y, { vy: 1, max: 0.6, size: 0.3, r: 0.95, g: 0.97, b: 1, a: 0.7 });
     }
     for (const list of [people, beasts]) for (const [id, q] of list) if (now - q.seen > 1500) list.delete(id);
-    if (stomp) { stomp.t += dt; const f = Math.min(1, stomp.t / stomp.dur); scene.disc(stomp.x, stomp.y, stomp.r * f, "#ff3b20"); scene.ring(stomp.x, stomp.y, stomp.r, "#ff3b20"); if (stomp.t > stomp.dur + 0.3) stomp = null; }
+    marks = marks.filter((m) => (m.t += dt) < m.dur + 0.3);
+    for (const m of marks) scene.warn(m.x, m.y, m.r, Math.min(1, m.t / m.dur));
+    if (flyby) {
+      // Vorbote: einmal quer über das Bild
+      flyby.t += dt; const f = flyby.t / 4.5, g = (f - 0.5) * 44;
+      if (f > 1) flyby = null; else scene.beast("dragon", flyby.x + g * 0.94, flyby.y + g * 0.34, 0.347, sec * 5.5, 1, 0, 0, 1.15, 6);
+    }
 
     // Bauten und Orte
     const lights: { x: number; z: number; y: number; power: number }[] = [];
@@ -399,6 +413,14 @@ export function startTv(room: string, pid: string): void {
     if (now - chartAt > (scene.lite ? 400 : 120)) { chartAt = now; chart.draw(B, sec); }
   }
   let storm = 0, chartAt = 0;
+  function dragon(o: StateMsg["be"][number], p: StateMsg["be"][number], t: number, dt: number, now: number, sec: number): void {
+    const x = mix(o[2], p[2], t), y = mix(o[3], p[3], t), air = Math.max(0, mix(o[7], p[7], t)), breath = p[6] === 3, q = track(beasts, p[0], x, y, p[4], p[6], dt, now, 1.6), up = smooth(air * 1.6);
+    const bite = p[6] === 1 ? Math.min(1, (now - q.since) / 700) : breath ? 0.12 + Math.sin(sec * 30) * 0.02 : 0, lift = air * 4.4 + (air > 0.5 ? Math.sin(sec * 5.5 - 0.8) * 0.18 : 0), S = 1.15;
+    scene.beast("dragon", x, y, q.dir, up > 0.02 ? sec * (p[7] < 1 ? 9 : 5.5) : sec * 1.2 + q.phase, up, bite, q.flash * 0.6, S, lift);
+    // Frost aus dem Maul: am Boden als Strahl, sonst als kalter Hauch
+    const cx = Math.cos(q.dir), cz = Math.sin(q.dir), mx = x + cx * 3.2 * S, mz = y + cz * 3.2 * S, my = scene.height(x, y) + 2.55 * S + lift, power = breath ? smooth((now - q.since) / 1000) : 0;
+    for (let n = dt * (breath ? 20 + power * 90 : 5) * (scene.lite ? 0.5 : 1); n > 0; n--) if (Math.random() < n) { const v = breath ? 3 + power * 9 : 0.6, w = q.dir + (Math.random() - 0.5) * (breath ? 0.35 : 1); scene.puff(mx, my, mz, { vx: Math.cos(w) * v, vz: Math.sin(w) * v, vy: breath ? -2.6 * power : -0.2, max: breath ? 0.75 : 0.9, size: 0.16, grow: breath ? 1.1 : 0.25, r: 0.66, g: 0.88, b: 1, a: breath ? 0.6 : 0.3 }); }
+  }
 
   // ---------- Namen und Wegweiser ----------
   const pool = (box: HTMLElement, cls: string) => { const els: HTMLElement[] = []; let n = 0; return { begin() { n = 0; }, next() { let e = els[n]; if (!e) { e = document.createElement("div"); e.className = cls; box.append(e); els.push(e); } n++; e.hidden = false; return e; }, end() { for (let i = n; i < els.length; i++) els[i].hidden = true; } }; };

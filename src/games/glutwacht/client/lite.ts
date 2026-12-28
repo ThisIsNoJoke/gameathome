@@ -4,7 +4,7 @@ import * as THREE from "three";
 import type { Assets } from "./assets";
 
 /** Kartentextur, ein Bildpunkt pro Feld: R Nebel, G Feuerschein, B Trampelpfad, A Baumschatten */
-export type LiteUniforms = { uFog: { value: THREE.Texture | null }; uSize: { value: number }; uFogOn: { value: number }; uTime: { value: number }; uHaze: { value: THREE.Vector4 }; uSunC: { value: THREE.Color }; uSkyC: { value: THREE.Color }; uGndC: { value: THREE.Color }; uFire: { value: number }; uGlow: { value: THREE.Vector3 } };
+export type LiteUniforms = { uFog: { value: THREE.Texture | null }; uSize: { value: number }; uFogOn: { value: number }; uTime: { value: number }; uHaze: { value: THREE.Vector4 }; uSunC: { value: THREE.Color }; uSkyC: { value: THREE.Color }; uGndC: { value: THREE.Color }; uFire: { value: number }; uGlow: { value: THREE.Vector3 }; /** Große Schatten: x, z, Radius, Stärke */ uBig: { value: THREE.Vector4[] } };
 export const FIRE_MAX = 12;
 
 const LIGHT = /* glsl */ `
@@ -78,9 +78,9 @@ export function liteModel(a: Assets, name: string, arr: "big" | "small", u: Lite
 }
 
 /** Tiere, Feuerstellen, Kisten: bunte Flächen ohne Textur */
-export function liteParts(u: LiteUniforms, parts: string, pos: string, normal: string): THREE.Material {
+export function liteParts(u: LiteUniforms, hide: THREE.Texture, parts: string, pos: string, normal: string): THREE.Material {
   return new THREE.ShaderMaterial({
-    vertexColors: true, uniforms: { ...u, uBuilding: { value: 0 } },
+    vertexColors: true, uniforms: { ...u, uHide: { value: hide } },
     vertexShader: /* glsl */ `${LIGHT}\n${parts}
       void main() {
         vec3 transformed = position, objectNormal = normal;
@@ -89,12 +89,11 @@ export function liteParts(u: LiteUniforms, parts: string, pos: string, normal: s
         vec3 p = (instanceMatrix * vec4(transformed, 1.)).xyz, n = normalize(mat3(instanceMatrix) * objectNormal);
         gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.);
         vec4 t = textureLod(uFog, instanceMatrix[3].xz / uSize, 0.);
-        vec3 c = mix(mix(color.rgb, iTeam * (.35 + .65 * dot(color.rgb, vec3(.333))), aMat.x), vec3(1.), max(iAnim.w, 0.));
+        vec3 c = mix(color.rgb * iTeam, vec3(1.), max(iAnim.w, 0.));
         vMul = c * (daylight(p, n, 0.) + firelight(t.g) * 1.3 + aMat.y);
         mist(p, t.r);
-        vMul += vAdd;
       }`,
-    fragmentShader: `varying mediump vec3 vMul; ${TONE}\nvoid main() { gl_FragColor = vec4(tone(vMul), 1.); }`,
+    fragmentShader: `varying mediump vec3 vMul; varying mediump vec3 vAdd; varying highp vec3 vHide; uniform mediump sampler2D uHide; ${TONE}\nvoid main() { mediump vec4 h = texture2D(uHide, vHide.xy); mediump float k = vHide.z >= 0. ? mix(1., .45 + h.r * 1.1, min(1., vHide.z)) : .5 + h.g * .85; gl_FragColor = vec4(tone(vMul * k + vAdd), 1.); }`,
   });
 }
 
@@ -123,11 +122,14 @@ export function liteGround(a: Assets, u: LiteUniforms, tones: THREE.Color[]): TH
   return new THREE.ShaderMaterial({
     uniforms: { ...u, uGround: { value: a.tex.ground }, uSlush: { value: tones[6] ?? tones[0] }, uLum: { value: new THREE.Vector2(lum(tones[0]), lum(tones[4])) } },
     vertexShader: /* glsl */ `${LIGHT}
-      attribute vec4 aOther; varying mediump vec4 vOther; varying highp vec4 vUv4; varying highp vec2 vMap; varying mediump vec3 vSun;
+      attribute vec4 aOther; uniform vec4 uBig[4]; varying mediump vec4 vOther; varying highp vec4 vUv4; varying highp vec2 vMap; varying mediump vec3 vSun;
       void main() {
         gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.);
         vMap = position.xz / uSize; vUv4 = vec4(position.xz * .19, mat2(.8, -.6, .6, .8) * position.xz * .19); vOther = aOther;
         vMul = daylight(position, normal, 1.); vSun = daylight(position, normal, 0.) - vMul;
+        float big = 1.;
+        for (int i = 0; i < 4; i++) big *= 1. - uBig[i].w * smoothstep(1.35, .3, distance(position.xz, uBig[i].xy) / max(uBig[i].z, .01));
+        vMul *= big; vSun *= big * big;
         float hz = min(1., smoothstep(26., 95., distance(position, cameraPosition)) * .6 + uHaze.a);
         vAdd = uHaze.rgb * hz; vMul *= 1. - hz; vSun *= 1. - hz;
       }`,
