@@ -1,6 +1,6 @@
 // src/games/fingerfarben/room.ts — Ein Raum mit allen Blättern. Merkt sich Striche, keine Pixel.
 import type { Conn } from "../types";
-import { COLORS, ERASER, H, MAX_REGION, MAX_SHEET, MAX_STROKE, RAINBOW, SHEETS, SIZES, UNDO_WINDOW, W, type ServerMsg, type SheetId, type Stroke } from "./shared";
+import { COLORS, ERASER, FREE, H, MAX_REGION, MAX_SHEET, MAX_STROKE, RAINBOW, SHEETS, SIZES, UNDO_WINDOW, W, type ServerMsg, type SheetId, type Stroke } from "./shared";
 
 type Kept = Stroke & { pid: string; by: Conn };
 type Sheet = { strokes: Kept[]; numbers: number; playing: boolean };
@@ -105,7 +105,7 @@ export class Room {
     if (!v || typeof v !== "object") return;
     const q = v as Record<string, unknown>, pts = points(q.pts, MAX_STROKE);
     if (!pts || typeof q.id !== "string" || !/^[a-z0-9]{4,12}-\d{1,9}$/.test(q.id)) return;
-    if (!int(q.tex, 0, ERASER) || !int(q.color, 0, RAINBOW) || !int(q.size, 0, SIZES.length - 1) || !int(q.region, -1, MAX_REGION)) return;
+    if (!int(q.tex, 0, ERASER) || !int(q.color, 0, RAINBOW) || !int(q.size, 0, SIZES.length - 1) || !int(q.region, FREE, MAX_REGION)) return;
     // Nach einem Funkloch schickt das Tablet angefangene Striche noch einmal ganz
     const old = sheet.strokes.findIndex((s) => s.id === q.id);
     if (old >= 0 && sheet.strokes[old].pid !== c.pid) return;

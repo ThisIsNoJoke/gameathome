@@ -1,5 +1,5 @@
 // src/games/fingerfarben/client/main.ts — Malen mit allen Fingern, Verbindung und Werkzeuge
-import { COLORS, ERASER, H, RAINBOW, SHEETS, SIZES, TEXTURES, W, type ClientMsg, type ServerMsg, type SheetId, type Stroke } from "../shared";
+import { COLORS, ERASER, FREE, H, RAINBOW, SHEETS, SIZES, TEXTURES, W, type ClientMsg, type ServerMsg, type SheetId, type Stroke } from "../shared";
 import type { Conn } from "../../types";
 import { Room } from "../room";
 import { Alive } from "./alive";
@@ -20,6 +20,8 @@ const ICON = {
   sheets: svg(`<rect x="7" y="3" width="14" height="14" rx="2"/><path d="M17 17v4H3V7h4M10 13l3-3 2 2 3-4"/>`),
   lock: svg(`<rect x="5" y="11" width="14" height="10" rx="2"/><path class="shut" d="M8 11V7a4 4 0 0 1 8 0v4"/><path class="free" d="M8 11V7a4 4 0 0 1 7.500-2"/>`),
   wand: svg(`<path d="m4 20 10-10M12 8l4 4M17 2v4M15 4h4M20 10v4M18 12h4M8 3v3M6.500 4.500h3"/>`),
+  inside: svg(`<path d="M7 9c2-2 2 7 4 5s1-8 3-7 1 9 3 7" stroke="#e5322d" stroke-width="3"/><circle cx="12" cy="12" r="9.500"/>`),
+  across: svg(`<circle cx="12" cy="12" r="7"/><path d="M2 8c4-6 3 13 7 8s1-14 5-12 0 16 4 14 2-8 4-9" stroke="#e5322d" stroke-width="3"/>`),
   eraser: svg(`<path d="m4 15 9-9a2 2 0 0 1 3 0l4 4a2 2 0 0 1 0 3l-7 7H8zM9 10l7 7M8 20h13"/>`),
 };
 const hand = (x: number, y: number, s: number, palm: string) => `<g transform="translate(${x} ${y}) scale(${s})">${[[22, 46, "#ff8a1f"], [38, 26, "#ffd21f"], [58, 21, "#9bd32c"], [76, 32, "#2f7de0"], [86, 60, "#f56bb0"]].map(([cx, cy, c]) => `<circle cx="${cx}" cy="${cy}" r="9" fill="${c}"/>`).join("")}<path d="M36 70c0-16 10-25 22-25s20 9 20 22-10 21-22 21-20-6-20-18z" fill="${palm}"/></g>`;
@@ -36,6 +38,7 @@ const app = document.createElement("div");
 app.id = "app";
 app.innerHTML = `
   <nav id="inks" aria-label="Farben">${[...COLORS.map((_, i) => i), RAINBOW, MIXED].map((c) => `<button data-color="${c}" aria-label="${c === RAINBOW ? "Regenbogen" : c === MIXED ? "Jeder Finger eine andere Farbe" : `Farbe ${c + 1}`}" style="${c < RAINBOW ? `background:${COLORS[c]}` : ""}"></button>`).join("")}
+    <button data-free="0" class="tool" aria-label="In den Formen malen">${ICON.inside}</button><button data-free="1" class="tool" aria-label="Frei über alles malen">${ICON.across}</button>
     <button data-sheets class="tool" aria-label="Bild aussuchen">${ICON.sheets}</button><button data-lock class="tool" aria-label="Für Erwachsene: gedrückt halten">${ICON.lock}</button></nav>
   <main id="board"><div id="sheet"></div></main>
   <nav id="kit" aria-label="Muster und Pinsel">${TEXTURES.map((t, i) => `<button data-tex="${i}" aria-label="${t}"></button>`).join("")}
@@ -54,10 +57,10 @@ const alive = new Alive();
 sheetBox.append(...paper.layers, ...alive.layers);
 
 // ---------- Werkzeuge ----------
-let color = 0, tex = 0, size = 1;
+let color = 0, tex = 0, size = 1, free = store.get("ff-free") === "1";
 function tools(): void {
-  for (const b of app.querySelectorAll<HTMLElement>("[data-color],[data-tex],[data-size]")) {
-    const d = b.dataset, on = d.color ? +d.color === color && tex !== ERASER : d.tex ? +d.tex === tex : +d.size! === size;
+  for (const b of app.querySelectorAll<HTMLElement>("[data-color],[data-tex],[data-size],[data-free]")) {
+    const d = b.dataset, on = d.color ? +d.color === color && tex !== ERASER : d.tex ? +d.tex === tex : d.free ? (d.free === "1") === free : +d.size! === size;
     b.setAttribute("aria-pressed", String(on));
     if (d.tex && +d.tex !== ERASER) {
       const c = document.createElement("canvas"), g = c.getContext("2d")!;
@@ -74,6 +77,7 @@ function press(b: HTMLElement): void {
   if (d.color) { color = +d.color; if (tex === ERASER) tex = 0; tools(); }
   else if (d.tex) { tex = +d.tex; tools(); }
   else if (d.size) { size = +d.size; tools(); }
+  else if (d.free) { free = d.free === "1"; store.set("ff-free", d.free); tools(); }
   else if ("undo" in d) { flush(); send({ t: "undo" }); } // erst das Strichende melden, sonst trifft es den vorletzten
   else if ("play" in d) {
     // Sofort sperren, nicht erst nach der Antwort: Kinder tippen schneller
@@ -143,6 +147,7 @@ function play(on: boolean): void {
 }
 /** Neues Blatt aufgeschlagen: Figuren weg */
 function fresh(): void {
+  document.body.classList.toggle("blank", !PICTURES[paper.sheet].areas.length);
   playing = false;
   show++;
   ready();
@@ -285,9 +290,9 @@ const place = (e: PointerEvent): [number, number] => [Math.round((e.clientX - bo
 
 function begin(id: number, x: number, y: number, like?: Stroke): void {
   const used = new Set([...fingers.values()].map((s) => s.color));
-  const free = COLORS.map((_, i) => i).filter((i) => !used.has(i)), pool = free.length ? free : COLORS.map((_, i) => i);
+  const unused = COLORS.map((_, i) => i).filter((i) => !used.has(i)), pool = unused.length ? unused : COLORS.map((_, i) => i);
   const s: Stroke = {
-    id: `${nonce}-${next++}`, tex, size, color: color === MIXED ? pool[Math.floor(Math.random() * pool.length)] : color, region: paper.region(x, y),
+    id: `${nonce}-${next++}`, tex, size, color: color === MIXED ? pool[Math.floor(Math.random() * pool.length)] : color, region: free ? FREE : paper.region(x, y),
     ...(like && { tex: like.tex, size: like.size, color: like.color, region: like.region }), pts: [x, y], done: false,
   };
   fingers.set(id, s);
@@ -335,4 +340,5 @@ requestAnimationFrame(function frame(now) {
   requestAnimationFrame(frame);
 });
 tools();
+fresh();
 connect();

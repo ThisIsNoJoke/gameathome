@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { ACTORS } from "../src/games/fingerfarben/client/figures";
 import { PICTURES } from "../src/games/fingerfarben/client/pictures";
 import { Room } from "../src/games/fingerfarben/room";
-import { MAX_REGION, SHEETS, UNDO_WINDOW, type ServerMsg, type Stroke } from "../src/games/fingerfarben/shared";
+import { FREE, MAX_REGION, SHEETS, UNDO_WINDOW, type ServerMsg, type Stroke } from "../src/games/fingerfarben/shared";
 import type { Conn } from "../src/games/types";
 
 function table(max?: number) {
@@ -69,7 +69,7 @@ test("Nach einem Funkloch wird ein Strich ersetzt, nicht verdoppelt", () => {
 test("Unsinn vom Client wird verworfen, Koordinaten werden begrenzt", () => {
   const { tablet } = table(), a = tablet("anna");
   for (const bad of ["{", "null", "[]", { t: "begin" }, { t: "open", sheet: "constructor" }, { t: "more", id: "aaaa-9", pts: [1, 1] },
-    ...[{ pts: [1] }, { pts: ["a", 1] }, { pts: [null, 1] }, { tex: 99 }, { color: -1 }, { size: 1.5 }, { region: MAX_REGION + 1 }, { id: "<b>" }].map((m) => ({ t: "begin", stroke: { ...stroke("aaaa-1"), ...m } }))]) a.send(bad);
+    ...[{ pts: [1] }, { pts: ["a", 1] }, { pts: [null, 1] }, { tex: 99 }, { color: -1 }, { size: 1.5 }, { region: MAX_REGION + 1 }, { region: FREE - 1 }, { id: "<b>" }].map((m) => ({ t: "begin", stroke: { ...stroke("aaaa-1"), ...m } }))]) a.send(bad);
   a.send({ t: "begin", stroke: stroke("aaaa-1", { pts: [-9999, 9999.4] }) });
   expect(tablet("bennu").sheet().strokes).toMatchObject([{ id: "aaaa-1", pts: [-100, 1300] }]);
 });
@@ -139,4 +139,10 @@ test("Jede Figur verweist auf Formen, die es gibt, und jedes Ausmalbild wird leb
       for (const i of part.black ?? []) expect(p.black?.[i]).toBeString();
     }
   }
+});
+
+test("Freie Striche kommen bei den anderen auch als freie an", () => {
+  const { tablet } = table(), a = tablet("anna", "fisch"), b = tablet("bennu", "fisch");
+  a.send({ t: "begin", stroke: stroke("aaaa-1", { region: FREE }) });
+  expect(b.of("begin")[0].stroke.region).toBe(FREE);
 });

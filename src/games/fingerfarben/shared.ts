@@ -15,6 +15,8 @@ export type SheetId = (typeof SHEETS)[number];
 
 /** Obergrenze für die Fläche eines Ausmalbilds */
 export const MAX_REGION = 60;
+/** Strich darf über alle Linien */
+export const FREE = -2;
 /** Nur unter den letzten Strichen lässt sich etwas zurücknehmen, ältere backt der Browser ins Bild ein */
 export const UNDO_WINDOW = 40;
 /** Zahlen (x und y einzeln gezählt) je Strich und je Blatt */
@@ -25,7 +27,7 @@ export type Stroke = {
   tex: number;
   color: number;
   size: number;
-  /** Fläche des Ausmalbilds, in der der Strich bleibt; -1 = Hintergrund */
+  /** Fläche des Ausmalbilds, in der der Strich bleibt; -1 = Hintergrund, FREE = überall */
   region: number;
   /** x, y, x, y … */
   pts: number[];
