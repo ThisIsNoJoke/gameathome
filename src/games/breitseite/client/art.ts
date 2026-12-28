@@ -1,7 +1,7 @@
 // client/art.ts — alles Gezeichnete: Meer, Inseln, Festungen, Schiffe. Schiffe zeigen nach rechts, 1 Einheit = 1 Weltmaß
 import { shade } from "../../../kit/client";
 import { GEAR, HULLS } from "../defs";
-import type { SeaMap } from "../maps";
+import type { Land, SeaMap } from "../maps";
 import { GEAR_COLOR } from "./icons";
 
 export type G = CanvasRenderingContext2D;
@@ -9,9 +9,21 @@ export const disc = (g: G, x: number, y: number, r: number, c: string) => { g.fi
 export const box = (g: G, x: number, y: number, w: number, h: number, r: number, c: string) => { g.fillStyle = c; g.beginPath(); g.roundRect(x, y, w, h, r); g.fill(); };
 const hash = (x: number, y: number) => { const r = Math.sin(x * 127.1 + y * 311.7) * 43758.5; return r - Math.floor(r); };
 
-function blob(g: G, x: number, y: number, r: number, wobble = 0.09): void {
-  g.beginPath();
-  for (let k = 0; k <= 40; k++) { const a = (k / 40) * Math.PI * 2, q = r * (1 + wobble * (Math.sin(a * 3 + x) * 0.6 + Math.sin(a * 5 + y * 2) * 0.4)); g.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); }
+type Look = { water: string; dark: string; light: string; lane: string; shallow: string[]; surf: string; bank: string; bank2: string; ground: string; ground2: string };
+const LOOK: Record<Land, Look> = {
+  insel: { water: "#17728c", dark: "rgba(10,70,96,.16)", light: "rgba(70,170,180,.10)", lane: "rgba(190,240,235,.13)", shallow: ["#2f8f9b", "#54b3ab"], surf: "#e9f7ee", bank: "#ecd59a", bank2: "#d9bd7c", ground: "#6fae58", ground2: "#83c066" },
+  kueste: { water: "#1c6390", dark: "rgba(8,44,84,.17)", light: "rgba(90,170,210,.10)", lane: "rgba(200,230,250,.13)", shallow: ["#2f7fa6", "#4f9fb9"], surf: "#eef7f7", bank: "#d8ccae", bank2: "#a99a7b", ground: "#7f9f55", ground2: "#93b163" },
+  moor: { water: "#41584f", dark: "rgba(26,40,34,.22)", light: "rgba(120,140,90,.12)", lane: "rgba(205,220,180,.12)", shallow: ["#4f6750", "#5f7650"], surf: "#7d8a55", bank: "#5d4c33", bank2: "#4e4029", ground: "#5f7440", ground2: "#718549" },
+  fjord: { water: "#26576f", dark: "rgba(8,30,48,.2)", light: "rgba(140,190,210,.09)", lane: "rgba(210,235,245,.12)", shallow: ["#33697f", "#487f92"], surf: "#d5e6ec", bank: "#7c858c", bank2: "#666f77", ground: "#dfe8ec", ground2: "#f3f8fa" },
+};
+type Round = { x: number; y: number; r: number };
+/** Viele runde Stücke als eine Fläche: überlappende Teile ergeben eine durchgehende Küste */
+function land(g: G, list: Round[], size: (q: Round) => number, wobble: number, color: string): void {
+  g.fillStyle = color; g.beginPath();
+  for (const q of list) for (let k = 0; k <= 32; k++) {
+    const a = (k / 32) * Math.PI * 2, r = size(q) * (1 + wobble * (Math.sin(a * 3 + q.x) * 0.6 + Math.sin(a * 5 + q.y * 2) * 0.4)), x = q.x + Math.cos(a) * r, y = q.y + Math.sin(a) * r;
+    if (k) g.lineTo(x, y); else g.moveTo(x, y);
+  }
   g.fill();
 }
 function palm(g: G, x: number, y: number, s: number): void {
@@ -22,21 +34,104 @@ function palm(g: G, x: number, y: number, s: number): void {
   }
   disc(g, x, y, 0.13 * s, "#7a5230");
 }
+/** Nadelbaum von oben: Sterne übereinander, im Fjord mit Schnee */
+function pine(g: G, x: number, y: number, s: number, snow: boolean): void {
+  disc(g, x + 0.22 * s, y + 0.28 * s, 0.7 * s, "rgba(16,34,30,.28)");
+  for (const [r, c] of [[0.8, "#244f3a"], [0.56, snow ? "#a9c6c6" : "#2f6847"], [0.3, snow ? "#eef6f7" : "#438257"]] as const) {
+    g.fillStyle = c; g.beginPath();
+    for (let k = 0; k < 16; k++) { const a = (k / 16) * 6.283 + x, q = r * s * (k % 2 ? 0.68 : 1); g.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); }
+    g.fill();
+  }
+}
+function leafy(g: G, x: number, y: number, s: number): void {
+  disc(g, x + 0.2 * s, y + 0.26 * s, 0.7 * s, "rgba(20,40,20,.26)");
+  for (let k = 0; k < 5; k++) disc(g, x + Math.cos(k * 1.26 + x) * 0.34 * s, y + Math.sin(k * 1.26 + x) * 0.34 * s, 0.42 * s, k % 2 ? "#4d8040" : "#5a914a");
+  disc(g, x - 0.1 * s, y - 0.12 * s, 0.34 * s, "#70a659");
+}
+/** Kahler Moorbaum */
+function snag(g: G, x: number, y: number, s: number): void {
+  for (const [dx, c] of [[0.16, "rgba(18,24,18,.35)"], [0, "#8b7f68"]] as const) {
+    g.strokeStyle = c; g.lineCap = "round";
+    for (let k = 0; k < 6; k++) { const a = k * 1.05 + x, u = x + dx + Math.cos(a) * 0.55 * s, v = y + dx + Math.sin(a) * 0.55 * s; g.lineWidth = 0.11 * s; g.beginPath(); g.moveTo(x + dx, y + dx); g.lineTo(u, v); g.stroke(); g.lineWidth = 0.05 * s; for (const f of [-0.5, 0.5]) { g.beginPath(); g.moveTo(u, v); g.lineTo(u + Math.cos(a + f) * 0.38 * s, v + Math.sin(a + f) * 0.38 * s); g.stroke(); } }
+  }
+}
+function reeds(g: G, x: number, y: number, n: number): void {
+  g.lineCap = "round";
+  for (let k = 0; k < n; k++) { const u = x + (hash(k, x) - 0.5) * 1.3, v = y + (hash(y, k) - 0.5) * 0.9, l = 0.4 + hash(u, v) * 0.35; g.strokeStyle = k % 3 ? "#93a05a" : "#b0ab66"; g.lineWidth = 0.07; g.beginPath(); g.moveTo(u, v); g.lineTo(u + 0.12, v - l); g.stroke(); if (k % 3 === 0) { g.strokeStyle = "#6a4526"; g.lineWidth = 0.13; g.beginPath(); g.moveTo(u + 0.1, v - l + 0.05); g.lineTo(u + 0.13, v - l - 0.16); g.stroke(); } }
+}
+function lily(g: G, x: number, y: number, r: number): void {
+  g.fillStyle = "#7f9c52"; g.beginPath(); g.moveTo(x, y); g.arc(x, y, r, x, x + 5.7); g.fill();
+  if (hash(x, y) > 0.72) for (let k = 0; k < 5; k++) disc(g, x + Math.cos(k * 1.26) * 0.09, y + Math.sin(k * 1.26) * 0.09, 0.075, "#f2dbe6");
+}
+function rock(g: G, x: number, y: number, r: number, a = "#9aa3a0", b = "#bcc5c0"): void { disc(g, x + 0.08, y + 0.1, r * 1.13, "rgba(40,50,50,.3)"); disc(g, x, y, r, a); disc(g, x - r * 0.23, y - r * 0.27, r * 0.57, b); }
+function cottage(g: G, x: number, y: number, roof: string): void {
+  g.save(); g.translate(x, y); g.rotate((hash(x, y) - 0.5) * 0.8); g.fillStyle = "rgba(20,30,20,.28)"; g.fillRect(-0.62, -0.4, 1.5, 1.05);
+  g.fillStyle = shade(roof, 0.12); g.fillRect(-0.75, -0.5, 1.5, 0.5); g.fillStyle = shade(roof, -0.2); g.fillRect(-0.75, 0, 1.5, 0.5); g.fillStyle = "#e7ddc8"; g.fillRect(0.3, -0.36, 0.22, 0.22); g.restore();
+}
 
 /** Unbewegter Hintergrund */
-export function sea(g: G, m: SeaMap, lanes = true): void {
-  g.fillStyle = "#17728c"; g.fillRect(-9, -9, m.w + 18, m.h + 18);
-  for (let k = 0; k < m.w * 1.2; k++) { g.fillStyle = k % 2 ? "rgba(10,70,96,.16)" : "rgba(70,170,180,.10)"; blob(g, hash(k, 1) * m.w, hash(2, k) * m.h, 2 + hash(k, k) * 5, 0.3); }
-  if (lanes) { g.strokeStyle = "rgba(190,240,235,.13)"; g.lineWidth = 3.4; g.lineCap = g.lineJoin = "round"; for (const l of m.lanes) { g.beginPath(); for (const p of l.pts) g.lineTo(p.x, p.y); g.stroke(); } }
-  const isles = [...m.isles, ...m.towers.map((t) => ({ x: t.x, y: t.y, r: 1.55 })), ...m.harbors.map((h) => ({ x: h.x, y: h.y, r: 4.1 }))];
-  for (const [grow, c] of [[1.9, "rgba(60,170,170,.35)"], [1.1, "rgba(110,205,190,.5)"], [0.35, "#e9f7ee"], [0.12, "#ecd59a"]] as const) { g.fillStyle = c; for (const q of isles) blob(g, q.x, q.y, q.r + grow); }
-  for (const q of m.isles) { g.fillStyle = "#d9bd7c"; blob(g, q.x, q.y, q.r * 0.86); }
-  for (const q of m.isles) { g.fillStyle = "#6fae58"; blob(g, q.x, q.y, q.r * 0.74, 0.14); }
-  for (const q of m.isles) { g.fillStyle = "#83c066"; blob(g, q.x - q.r * 0.08, q.y - q.r * 0.1, q.r * 0.52, 0.18); }
-  for (const q of m.isles) {
-    for (let k = 0; k < q.r * 1.6; k++) { const a = hash(k, q.x) * 6.3, d = q.r * (0.15 + hash(q.y, k) * 0.55); palm(g, q.x + Math.cos(a) * d, q.y + Math.sin(a) * d, 0.7 + hash(k, q.r) * 0.5); }
-    for (let k = 0; k < 3; k++) { const a = hash(q.y, k + 9) * 6.3; disc(g, q.x + Math.cos(a) * q.r * 0.93 + 0.08, q.y + Math.sin(a) * q.r * 0.93 + 0.1, 0.34, "rgba(40,50,50,.3)"); disc(g, q.x + Math.cos(a) * q.r * 0.93, q.y + Math.sin(a) * q.r * 0.93, 0.3, "#9aa3a0"); disc(g, q.x + Math.cos(a) * q.r * 0.93 - 0.07, q.y + Math.sin(a) * q.r * 0.93 - 0.08, 0.17, "#bcc5c0"); }
+export function sea(g: G, m: SeaMap): void {
+  const c = LOOK[m.land], M = 6;
+  g.fillStyle = c.water; g.fillRect(-9, -9, m.w + 18, m.h + 18);
+  for (let k = 0; k < m.w * 1.2; k++) land(g, [{ x: hash(k, 1) * m.w, y: hash(2, k) * m.h, r: 2 + hash(k, k) * 5 }], (q) => q.r, 0.3, k % 2 ? c.dark : c.light);
+  g.strokeStyle = c.lane; g.lineWidth = 3.4; g.lineCap = g.lineJoin = "round"; for (const l of m.lanes) { g.beginPath(); for (const p of l.pts) g.lineTo(p.x, p.y); g.stroke(); }
+  // Morast
+  if (m.mud.length) { land(g, m.mud, (q) => q.r + 0.4, 0.14, "#5b5a3c"); land(g, m.mud, (q) => q.r, 0.16, "#6a5f3c"); for (const q of m.mud) for (let k = 0; k < q.r * 5; k++) { const a = hash(k, q.x) * 6.3, d = q.r * Math.sqrt(hash(q.y, k)) * 0.95; disc(g, q.x + Math.cos(a) * d, q.y + Math.sin(a) * d, 0.1 + hash(k, k) * 0.2, k % 3 ? "rgba(48,44,28,.5)" : "rgba(160,150,100,.35)"); } }
+  const small = [...m.towers.map((t) => ({ x: t.x, y: t.y, r: 1.55 })), ...m.harbors.map((h) => ({ x: h.x, y: h.y, r: 4.1 }))], all = [...m.isles, ...small];
+  land(g, all, (q) => q.r + 1.9, 0.07, c.shallow[0]); land(g, all, (q) => q.r + 1.1, 0.07, c.shallow[1]); land(g, all, (q) => q.r + 0.35, 0.07, c.surf); land(g, all, (q) => q.r + 0.1, 0.07, c.bank);
+  land(g, m.isles, (q) => q.r - Math.min(0.75, q.r * 0.14), 0.07, c.bank2); land(g, m.isles, (q) => q.r - Math.min(1.2, q.r * 0.25), 0.1, c.ground); land(g, m.isles, (q) => q.r - Math.min(2.6, q.r * 0.5), 0.14, c.ground2);
+  // Bewuchs: gleichmäßig über das Land gestreut, egal aus wie vielen Stücken es besteht
+  const inland = (x: number, y: number) => { let d = -9; for (const q of m.isles) d = Math.max(d, q.r - Math.hypot(q.x - x, q.y - y)); return d; };
+  const spots: { x: number; y: number; d: number; n: number }[] = [], step = 1.5;
+  for (let v = -M; v < m.h + M; v += step) for (let u = -M; u < m.w + M; u += step) { const x = u + hash(u, v) * step, y = v + hash(v, u) * step, d = inland(x, y); if (d > -1.6) spots.push({ x, y, d, n: hash(x, y) }); }
+  for (const { x, y, d, n } of spots) {
+    const s = 0.7 + hash(y, x) * 0.45;
+    if (m.land === "moor") {
+      if (d < -0.5) { if (n > 0.55) lily(g, x, y, 0.2 + n * 0.16); }
+      else if (d < 0.7) { if (n > 0.35) reeds(g, x, y, 7); }
+      else if (n > 0.86) snag(g, x, y, s * 1.2); else if (n > 0.62) leafy(g, x, y, s * 0.75); else if (n < 0.3) reeds(g, x, y, 5); else if (n < 0.36) disc(g, x, y, 0.5, "#3f5a55");
+      continue;
+    }
+    if (d > 0 && d < 0.6 && n > 0.72) { rock(g, x, y, 0.22 + s * 0.12, m.land === "fjord" ? "#6d777f" : undefined, m.land === "fjord" ? "#eef4f6" : undefined); continue; }
+    if (d < 1) continue;
+    if (m.land === "insel") { if (n > 0.55) palm(g, x, y, s); }
+    else if (m.land === "fjord") { if (d > 2.6 && n > 0.9) { rock(g, x, y, 0.75, "#8b959c", "#fff"); } else if (n > 0.6) pine(g, x, y, s, true); }
+    else if (d > 1.6 && n > 0.965) cottage(g, x, y, hash(x, 3) > 0.5 ? "#b5533c" : "#8a6a4a");
+    else if (n > 0.72) pine(g, x, y, s, false); else if (n > 0.5) leafy(g, x, y, s);
+    else if (n < 0.06 && d > 1.8) { g.save(); g.translate(x, y); g.rotate(n * 40); for (let k = 0; k < 4; k++) { g.fillStyle = k % 2 ? "#c9b765" : "#b8a552"; g.fillRect(-0.9, -0.7 + k * 0.35, 1.8, 0.35); } g.restore(); }
   }
+}
+/** Ziehende Nebelschwaden im Moor, über den Schiffen, aber dünn genug, um alles zu erkennen */
+export function mist(g: G, m: SeaMap, clock: number): void {
+  if (m.land !== "moor") return;
+  for (let k = 0; k < 16; k++) {
+    const x = ((k * 29.3 + clock * (0.5 + (k % 3) * 0.2)) % (m.w + 30)) - 15, y = (k * 17.9) % m.h + Math.sin(clock * 0.2 + k) * 1.5, r = 7 + (k % 4) * 2;
+    g.save(); g.translate(x, y); g.scale(1, 0.42); const f = g.createRadialGradient(0, 0, 0, 0, 0, r); f.addColorStop(0, "rgba(215,225,205,.2)"); f.addColorStop(1, "rgba(215,225,205,0)"); g.fillStyle = f; g.fillRect(-r, -r, r * 2, r * 2); g.restore();
+  }
+}
+
+export const QUEST_COLOR = ["#ffd34d", "#ff7d6b", "#e9b27a", "#ffa04a", "#c79bff"];
+/** Zeichen eines Nebenauftrags, etwa 1 Einheit groß: Truhe, Säbel, Paket, Flamme, Fangarm */
+export function questIcon(g: G, kind: number, c = "#fff"): void {
+  g.save(); g.fillStyle = g.strokeStyle = c; g.lineWidth = 0.13; g.lineCap = g.lineJoin = "round"; g.beginPath();
+  if (kind === 0) { g.roundRect(-0.42, -0.08, 0.84, 0.42, 0.05); g.fill(); g.beginPath(); g.arc(0, -0.14, 0.42, Math.PI, 0); g.fill(); g.fillStyle = "#4b2f1b"; g.fillRect(-0.09, -0.2, 0.18, 0.24); }
+  else if (kind === 1) { for (const q of [-1, 1]) { g.moveTo(-0.36 * q, 0.36); g.quadraticCurveTo(0.3 * q, 0.1, 0.34 * q, -0.4); g.moveTo(-0.4 * q, 0.12); g.lineTo(-0.12 * q, 0.4); } g.stroke(); }
+  else if (kind === 2) { g.roundRect(-0.38, -0.34, 0.76, 0.7, 0.05); g.fill(); g.strokeStyle = "#4b2f1b"; g.lineWidth = 0.08; g.beginPath(); g.moveTo(0, -0.34); g.lineTo(0, 0.36); g.moveTo(-0.38, -0.05); g.lineTo(0.38, -0.05); g.stroke(); }
+  else if (kind === 3) { g.moveTo(0, -0.48); g.bezierCurveTo(0.1, -0.2, 0.38, -0.1, 0.34, 0.16); g.bezierCurveTo(0.3, 0.5, -0.3, 0.5, -0.34, 0.16); g.bezierCurveTo(-0.34, -0.05, -0.16, -0.08, -0.16, -0.24); g.bezierCurveTo(0, -0.16, 0.02, -0.3, 0, -0.48); g.fill(); }
+  else { g.lineWidth = 0.17; g.moveTo(-0.3, 0.42); g.bezierCurveTo(-0.42, -0.1, 0.05, 0.1, 0.02, -0.18); g.bezierCurveTo(0, -0.44, 0.42, -0.44, 0.38, -0.12); g.stroke(); disc(g, -0.05, 0.2, 0.05, "#2b1f3a"); }
+  g.restore();
+}
+/** Was in der Bucht zu sehen ist, bevor jemand kommt */
+export function questSpot(g: G, kind: number, clock: number): void {
+  if (kind === 0) { g.save(); g.rotate(0.5); hullPath(g, 2.6, 1.05); g.fillStyle = "#3f2a1a"; g.fill(); g.save(); g.scale(0.84, 0.7); hullPath(g, 2.6, 1.05); g.fillStyle = "#6b4c30"; g.fill(); g.restore(); disc(g, 0.35, 0.05, 0.34, "#1d3b47"); g.strokeStyle = "#4b2f1b"; g.lineWidth = 0.12; g.beginPath(); g.moveTo(-0.5, 0); g.lineTo(0.1, -1.2); g.stroke(); g.restore(); for (let k = 0; k < 3; k++) disc(g, 0.2 + Math.cos(clock + k * 2) * 0.9, Math.sin(clock * 1.2 + k * 2) * 0.6, 0.09, "#ffd34d"); }
+  else if (kind === 2) for (const [x, y] of [[-0.6, 0], [0.45, -0.35], [0.3, 0.6]]) { const u = y + Math.sin(clock * 2 + x * 5) * 0.08; box(g, x - 0.42, u - 0.38, 0.84, 0.78, 0.06, "#5b3a20"); box(g, x - 0.38, u - 0.35, 0.76, 0.64, 0.05, "#c08d57"); g.fillStyle = "#e8523f"; g.fillRect(x - 0.38, u - 0.09, 0.76, 0.12); }
+  else if (kind === 3) { disc(g, 0, 0, 0.95, "#5b4a38"); disc(g, 0, 0, 0.78, "#8d8a80"); for (let k = 0; k < 6; k++) { g.save(); g.rotate(k * 1.05); box(g, -0.55, -0.09, 1.1, 0.18, 0.05, k % 2 ? "#6b4527" : "#7d5432"); g.restore(); } const f = 0.3 + Math.sin(clock * 9) * 0.05; disc(g, 0, 0, f, "#ff8a3c"); disc(g, 0, 0, f * 0.55, "#ffe08a"); }
+}
+export function kraken(g: G, clock: number): void {
+  g.lineCap = "round";
+  for (let k = 0; k < 8; k++) { const a = k * 0.785 + Math.sin(clock * 0.8 + k) * 0.25; for (const [w, c] of [[0.52, "#3d2560"], [0.36, "#8553b8"]] as const) { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.moveTo(Math.cos(a) * 0.7, Math.sin(a) * 0.7); g.quadraticCurveTo(Math.cos(a + 0.35) * 1.7, Math.sin(a + 0.35) * 1.7, Math.cos(a + Math.sin(clock * 1.7 + k * 2) * 0.35) * 2.5, Math.sin(a + Math.sin(clock * 1.7 + k * 2) * 0.35) * 2.5); g.stroke(); } }
+  disc(g, 0.12, 0.16, 1.25, "rgba(4,34,48,.35)"); disc(g, 0, 0, 1.2, "#4d2f78"); disc(g, -0.05, -0.08, 1.05, "#9660c9"); disc(g, -0.25, -0.35, 0.45, "#ae7bdc");
+  for (const q of [-1, 1]) { disc(g, q * 0.42, 0.38, 0.27, "#ffe9a0"); disc(g, q * 0.42, 0.43, 0.13, "#1b1026"); }
 }
 
 export function tower(g: G, x: number, y: number, c: string, hp: number, aim: number, kick: number): void {
@@ -124,15 +219,16 @@ export function hero(g: G, o: HeroLook, clock: number): void {
   if (o.iron) { hullPath(g, l * 1.12, w * 1.25); g.strokeStyle = "#e8f1f5"; g.lineWidth = 0.13; g.stroke(); g.fillStyle = "rgba(210,225,235,.3)"; g.fill(); }
   g.restore();
 }
-/** Kutter, Mörserboot, Galeone */
+/** Kutter, Mörserboot, Galeone, Pirat */
 export function troop(g: G, kind: number, c: string, dir: number): void {
-  const [l, w] = [[1.35, 0.6], [1.3, 0.75], [2.1, 1]][kind];
+  const [l, w] = [[1.35, 0.6], [1.3, 0.75], [2.1, 1], [1.7, 0.75]][kind];
   g.save(); g.translate(0.09, 0.13); g.rotate(dir); hullPath(g, l, w); g.fillStyle = "rgba(4,34,48,.35)"; g.fill(); g.restore();
   g.save(); g.rotate(dir);
   hullPath(g, l, w); g.fillStyle = "#4b2f1b"; g.fill();
   g.save(); g.scale(0.84, 0.72); hullPath(g, l, w); g.fillStyle = "#a9794a"; g.fill(); g.restore();
   if (kind === 1) { box(g, -l * 0.42, -w * 0.38, l * 0.3, w * 0.76, 0.05, c); disc(g, 0.12, 0, 0.22, "#23292d"); disc(g, 0.16, 0, 0.13, "#0f1214"); }
   else if (kind === 0) sail(g, 0.02, 0.4, 0.34, c);
+  else if (kind === 3) { sail(g, 0.05, 0.55, 0.4, c); disc(g, 0.2, 0, 0.12, "#f4efe4"); }
   else { sail(g, 0.42, 0.5, 0.34, c); sail(g, -0.25, 0.62, 0.38, c); for (const q of [-1, 1]) for (const k of [-0.5, 0, 0.35]) box(g, k, q * w * 0.4 - 0.05, 0.12, 0.1, 0.02, "#20262a"); }
   g.restore();
 }

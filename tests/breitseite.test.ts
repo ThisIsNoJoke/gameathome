@@ -14,7 +14,7 @@ const events = (g: Breitseite) => (g.snapshot() as Snap).ev;
 test("Karten: gespiegelt fair, Fahrrinnen frei von Inseln und Türmen, Türme erreichbar", () => {
   for (const m of MAPS) {
     expect(m.towers.filter((t) => t.team === 0).length).toBe(m.towers.filter((t) => t.team === 1).length);
-    for (const q of m.isles) expect(m.isles.some((o) => Math.abs(o.x - (m.w - q.x)) < 0.01 && o.y === q.y && o.r === q.r)).toBe(true);
+    for (const q of m.isles) expect(m.isles.some((o) => Math.abs(o.x - (m.w - q.x)) < 0.01 && Math.abs(o.y - q.y) < 0.01 && Math.abs(o.r - q.r) < 0.01)).toBe(true);
     m.lanes.forEach((l, k) => {
       for (let s = 0; s <= l.length; s += 0.5) {
         const p = laneAt(l, s);
@@ -23,6 +23,13 @@ test("Karten: gespiegelt fair, Fahrrinnen frei von Inseln und Türmen, Türme er
         expect(Math.abs(laneProgress(l, p.x, p.y) - s)).toBeLessThan(0.01);
       }
       for (const t of m.towers.filter((q) => q.lane === k)) { const p = laneAt(l, laneProgress(l, t.x, t.y)); expect(Math.hypot(p.x - t.x, p.y - t.y)).toBeLessThan(4.5); }
+    });
+    // Buchten: Platz für ein Schiff, freie Einfahrt von der nächsten Straße aus
+    expect(m.bays.length).toBeGreaterThan(1);
+    m.bays.forEach((b, k) => {
+      const spots = m.lanes.map((l) => laneAt(l, laneProgress(l, b.x, b.y))).sort((p, q) => Math.hypot(p.x - b.x, p.y - b.y) - Math.hypot(q.x - b.x, q.y - b.y)), from = spots[0];
+      for (let t = 0; t <= 1; t += 0.05) { const x = b.x + (from.x - b.x) * t, y = b.y + (from.y - b.y) * t; for (const q of m.isles) expect([m.id, k, t, Math.hypot(x - q.x, y - q.y) > q.r + 1.2]).toEqual([m.id, k, t, true]); }
+      expect([m.id, k, Math.hypot(from.x - b.x, from.y - b.y) > 5]).toEqual([m.id, k, true]);
     });
     for (const p of m.loot) for (const q of m.isles) expect(Math.hypot(p.x - q.x, p.y - q.y)).toBeGreaterThan(q.r + 0.7);
   }
@@ -138,11 +145,68 @@ for (const m of MAPS) test(`Ganze Partie auf ${m.name}: endet, niemand steckt in
     g.step();
     for (const e of events(g)) { if (e[0] === "s" && Number(e[1]) < HARBOR_ID) shots++; if (e[0] === "buy" || e[0] === "hull") bought++; }
     for (const h of g.heroes) if (h.alive) for (const q of m.isles) if (Math.hypot(h.x - q.x, h.y - q.y) < q.r) throw new Error(`Schiff ${h.i} auf Insel`);
-    if (g.boats.length > 160) throw new Error("zu viele Truppen");
+    if (g.boats.length > 60 * m.lanes.length) throw new Error("zu viele Truppen");
   }
   expect(g.winner).toBe(0);
   expect(shots).toBeGreaterThan(300);
   expect(bought).toBeGreaterThan(10);
+}, 30_000);
+
+test("Acht gegen acht: mehr Truppen, auf die Straßen verteilt, zuerst dorthin, wo niemand hilft", () => {
+  const small = make([0, 0], "weite"), big = make(Array(16).fill(0), "weite"), sum = (l: number[]) => l.reduce((a, b) => a + b, 0);
+  run(small, 3.1); run(big, 3.1);
+  expect(sum(big.share(0))).toBeGreaterThan(sum(small.share(0)));
+  big.heroes.filter((h) => h.team === 0).forEach((h, i) => Object.assign(h, { x: 44, y: i < 6 ? 9 : 28 }));
+  const split = big.share(0);
+  expect(Math.min(...split)).toBeGreaterThanOrEqual(3);
+  expect(split[3]).toBeGreaterThan(split[0]);
+  expect(sum(split)).toBe(sum(big.share(1)));
+  expect(new Set(big.heroes.map((h) => h.id)).size).toBe(16);
+});
+
+const quest = (kind: number, map = "kueste") => {
+  const g = make([0, 0], map); run(g, 3.1);
+  const q = g.quests[0], b = g.map.bays[0];
+  Object.assign(q, { at: 0, round: [0, 1, 2, 3][kind] }); g.step();
+  expect(q.kind).toBe(kind);
+  return { g, q, b, h: g.heroes[0], foe: g.heroes[1] };
+};
+test("Wrack und Signalfeuer: halten, Gegner blockiert, Lohn und Verstärkung", () => {
+  const { g, q, b, h, foe } = quest(0);
+  Object.assign(h, { ...b }); const gold = h.gold;
+  run(g, 2); const half = q.progress;
+  expect(half).toBeGreaterThan(0.3);
+  Object.assign(foe, { x: b.x, y: b.y + 2, hp: 1e6, max: 1e6 }); h.hp = h.max = 1e6; run(g, 1);
+  expect(q.progress).toBeCloseTo(half, 1);
+  Object.assign(foe, { x: 100, y: 26 }); run(g, 4);
+  expect(q.kind).toBe(-1);
+  expect(h.gold).toBeGreaterThan(gold + 150);
+  const s = quest(3), before = s.g.boats.filter((x) => x.kind === 2).length;
+  Object.assign(s.h, { ...s.b }); run(s.g, 8);
+  expect(s.g.boats.filter((x) => x.kind === 2 && x.team === 0).length).toBe(before + 2 * s.g.map.lanes.length);
+});
+test("Piratennest: Piraten schießen nur auf Heldenschiffe, Lohn nach dem letzten", () => {
+  const { g, q, b, h } = quest(1);
+  expect(g.boats.filter((x) => x.bay === 0).length).toBe(3);
+  Object.assign(h, { x: b.x, y: b.y + 3, hp: 900, max: 900 }); run(g, 2);
+  expect(h.hp).toBeLessThan(900);
+  h.hp = 900; const gold = h.gold;
+  for (const x of g.boats) if (x.bay === 0) x.hp = 1;
+  run(g, 5);
+  expect([q.kind, g.boats.some((x) => x.bay === 0)]).toEqual([-1, false]);
+  expect(h.gold).toBeGreaterThan(gold + 150);
+});
+test("Eilfracht: holen, abliefern, beim Versenken verloren", () => {
+  const { g, q, b, h, foe } = quest(2);
+  Object.assign(h, { ...b }); run(g, 0.2);
+  expect(q.carrier).toBe(0);
+  const gold = h.gold;
+  Object.assign(h, { ...g.map.bays[q.target] }); run(g, 0.2);
+  expect(q.kind).toBe(-1); expect(h.gold).toBeGreaterThan(gold + 240);
+  Object.assign(q, { at: 0, round: 2 }); Object.assign(h, { ...b }); run(g, 0.2);
+  expect(q.carrier).toBe(0);
+  h.hp = 1; Object.assign(foe, { x: b.x, y: b.y + 3 }); run(g, 1);
+  expect([h.alive, q.kind]).toEqual([false, -1]);
 });
 
 test("Über den Raum: beitreten, starten, einkaufen", () => {

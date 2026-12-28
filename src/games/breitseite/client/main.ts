@@ -1,10 +1,10 @@
 // src/games/breitseite/client/main.ts — Handy: das eigene Schiff von oben, die Kamera fährt mit. Bildschirm (?watch=1): das ganze Meer.
 import { Bits, buzz, COLOR, layer, mix, mixAngle, runGame, shade, sound, tag, TEAM, type Area, type Ctl, type View } from "../../../kit/client";
 import type { LobbyMsg } from "../../../kit/rooms";
-import { ABILITIES, DOCK, GEAR, HULLS, LEVEL_POWER } from "../defs";
-import { BALL, FORT, HARBOR_ID, SHELL, TOWER_ID, TROOP_ID, type Intro, type Snap } from "../engine";
+import { ABILITIES, BAY, BEAST, CARGO, DOCK, GEAR, HULLS, KRAKEN, LEVEL_POWER, NEST, QUESTS } from "../defs";
+import { BALL, FORT, HARBOR_ID, PACK, SHELL, TOWER_ID, TROOP_ID, type Intro, type Snap } from "../engine";
 import { MAPS, type SeaMap } from "../maps";
-import { box, disc, harbor, hero, mount, sea, tower, troop, type G } from "./art";
+import { box, disc, harbor, hero, kraken, mist, mount, QUEST_COLOR, questIcon, questSpot, sea, tower, troop, type G } from "./art";
 import { GEAR_COLOR } from "./icons";
 import { Shop } from "./shop";
 
@@ -14,6 +14,8 @@ type Flight = { x: number; y: number; to: number; tx: number; ty: number; t: num
 /** So viel Meer wird rund um die Karte mitgezeichnet */
 const EDGE = 5;
 const NOWHERE: Pos = { x: 0, y: 0, d: 0 };
+/** Teamfarbe, Neutrale sind dunkel */
+const flag = (team: number) => TEAM[team]?.color ?? "#4a4156";
 const shop = new Shop((m) => (window as any).kit?.send(m));
 
 class SeaView implements View<Snap> {
@@ -27,12 +29,12 @@ class SeaView implements View<Snap> {
   private news: { text: string; left: number; color: string }[] = [];
   private aims = new Map<number, number[]>(); private kicks = new Map<number, number[]>();
   private clock = 0; private shake = 0; private cam = { x: 0, y: 0, set: false }; private at = { ox: 0, oy: 0, s: 1 }; private heard: Record<string, number> = {};
-  private puff = 0; private storm = false;
+  private puff = 0; private boats: number[][] = []; private boatAt = 0; private boatGap = 100; private storm = false;
 
   start(i: Intro, l: LobbyMsg): void {
     this.m = MAPS.find((q) => q.id === i.map) ?? MAPS[0]; this.lobby = l; this.ground = this.mini = null; this.cam.set = false; this.storm = false;
     this.flights = []; this.rings = []; this.arcs = []; this.pops = []; this.news = []; this.wake.list = []; this.smoke.list = []; this.bits.list = [];
-    this.pos.clear(); this.before.clear(); this.after.clear(); this.aims.clear(); this.kicks.clear();
+    this.boats = []; this.pos.clear(); this.before.clear(); this.after.clear(); this.aims.clear(); this.kicks.clear();
     shop.hide();
     document.querySelector("#right")?.classList.add("two");
   }
@@ -52,11 +54,18 @@ class SeaView implements View<Snap> {
 
   snap(s: Snap, l: LobbyMsg): void {
     this.lobby = l;
-    this.before = this.after; this.after = new Map(s.c.map((c) => [c[0], c]));
+    // Truppen kommen nur in jedem zweiten Stand und haben deshalb ihre eigene Uhr
+    if (s.c) {
+      const now = performance.now();
+      if (this.boatAt) this.boatGap = this.boatGap * 0.9 + Math.min(300, now - this.boatAt) * 0.1;
+      this.boatAt = now;
+      for (const c of s.c) { c[3] /= PACK; c[4] /= PACK; c[5] /= PACK; }
+      this.boats = s.c; this.before = this.after; this.after = new Map(s.c.map((c) => [c[0], c]));
+    }
     s.p.forEach((p, i) => { if (!this.pos.has(i)) this.pos.set(i, { x: p.x, y: p.y, d: p.d }); });
-    for (const c of s.c) if (!this.pos.has(c[0])) this.pos.set(c[0], { x: c[3], y: c[4], d: c[5] });
+    for (const c of this.boats) if (!this.pos.has(c[0])) this.pos.set(c[0], { x: c[3], y: c[4], d: c[5] });
     for (const id of this.pos.keys()) if (id >= TROOP_ID && !this.after.has(id) && !this.before.has(id)) this.pos.delete(id);
-    const you = l.you, say = (text: string, color: string) => { this.news.push({ text, left: 4, color }); if (this.news.length > 3) this.news.shift(); };
+    const you = l.you, say = (text: string, color: string) => { if (this.news.some((q) => q.text === text && q.left > 3)) return; this.news.push({ text, left: 4, color }); if (this.news.length > 3) this.news.shift(); };
     for (const e of s.ev) {
       const k = e[0] as string, n = e[1] as number, m = e[2] as number;
       if (k === "s") {
@@ -81,7 +90,7 @@ class SeaView implements View<Snap> {
         }, n === you ? 0.03 : 0.09);
       } else if (k === "arc") this.arcs.push({ a: [Number(e[3]), Number(e[4]), Number(e[5]), Number(e[6])], left: 0.18 });
       else if (k === "gone") {
-        const x = m, y = Number(e[3]), big = e[4] === 2;
+        const x = m, y = Number(e[3]), big = e[4] === 2 || e[4] === KRAKEN;
         this.blast(x, y, big ? 1.8 : 1.1); this.bits.burst(x, y, big ? 16 : 8, 4, ["#a9794a", "#6b4527", "#d9b98a"], 0.24, 0.9);
         this.hear("gone", x, y, (v) => sound("noise", 900, 70, 0.35, 0.3 * v));
       } else if (k === "sunk") {
@@ -110,6 +119,13 @@ class SeaView implements View<Snap> {
       else if (k === "buy") { if (n === you) shop.say(`${GEAR[m].name} eingebaut`, true); }
       else if (k === "hull") { const p = this.place(n); this.rings.push({ x: p.x, y: p.y, r: 3, left: 0.6, life: 0.6, c: "#ffd977" }); if (n === you) shop.say(`${HULLS[m].name} vom Stapel gelaufen`, true); }
       else if (k === "sell") { if (n === you) shop.say("Verkauft", true); }
+      else if (k === "quest") { const p = this.m.bays[n], me = this.pos.get(you); if (you < 0 || (me && Math.hypot(me.x - p.x, me.y - p.y) < 40)) say(`${QUESTS[m].name}: ${QUESTS[m].text}`, QUEST_COLOR[m]); }
+      else if (k === "done") {
+        const p = this.m.bays[n], team = Number(e[3]);
+        this.rings.push({ x: p.x, y: p.y, r: 5, left: 0.8, life: 0.8, c: QUEST_COLOR[m] }); this.bits.burst(p.x, p.y, 26, 6, [QUEST_COLOR[m], "#fff"], 0.26, 1);
+        say(`${TEAM[team].name} ${QUESTS[m].done}`, TEAM[team].color); [523, 659, 880].forEach((f, i) => this.hear("done" + i, p.x, p.y, (v) => sound("square", f, f, 0.18, 0.08 * v, i * 0.09), 0.3));
+      } else if (k === "cargo") { if (n === you) { say("Fracht an Bord! Bring sie zur markierten Bucht", QUEST_COLOR[CARGO]); buzz([20, 30, 20]); } }
+      else if (k === "lost") { if (n === you) say("Die Fracht ist verloren", "#ffb3a3"); }
       else if (k === "storm") { this.storm = true; say("Sturm zieht auf: Mauern bröckeln, Festungen sind offen", "#ffe08a"); sound("noise", 300, 900, 1.6, 0.35); }
       else if (k === "win") { shop.toggle(false); if (n >= 0) { const h = this.m.harbors[1 - n]; for (let q = 0; q < 5; q++) this.blast(h.x + (Math.random() - 0.5) * 5, h.y + (Math.random() - 0.5) * 5, 4); } [392, 523, 659, 784].forEach((f, i) => sound("square", f, f, 0.22, 0.08, i * 0.13)); }
     }
@@ -133,7 +149,8 @@ class SeaView implements View<Snap> {
     const { m } = this, l = this.lobby, me = b.p[l.you], ratio = Math.min(2, devicePixelRatio || 1);
     // Orte zwischen zwei Ständen
     b.p.forEach((p, i) => { const o = a.p[i] ?? p, far = Math.hypot(o.x - p.x, o.y - p.y) > 2.5, q = this.pos.get(i)!; q.x = far ? p.x : mix(o.x, p.x, t); q.y = far ? p.y : mix(o.y, p.y, t); q.d = mixAngle(o.d, p.d, t); });
-    for (const c of b.c) { const o = this.before.get(c[0]) ?? c, q = this.pos.get(c[0]); if (q) { q.x = mix(o[3], c[3], t); q.y = mix(o[4], c[4], t); q.d = mixAngle(o[5], c[5], t); } }
+    const bt = Math.min(1.15, (performance.now() - this.boatAt) / Math.max(30, this.boatGap));
+    for (const c of this.boats) { const o = this.before.get(c[0]) ?? c, q = this.pos.get(c[0]); if (q) { q.x = mix(o[3], c[3], bt); q.y = mix(o[4], c[4], bt); q.d = mixAngle(o[5], c[5], bt); } }
 
     // Kamera: am Handy fährt sie mit dem eigenen Schiff, sonst passt das ganze Meer aufs Bild
     const own = l.you >= 0 && !!me, top = own ? 0 : 58;
@@ -155,7 +172,7 @@ class SeaView implements View<Snap> {
     this.shake = Math.max(0, this.shake - dt * 2.2);
     const q = this.shake * this.shake * 0.25;
     g.save(); g.beginPath(); g.rect(area.x, area.y, area.w, area.h); g.clip();
-    g.fillStyle = "#17728c"; g.fillRect(area.x, area.y, area.w, area.h);
+    g.fillStyle = "#123c4c"; g.fillRect(area.x, area.y, area.w, area.h);
     g.translate(ox, oy); g.scale(s, s); g.translate(Math.sin(this.clock * 73) * q, Math.cos(this.clock * 89) * q);
     g.drawImage(this.ground, -EDGE, -EDGE, m.w + EDGE * 2, m.h + EDGE * 2);
     // Glitzern auf den Wellen
@@ -168,16 +185,26 @@ class SeaView implements View<Snap> {
     if ((this.puff += dt) > 0.07) {
       this.puff = 0;
       b.p.forEach((p, i) => { const o = a.p[i] ?? p, v = Math.hypot(p.x - o.x, p.y - o.y), w = this.pos.get(i)!; if (!p.on || !inside(w)) return; const len = HULLS[p.hl].len / 2; if (v > 0.08) for (const side of [-1, 1]) this.wake.burst(w.x - Math.cos(w.d) * len + Math.cos(w.d + 1.57) * side * 0.25, w.y - Math.sin(w.d) * len + Math.sin(w.d + 1.57) * side * 0.25, 1, 0.5, ["rgba(233,251,247,.6)"], 0.34, p.ac ? 1.6 : 1); if (p.hp < p.mx * 0.35) { this.smoke.burst(w.x, w.y, 1, 0.8, ["rgba(50,48,46,.55)"], 0.7, 1.1); this.bits.burst(w.x, w.y, 1, 0.8, ["#ff9a3c", "#ffd36b"], 0.26, 0.4); } });
-      for (const c of b.c) { const w = this.pos.get(c[0]), o = this.before.get(c[0]); if (w && o && inside(w) && Math.random() < 0.4 && Math.hypot(c[3] - o[3], c[4] - o[4]) > 0.05) this.wake.burst(w.x - Math.cos(w.d) * 0.7, w.y - Math.sin(w.d) * 0.7, 1, 0.3, ["rgba(233,251,247,.45)"], 0.24, 0.7); }
+      for (const c of this.boats) { const w = this.pos.get(c[0]), o = this.before.get(c[0]); if (w && o && inside(w) && Math.random() < 0.4 && Math.hypot(c[3] - o[3], c[4] - o[4]) > 0.05) this.wake.burst(w.x - Math.cos(w.d) * 0.7, w.y - Math.sin(w.d) * 0.7, 1, 0.3, ["rgba(233,251,247,.45)"], 0.24, 0.7); }
     }
     this.wake.draw(g, dt);
+    // Buchten mit Nebenaufträgen
+    for (const [k, kind, team, pct, carrier] of b.q) {
+      const p = m.bays[k];
+      if (carrier >= 0 || !inside({ ...p, d: 0 })) continue;
+      g.save(); g.translate(p.x, p.y); g.strokeStyle = QUEST_COLOR[kind]; g.globalAlpha = 0.5 + 0.2 * Math.sin(this.clock * 3); g.lineWidth = 0.1; g.setLineDash([0.6, 0.45]); g.lineDashOffset = this.clock * 0.5; g.beginPath(); g.arc(0, 0, BAY, 0, 7); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
+      questSpot(g, kind, this.clock);
+      if (pct > 0) { g.strokeStyle = "rgba(8,24,32,.7)"; g.lineWidth = 0.5; g.beginPath(); g.arc(0, 0, BAY - 0.5, 0, 7); g.stroke(); g.strokeStyle = flag(team); g.lineWidth = 0.32; g.beginPath(); g.arc(0, 0, BAY - 0.5, -1.57, -1.57 + (pct / 100) * 6.283); g.stroke(); }
+      g.restore();
+    }
+    b.p.forEach((p, i) => { if (p.cg < 0 || (own && i !== l.you)) return; const q = m.bays[p.cg]; g.save(); g.translate(q.x, q.y); g.strokeStyle = this.color(i); g.lineWidth = 0.2; const r = BAY - 0.6 + Math.sin(this.clock * 4) * 0.3; g.beginPath(); g.arc(0, 0, r, 0, 7); g.stroke(); g.scale(1.6, 1.6); questIcon(g, CARGO, QUEST_COLOR[CARGO]); g.restore(); });
     for (const f of b.l) { const y = f[2] + Math.sin(this.clock * 2 + f[1]) * 0.12; g.save(); g.translate(f[1], y); g.rotate(Math.sin(this.clock * 1.3) * 0.14); disc(g, 0, 0, 1, f[3] ? "rgba(140,240,160,.25)" : "rgba(255,217,119,.28)"); box(g, -0.55, -0.42, 1.1, 0.84, 0.1, "#5b3a20"); box(g, -0.5, -0.38, 1, 0.7, 0.08, "#b8814a"); if (f[3]) { g.fillStyle = "#e8523f"; g.fillRect(-0.09, -0.27, 0.18, 0.5); g.fillRect(-0.25, -0.11, 0.5, 0.18); } else disc(g, 0, -0.02, 0.2, "#ffd34d"); g.restore(); }
 
     const fade = (list?: number[]) => list?.forEach((v, k) => { list[k] = Math.max(0, v - dt * 6); });
     this.kicks.forEach(fade);
     m.harbors.forEach((h, k) => harbor(g, h.x, h.y, k, TEAM[k].color, !!b.o[k], this.clock));
     m.towers.forEach((w, k) => tower(g, w.x, w.y, TEAM[w.team].color, b.f[k + 2], this.aims.get(TOWER_ID + k)?.[0] ?? (w.team ? Math.PI : 0), this.kicks.get(TOWER_ID + k)?.[0] ?? 0));
-    for (const c of b.c) { const w = this.pos.get(c[0]); if (!w || !inside(w)) continue; g.save(); g.translate(w.x, w.y); troop(g, c[1], TEAM[c[2]].color, w.d); g.restore(); }
+    for (const c of this.boats) { const w = this.pos.get(c[0]); if (!w || !inside(w)) continue; g.save(); g.translate(w.x, w.y); if (c[1] === KRAKEN) kraken(g, this.clock); else troop(g, c[1], flag(c[2]), w.d); g.restore(); }
     if (own && me.on) {
       const w = this.pos.get(l.you)!, reach = Math.max(...me.sl.map((z) => GEAR[Math.floor(z / 10)].gun?.range ?? 0)) * (1 + me.sl.reduce((n, z) => n + (GEAR[Math.floor(z / 10)].range ?? 0) * LEVEL_POWER[z % 10], 0));
       g.strokeStyle = "rgba(255,255,255,.2)"; g.lineWidth = 0.06; g.beginPath(); g.arc(w.x, w.y, reach, 0, 7); g.stroke();
@@ -189,6 +216,7 @@ class SeaView implements View<Snap> {
       g.save(); g.translate(w.x, w.y);
       if (p.rc) { g.strokeStyle = "#ffe9a8"; g.lineWidth = 0.18; g.beginPath(); g.arc(0, 0, HULLS[p.hl].len * 0.8, -1.57, -1.57 + (1 - p.rc / 3) * 6.28); g.stroke(); }
       hero(g, { hull: p.hl, sl: p.sl, color: this.color(i), own: COLOR[l.seats[i]?.color ?? 0], dir: w.d, aims: this.aims.get(i) ?? [], kicks: this.kicks.get(i) ?? [], speed: Math.hypot(p.x - o.x, p.y - o.y) * 20, iron: !!p.ac && HULLS[p.hl].ability === "eisen", frozen: !!p.sw }, this.clock);
+      if (p.cg >= 0) { g.translate(0, 1.6); disc(g, 0, 0, 0.62, "rgba(8,24,32,.75)"); questIcon(g, CARGO, QUEST_COLOR[CARGO]); }
       g.restore();
     });
 
@@ -201,13 +229,14 @@ class SeaView implements View<Snap> {
       if (f.g === 5) { this.bolt(g, f.x, f.y, f.tx, f.ty, 1); continue; }
       if (high) disc(g, x + high * 0.5, y + high * 0.7, 0.2, "rgba(4,34,48,.3)");
       if (f.g === 1) { g.strokeStyle = "rgba(240,225,190,.7)"; g.lineWidth = 0.05; g.beginPath(); g.moveTo(f.x, f.y); g.lineTo(x, y); g.stroke(); g.save(); g.translate(x, y); g.rotate(ang); g.fillStyle = "#fff2cf"; g.beginPath(); g.moveTo(0.35, 0); g.lineTo(-0.2, -0.16); g.lineTo(-0.2, 0.16); g.fill(); g.restore(); continue; }
-      const c = f.g < GEAR.length ? GEAR_COLOR[f.g] : shade(TEAM[f.team].color, 0.35), r = f.g === FORT ? 0.3 : f.g === 4 ? 0.28 : f.g === BALL ? 0.14 : 0.2;
+      const c = f.g < GEAR.length ? GEAR_COLOR[f.g] : shade(flag(f.team), 0.35), r = f.g === FORT ? 0.3 : f.g === 4 ? 0.28 : f.g === BALL ? 0.14 : 0.2;
       g.strokeStyle = c; g.globalAlpha = 0.4; g.lineWidth = r * 1.4; g.lineCap = "round"; g.beginPath(); g.moveTo(x - Math.cos(ang) * 0.7, y - Math.sin(ang) * 0.7); g.lineTo(x, y); g.stroke(); g.globalAlpha = 1;
       disc(g, x, y - high * 0.6, (r + 0.05) * (1 + high * 0.6), "#1c2124"); disc(g, x, y - high * 0.6, r * (1 + high * 0.6), c);
     }
     this.flights = this.flights.filter((f) => f.t < f.dur);
     for (const z of this.arcs) { z.left -= dt; this.bolt(g, z.a[0], z.a[1], z.a[2], z.a[3], z.left / 0.18); }
     this.arcs = this.arcs.filter((z) => z.left > 0);
+    mist(g, m, this.clock);
     this.smoke.draw(g, dt); this.bits.draw(g, dt);
     for (const r of this.rings) { r.left -= dt; const k = 1 - r.left / r.life; g.strokeStyle = r.c; g.globalAlpha = Math.max(0, 1 - k); g.lineWidth = 0.3 * (1 - k) + 0.04; g.beginPath(); g.arc(r.x, r.y, r.r * k, 0, 7); g.stroke(); }
     g.globalAlpha = 1; this.rings = this.rings.filter((r) => r.left > 0);
@@ -217,7 +246,7 @@ class SeaView implements View<Snap> {
     g.save(); g.beginPath(); g.rect(area.x, area.y, area.w, area.h); g.clip();
     const sx = (x: number) => ox + x * s, sy = (y: number) => oy + y * s;
     const bar = (x: number, y: number, w: number, h: number, v: number, c: string) => { box(g, x - w / 2 - 1.5, y - 1.5, w + 3, h + 3, 2, "rgba(8,24,32,.8)"); if (v > 0) box(g, x - w / 2, y, Math.max(2, w * v), h, 1, c); };
-    for (const c of b.c) { const w = this.pos.get(c[0]); if (w && c[6] < 100 && inside(w)) bar(sx(w.x), sy(w.y) - s * (c[1] === 2 ? 1 : 0.75), s * (c[1] === 2 ? 1.5 : 0.9), Math.max(2, s * 0.1), c[6] / 100, TEAM[c[2]].color); }
+    for (const c of this.boats) { const w = this.pos.get(c[0]); if (w && c[6] < 100 && inside(w)) bar(sx(w.x), sy(w.y) - s * (c[1] === KRAKEN ? 1.9 : c[1] === 2 ? 1 : 0.75), s * (c[1] === KRAKEN ? 3 : c[1] === 2 ? 1.5 : 0.9), Math.max(2, s * 0.1), c[6] / 100, c[2] > 1 ? "#ff7d6b" : flag(c[2])); }
     m.towers.forEach((w, k) => { if (b.f[k + 2]) bar(sx(w.x), sy(w.y) - s * 1.9, s * 2.4, Math.max(3, s * 0.16), b.f[k + 2] / 100, TEAM[w.team].color); });
     m.harbors.forEach((h, k) => bar(sx(h.x), sy(h.y) - s * 4.4, s * 5, Math.max(4, s * 0.24), b.f[k] / 100, TEAM[k].color));
     b.p.forEach((p, i) => {
@@ -230,12 +259,29 @@ class SeaView implements View<Snap> {
       bar(x, y - up - 8, wide, 5, p.hp / p.mx, p.hp < p.mx * 0.35 ? "#ff5a4a" : i === l.you ? "#7be06a" : this.color(i));
       tag(g, i === l.you ? "Du" : l.seats[i]?.name ?? "", x, y - up - 19, Math.max(12, Math.min(18, s * 0.6)), i === l.you ? "#fff" : shade(this.color(i), 0.5));
     });
+    for (const [k, kind, , , carrier] of b.q) if (carrier < 0 && kind !== BEAST && kind !== NEST && !own) this.sign(g, sx(m.bays[k].x), sy(m.bays[k].y) - s * 2.4, 13, kind);
+    if (own && me.on) this.arrow(g, area, b, sx, sy);
     for (const o of this.pops) { o.left -= dt; o.y -= dt * 1.1; g.globalAlpha = Math.max(0, Math.min(1, o.left * 2.5)); tag(g, o.text, sx(o.x), sy(o.y), Math.max(13, s * 0.6) * o.size, o.color); }
     g.globalAlpha = 1; this.pops = this.pops.filter((o) => o.left > 0);
     this.hud(g, area, b, own, dt);
     g.restore();
   }
 
+  private sign(g: G, x: number, y: number, r: number, kind: number): void { g.save(); g.translate(x, y); disc(g, 0, 0, r, "rgba(8,24,32,.82)"); g.strokeStyle = QUEST_COLOR[kind]; g.lineWidth = 2; g.stroke(); g.scale(r * 1.25, r * 1.25); questIcon(g, kind, QUEST_COLOR[kind]); g.restore(); }
+  /** Zeigt am Bildrand zum Ziel der Fracht oder zum nächsten Nebenauftrag */
+  private arrow(g: G, area: Area, b: Snap, sx: (x: number) => number, sy: (y: number) => number): void {
+    const me = b.p[this.lobby.you], p = this.pos.get(this.lobby.you)!, bays = this.m.bays;
+    const goal = me.cg >= 0 ? { at: bays[me.cg], kind: CARGO } : b.q.filter((q) => q[4] < 0).map((q) => ({ at: bays[q[0]], kind: q[1] })).sort((u, v) => Math.hypot(u.at.x - p.x, u.at.y - p.y) - Math.hypot(v.at.x - p.x, v.at.y - p.y))[0];
+    if (!goal) return;
+    const x = sx(goal.at.x), y = sy(goal.at.y), pad = 26;
+    if (x > area.x + pad && x < area.x + area.w - pad && y > area.y + pad && y < area.y + area.h - pad) return;
+    // Oben und links liegen Knopf und Seekarte, unten im Querformat die Daumen
+    const wide = area.w > area.h, cx = area.x + area.w / 2, cy = area.y + area.h / 2, hw = area.w / 2 - (wide ? 190 : pad + 2), hh = area.h / 2 - (wide ? 62 : 66), dx = x - cx, dy = y - cy, k = Math.min(hw / Math.abs(dx || 1), hh / Math.abs(dy || 1)), a = Math.atan2(dy, dx);
+    let u = cx + dx * k, v = cy + dy * k;
+    if (!wide && u < area.x + 165 && v < area.y + 175) v = area.y + 175;
+    g.save(); g.translate(u, v); g.rotate(a); g.fillStyle = QUEST_COLOR[goal.kind]; g.beginPath(); g.moveTo(25, 0); g.lineTo(13, -9); g.lineTo(13, 9); g.fill(); g.restore();
+    this.sign(g, u, v, 14, goal.kind);
+  }
   private bolt(g: G, x: number, y: number, tx: number, ty: number, alpha: number): void {
     g.save(); g.globalAlpha = Math.max(0, alpha); g.lineJoin = "round";
     for (const [w, c] of [[0.3, "rgba(160,110,255,.5)"], [0.1, "#fff"]] as const) { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.moveTo(x, y); for (let k = 1; k < 5; k++) g.lineTo(mix(x, tx, k / 5) + (Math.random() - 0.5) * 0.9, mix(y, ty, k / 5) + (Math.random() - 0.5) * 0.9); g.lineTo(tx, ty); g.stroke(); }
@@ -249,7 +295,8 @@ class SeaView implements View<Snap> {
       const x = k ? mid + 32 * big : mid - 32 * big - half, v = b.f[k] / 100;
       box(g, x - 2, y - 2, half + 4, tall + 4, 3, "rgba(8,24,32,.75)"); if (v) box(g, k ? x : x + half * (1 - v), y, half * v, tall, 2, TEAM[k].color);
       const kills = b.p.reduce((n, p, i) => n + (this.team(i) === k ? p.k : 0), 0), towers = this.m.towers.reduce((n, w, i) => n + Number(w.team === k && b.f[i + 2] > 0), 0);
-      if (!own) { g.font = "650 17px system-ui, sans-serif"; g.textBaseline = "middle"; g.textAlign = k ? "right" : "left"; g.fillStyle = "#eaf6f4"; g.fillText(`${TEAM[k].name}: ${towers} Türme, ${kills} versenkt`, k ? x + half : x, y + tall + 14); }
+      if (b.bn[k]) tag(g, `Krakenkraft ${b.bn[k]} s`, x + half / 2, y + tall + (own ? 12 : 38), own ? 11 : 16, QUEST_COLOR[BEAST]);
+      if (!own) { g.font = "650 17px system-ui, sans-serif"; g.textBaseline = "middle"; g.textAlign = k ? "right" : "left"; g.fillStyle = "#eaf6f4"; g.fillText(`${TEAM[k].name}: ${towers} ${towers === 1 ? "Turm" : "Türme"}, ${kills} versenkt`, k ? x + half : x, y + tall + 14); }
     }
     tag(g, `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`, mid, y + tall / 2, 15 * big, this.storm ? "#ffe08a" : "#fff", FONT);
     if (own) this.map(g, area.x + 10, area.y + 66, Math.min(132, area.w * 0.3), b);
@@ -265,9 +312,12 @@ class SeaView implements View<Snap> {
     const { m } = this, k = w / m.w, h = m.h * k;
     this.mini ??= layer(m.w * 4, m.h * 4, (q) => { q.scale(4, 4); sea(q, m); });
     box(g, x - 2, y - 2, w + 4, h + 4, 4, "rgba(8,24,32,.8)"); g.globalAlpha = 0.85; g.drawImage(this.mini, x, y, w, h); g.globalAlpha = 1;
-    for (const c of b.c) { g.fillStyle = TEAM[c[2]].color; g.fillRect(x + c[3] * k - 1, y + c[4] * k - 1, 2, 2); }
+    for (const c of this.boats) { if (c[2] > 1) continue; g.fillStyle = flag(c[2]); g.fillRect(x + c[3] * k - 1, y + c[4] * k - 1, 2, 2); }
     m.towers.forEach((t, i) => { if (b.f[i + 2]) { g.fillStyle = "#10232b"; g.fillRect(x + t.x * k - 3, y + t.y * k - 3, 6, 6); g.fillStyle = TEAM[t.team].color; g.fillRect(x + t.x * k - 2, y + t.y * k - 2, 4, 4); } });
     m.harbors.forEach((t, i) => { box(g, x + t.x * k - 5, y + t.y * k - 5, 10, 10, 2, "#10232b"); box(g, x + t.x * k - 4, y + t.y * k - 4, 8, 8, 2, TEAM[i].color); });
+    const cargo = b.p[this.lobby.you]?.cg ?? -1;
+    for (const q of b.q) if (q[4] < 0) { const p = m.bays[q[0]]; disc(g, x + p.x * k, y + p.y * k, 5, "#10232b"); g.save(); g.translate(x + p.x * k, y + p.y * k); g.scale(9, 9); questIcon(g, q[1], QUEST_COLOR[q[1]]); g.restore(); }
+    if (cargo >= 0) { g.strokeStyle = "#fff"; g.lineWidth = 2; g.beginPath(); g.arc(x + m.bays[cargo].x * k, y + m.bays[cargo].y * k, 6 + Math.sin(this.clock * 5) * 1.5, 0, 7); g.stroke(); }
     b.p.forEach((p, i) => { if (!p.on) return; const mine = i === this.lobby.you; disc(g, x + p.x * k, y + p.y * k, mine ? 4.5 : 3.5, mine ? "#fff" : "#10232b"); disc(g, x + p.x * k, y + p.y * k, mine ? 2.8 : 2.4, this.color(i)); });
   }
 
@@ -304,6 +354,7 @@ runGame<Snap>({
     "Deine Truppen segeln ständig zur gegnerischen Festung. Fahr hinter ihnen her: Türme schießen zuerst auf Truppen, dann auf dich.",
     "Versenkte Gegner bringen Gold. Oben links geht es zur <b>Werft</b>: Waffen, Ausbau und größere Rümpfe gibt es im Hafen oder während du versenkt bist.",
     "Gleiches noch einmal kaufen verbessert es bis Stufe 3. „Zum Hafen“ bringt dich nach 3 Sekunden Stillhalten heim, ein Treffer bricht ab.",
+    "In den <b>Buchten</b> warten Nebenaufträge: Wrack bergen, Piraten versenken, Eilfracht liefern, Signalfeuer entzünden, später der Krake. Der Pfeil am Bildrand zeigt zum nächsten. Im Moor bremst der braune Morast dein Schiff.",
     "Sind in einer Straße alle Türme gefallen, ist die Festung angreifbar. <b>Fällt die Festung, ist die Partie gewonnen.</b> Nach gut der Hälfte der Zeit kommt Sturm auf, dann bröckeln alle Mauern.",
     "Am PC: WASD oder Maustaste halten, Leertaste für die Fähigkeit, E zum Hafen, Q für die Werft.",
   ],

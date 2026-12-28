@@ -7,6 +7,7 @@
 }
 #bb { color: #0d2f3e; }
 #ba { font-size: 15px; }
+@media (orientation: landscape) { #ba { font-size: 13.5px; } }
 
 /* ---------- Werft ---------- */
 .gold { display: inline-flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; }

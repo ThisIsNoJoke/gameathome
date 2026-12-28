@@ -56,7 +56,29 @@ export const TROOPS: Troop[] = [
   { name: "Kutter", hp: 170, damage: 11, reload: 1, range: 4.2, speed: 2.7, gold: 18, r: 0.65, siege: 1 },
   { name: "Mörserboot", hp: 110, damage: 24, reload: 2, range: 7, speed: 2.7, gold: 26, r: 0.65, siege: 1 },
   { name: "Galeone", hp: 650, damage: 42, reload: 1.8, range: 5.2, speed: 2.3, gold: 75, r: 1, siege: 2.5 },
+  // Neutrale in den Buchten, segeln in keiner Welle mit
+  { name: "Pirat", hp: 260, damage: 17, reload: 1.1, range: 5.5, speed: 3, gold: 35, r: 0.75, siege: 1 },
+  { name: "Krake", hp: 2300, damage: 55, reload: 1.6, range: 6, speed: 0, gold: 120, r: 1.7, siege: 1 },
 ];
+export const PIRATE = 3, KRAKEN = 4;
+/** Höchstens so viele Truppen fahren je Welle in einer Straße */
+export const LANE_MAX = 10;
+/** Truppen je Welle und Team, sie werden auf alle Straßen verteilt */
+export const waveSize = (lanes: number, crew: number): number => Math.max(4 * lanes, Math.min(LANE_MAX * lanes, Math.round(crew * 2.7)));
+
+/** Nebenaufträge in den Buchten. gold: für alle Helfer vor Ort, share: für den Rest des Teams */
+export const QUESTS = [
+  { name: "Wrack", text: "Schatz bergen: in der Bucht bleiben", done: "birgt den Schatz aus dem Wrack", gold: 170, share: 40, hold: 5 },
+  { name: "Piratennest", text: "Alle Piraten versenken", done: "räumt das Piratennest aus", gold: 150, share: 50, hold: 0 },
+  { name: "Eilfracht", text: "Fracht holen und zur markierten Bucht bringen", done: "liefert die Eilfracht ab", gold: 260, share: 50, hold: 0 },
+  { name: "Signalfeuer", text: "Feuer entzünden, ruft Galeonen in jede Straße", done: "entzündet das Signalfeuer: Verstärkung kommt", gold: 60, share: 20, hold: 6 },
+  { name: "Krake", text: "Gemeinsam erlegen, macht das Team 45 Sekunden stärker", done: "besiegt den Kraken und kämpft jetzt stärker", gold: 200, share: 80, hold: 0 },
+];
+export const WRECK = 0, NEST = 1, CARGO = 2, BEACON = 3, BEAST = 4;
+/** So weit reicht eine Bucht */
+export const BAY = 3;
+export const QUEST_FIRST = 35, QUEST_PAUSE = 35, QUEST_STAYS = 110, CARGO_TIME = 80, BOON = 45;
+export const MAX_SEATS = 16;
 export const WAVE_EVERY = 16;
 export const TOWER = { hp: 1500, damage: 80, reload: 1.3, range: 8.5, r: 1.5 };
 export const HARBOR = { hp: 4500, damage: 90, reload: 1, range: 9.5, r: 4 };

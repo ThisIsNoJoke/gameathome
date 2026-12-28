@@ -1,9 +1,10 @@
 // src/games/breitseite/bots.ts — Computerkapitäne: hinter den eigenen Truppen kämpfen, angeschlagen heimkehren, einkaufen
 import type { Level } from "../../kit/rooms";
-import { GEAR, gearPrice, HULLS, hullPrice, MAX_LEVEL, TICK_RATE, TOWER } from "./defs";
-import { HARBOR_ID, TROOP_ID, type Breitseite, type Hero, type Unit } from "./engine";
+import { BAY, BEACON, BEAST, CARGO, GEAR, gearPrice, HULLS, hullPrice, MAX_LEVEL, TICK_RATE, TOWER } from "./defs";
+import { HARBOR_ID, TROOP_ID, WILD, type Breitseite, type Hero, type Unit } from "./engine";
+import { laneGap, laneProgress } from "./maps";
 
-export type Mind = { think: number; lane: number; wish: { gear?: number; hull?: number } | null; back: boolean; x: number; y: number };
+export type Mind = { think: number; lane: number; wish: { gear?: number; hull?: number } | null; back: boolean; /** Bucht, zu der er gerade will */ bay: number; x: number; y: number };
 
 const gap = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
 
@@ -33,23 +34,34 @@ function shop(g: Breitseite, h: Hero): void {
 
 export function captain(g: Breitseite, h: Hero, level: Level): void {
   const m = h.mind;
-  if (!h.alive) { shop(g, h); m.back = false; m.think = 0; h.mx = h.my = 0; m.lane = -1; return; }
-  const foes = [...g.targets(1 - h.team)];
+  if (!h.alive) { shop(g, h); m.back = false; m.bay = -1; m.think = 0; h.mx = h.my = 0; m.lane = -1; return; }
   if ((m.think -= 1 / TICK_RATE) <= 0) {
     m.think = [0, 0.6, 0.35, 0.2][level];
     if (g.docked(h)) shop(g, h);
     if (m.lane < 0 || !g.map.lanes[m.lane] || (g.docked(h) && g.random() < 0.05)) {
       // Dorthin, wo der Gegner am weitesten vorn ist und noch kein Mitspieler hilft
       const need = g.map.lanes.map((_, k) => {
-        const deep = Math.min(g.map.lanes[k].length, ...g.boats.filter((b) => b.lane === k && b.team !== h.team).map((b) => g.progress(h.team, k, b)));
+        const deep = Math.min(g.map.lanes[k].length, ...g.boats.filter((b) => b.lane === k && b.team === 1 - h.team).map((b) => g.progress(h.team, k, b)));
         return deep + g.heroes.filter((q) => q !== h && q.team === h.team && q.alive && q.mind.lane === k).length * 30 + g.random() * 12;
       });
       m.lane = need.indexOf(Math.min(...need));
     }
-    decide(g, h, level, foes);
+    decide(g, h, level, [...g.targets(1 - h.team)]);
   }
   const d = gap(h, m), k = d < 0.6 ? 0 : Math.min(1, d / 2);
   h.mx = h.recall ? 0 : ((m.x - h.x) / (d || 1)) * k; h.my = h.recall ? 0 : ((m.y - h.y) / (d || 1)) * k;
+}
+
+/** Lohnt sich ein Abstecher? Nur ein Computer je Team und Bucht, für den Kraken gern drei */
+function pickBay(g: Breitseite, h: Hero, level: Level): number {
+  let best = -1, near = 24;
+  g.map.bays.forEach((b, k) => {
+    const q = g.quests[k], crew = g.heroes.filter((o) => o !== h && o.team === h.team && o.alive && o.mind.bay === k).length;
+    if (q.kind < 0 || q.kind === CARGO || crew >= (q.kind === BEAST ? 3 : 1) || (q.kind === BEAST && h.hull < 2)) return;
+    const lane = g.map.lanes[h.mind.lane], d = gap(h, b);
+    if (d < near && laneGap(lane, b.x, b.y) <= Math.min(...g.map.lanes.map((l) => laneGap(l, b.x, b.y))) + 0.5) { near = d; best = k; }
+  });
+  return g.random() < [0, 0.05, 0.15, 0.3][level] ? best : -1;
 }
 
 function decide(g: Breitseite, h: Hero, level: Level, foes: Unit[]): void {
@@ -57,6 +69,18 @@ function decide(g: Breitseite, h: Hero, level: Level, foes: Unit[]): void {
   const close = foes.filter((f) => gap(h, f) - f.r < 9), rivals = close.filter((f) => f.id < HARBOR_ID);
   if (share < [0, 0.25, 0.35, 0.4][level]) m.back = true;
   if (m.back && share > 0.92) m.back = false;
+  // Nebenauftrag: bis zur Höhe der Bucht in der Rinne bleiben, dann geradewegs hinein
+  if (m.bay >= 0 && (m.back || g.quests[m.bay].kind < 0 || g.quests[m.bay].kind === CARGO)) m.bay = -1;
+  if (m.bay < 0 && !m.back && share > 0.6 && !close.length && !g.docked(h)) m.bay = pickBay(g, h, level);
+  if (m.bay >= 0) {
+    const b = g.map.bays[m.bay], raw = laneProgress(lane, b.x, b.y), at = h.team ? lane.length - raw : raw, kind = g.quests[m.bay].kind;
+    if (Math.abs(at - here) < 2.5 || gap(h, b) < gap(b, g.lanePoint(h.team, m.lane, at)) + 0.5) {
+      const stay = kind === 0 || kind === BEACON ? BAY * 0.4 : 5.5;
+      if (gap(h, b) > stay) { m.x = b.x; m.y = b.y; } else { m.x = h.x; m.y = h.y; }
+      if (close.length || g.boats.some((q) => q.team === WILD && q.bay === m.bay)) h.use = true;
+    } else { const p = g.lanePoint(h.team, m.lane, here + Math.sign(at - here) * Math.min(5, Math.abs(at - here))); m.x = p.x; m.y = p.y; }
+    return;
+  }
   const rich = !!m.wish && h.gold > price(h, m.wish) * 1.15;
   const reach = Math.max(...h.slots.filter((s) => GEAR[s.g].gun).map((s) => Math.min(9, g.gunRange(h, s.g))));
   let s: number;
@@ -80,6 +104,7 @@ function decide(g: Breitseite, h: Hero, level: Level, foes: Unit[]): void {
   }
   s = Math.max(0, Math.min(lane.length, s));
   // Von weit her erst zurück in die Fahrrinne, dann ihr folgen
+  if (laneGap(lane, h.x, h.y) > 5) { const p = g.lanePoint(h.team, m.lane, here); m.x = p.x; m.y = p.y; return; }
   const step = Math.abs(s - here) > 5 ? here + Math.sign(s - here) * 5 : s, p = g.lanePoint(h.team, m.lane, step), side = ((h.i >> 1) % 3 - 1) * 1.4;
   m.x = p.x; m.y = p.y + side;
 }
