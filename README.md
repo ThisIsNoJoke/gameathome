@@ -27,7 +27,7 @@ Eine feste Adresse geht mit `ADVERTISE_HOST=192.168.1.5 bun run start`.
 | Spiel | Worum es geht | Spieler | Fernseher nötig | Adresse (direkt nur mit `bun run dev`) |
 |---|---|---|---|---|
 | [Winterreich](src/games/winterreich/README.md) | Aufbau-Strategie im Winter | 1 bis 6 | nein | `/g/winterreich/` |
-| [Breitseite](src/games/breitseite/README.md) | Seeschlacht in zwei Teams: Schiff ausrüsten, Truppen begleiten, Nebenaufträge in Buchten, Festung versenken | 1 bis 16 | nein | `/g/breitseite/` |
+| [Breitseite](src/games/breitseite/README.md) | Seeschlacht in zwei bis vier Teams: Schiff ausrüsten, Truppen begleiten, Nebenaufträge in Buchten, Festung versenken | 1 bis 16 | nein | `/g/breitseite/` |
 | [Glutwacht](src/games/glutwacht/README.md) | Gemeinsam überleben: Wildnis erkunden, Feuer hüten, Raubtiere abwehren | 1 bis 8 | ja | `/g/glutwacht/` |
 | [Turbo Kartel](src/games/turbo-kartel/README.md) | Rennen mit Gleitern und Roadstern, 7 Strecken | 1 bis 10 | ja | `/g/turbo-kartel/` |
 | [Kistenkracher](src/games/kistenkracher/README.md) | Bomben legen im Labyrinth, Kisten sprengen und schieben | 1 bis 8 | nein | `/g/kistenkracher/` |

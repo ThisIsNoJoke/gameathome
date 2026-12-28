@@ -8,12 +8,12 @@ const DT = 1 / TICK_RATE;
 const RECALL = 3;
 const CELL = 4;
 const NEAR = 10; // Mitverdienen in diesem Umkreis
-/** Kennungen: Heldenschiffe 0 bis 15, Festungen 20 und 21, Türme ab 30, Truppen ab 100 */
+/** Kennungen: Heldenschiffe 0 bis 15, Festungen ab 20, Türme ab 30, Truppen ab 100 */
 export const HARBOR_ID = 20, TOWER_ID = 30, TROOP_ID = 100;
 /** Geschossarten nach den Waffen aus GEAR */
 export const BALL = 20, SHELL = 21, FORT = 22;
 /** Team der Piraten und Kraken */
-export const WILD = 2;
+export const WILD = 4;
 
 export type Unit = { id: number; team: number; x: number; y: number; r: number; hp: number; max: number; reload: number; slow: number };
 export type Boat = Unit & { kind: number; lane: number; dir: number; side: number; aim: number; think: number; s: number; bay: number };
@@ -31,7 +31,7 @@ export type Snap = {
   tm: number; over: boolean; win: number; p: HeroView[];
   /** Truppen: Kennung, Art, Team, dann x, y und Richtung als ganze Zahlen (geteilt durch PACK), Zustand in Prozent. Nur in jedem zweiten Stand, das spart Funkverkehr */
   c?: number[][];
-  /** Zustand in Prozent: beide Festungen, dann alle Türme */
+  /** Zustand in Prozent: alle Festungen, dann alle Türme */
   f: number[];
   /** Festung angreifbar? */
   o: number[];
@@ -47,6 +47,9 @@ export type Intro = { map: string };
 const round = (v: number, n = 100) => Math.round(v * n) / n;
 const dist = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
 
+/** Zufallskarte: nur solche für zwei Teams, die Aufstellung steht ja schon */
+const pickMap = (random: () => number): SeaMap => { const list = MAPS.filter((m) => m.harbors.length === 2); return list[Math.floor(random() * list.length)]; };
+
 export class Breitseite implements Match {
   over = false;
   winner = -1;
@@ -57,14 +60,16 @@ export class Breitseite implements Match {
   readonly towers: Fort[];
   boats: Boat[] = [];
   /** Schießbare Ziele je Team, zu Beginn jedes Takts gesammelt: Suchen läuft hundertfach pro Takt */
-  private marks: Unit[][] = [[], [], []];
+  private marks: Unit[][] = [];
   /** Inseln nach Feldern von CELL Einheiten sortiert */
   private readonly shoreGrid = new Map<number, { x: number; y: number; r: number }[]>();
   private frame = 0;
   loot: { id: number; x: number; y: number; kind: number }[] = [];
   readonly quests: Quest[];
   /** So lange kämpft ein Team nach dem Sieg über den Kraken stärker */
-  boon = [0, 0];
+  boon: number[];
+  /** Festung gefallen: Das Team ist raus */
+  readonly out: boolean[];
   private readonly crew: number;
   private shots: Shot[] = [];
   private queue: { at: number; team: number; lane: number; kind: number }[] = [];
@@ -77,15 +82,15 @@ export class Breitseite implements Match {
   private events: (string | number)[][] = [];
 
   constructor(readonly seats: readonly Seat[], settings: Settings, readonly random: () => number = Math.random) {
-    this.map = MAPS.find((m) => m.id === settings.map) ?? MAPS[Math.floor(random() * MAPS.length)];
+    this.map = MAPS.find((m) => m.id === settings.map) ?? pickMap(random);
+    this.boon = this.map.harbors.map(() => 0); this.out = this.map.harbors.map(() => false);
     for (const q of this.map.isles) for (let u = Math.floor((q.x - q.r - 2) / CELL); u <= (q.x + q.r + 2) / CELL; u++) for (let v = Math.floor((q.y - q.r - 2) / CELL); v <= (q.y + q.r + 2) / CELL; v++) {
       const key = v * 1000 + u, list = this.shoreGrid.get(key);
       if (list) list.push(q); else this.shoreGrid.set(key, [q]);
     }
-    this.crew = Math.max(...[0, 1].map((t) => seats.filter((s) => s.team === t).length));
-    // Gespiegelte Buchten bekommen dieselbe Reihenfolge, damit kein Team Glück braucht
-    const rows = [...new Set(this.map.bays.map((b) => b.y))];
-    this.quests = this.map.bays.map((b) => { const row = rows.indexOf(b.y); return { kind: -1, round: row, at: QUEST_FIRST + row * 9, until: 0, team: -1, progress: 0, carrier: -1, target: -1 }; });
+    this.crew = Math.max(...this.map.harbors.map((_, t) => seats.filter((s) => s.team === t).length));
+    // Gleichwertige Buchten bekommen dieselbe Reihenfolge, damit kein Team Glück braucht
+    this.quests = this.map.rows.map((row) => { return { kind: -1, round: row, at: QUEST_FIRST + row * 9, until: 0, team: -1, progress: 0, carrier: -1, target: -1 }; });
     this.limit = Number(settings.time) * 60;
     const fort = (id: number, team: number, lane: number, x: number, y: number, d: typeof TOWER): Fort => ({ id, team, lane, x, y, r: d.r, hp: d.hp, max: d.hp, reload: 0, slow: 0 });
     this.harbors = this.map.harbors.map((h, t) => fort(HARBOR_ID + t, t, -1, h.x, h.y, HARBOR));
@@ -102,12 +107,19 @@ export class Breitseite implements Match {
   private bonus(h: Hero, key: "hp" | "speed" | "repair" | "range" | "rate"): number { let n = 0; for (const s of h.slots) n += (GEAR[s.g][key] ?? 0) * LEVEL_POWER[s.level]; return n; }
   gunRange(h: Hero, g: number): number { return GEAR[g].gun!.range * (1 + this.bonus(h, "range")); }
   docked(h: Hero): boolean { return !h.alive || dist(h, this.harbors[h.team]) < DOCK; }
-  open(team: number): boolean { return this.storm || this.map.lanes.some((_, k) => this.laneOpen(team, k)); }
+  /** Straßen eines Teams, an deren anderem Ende noch jemand ist */
+  lanesOf(team: number): number[] { return this.map.lanes.flatMap((l, k) => (l.ends.includes(team) && !this.out[this.rival(team, k)] ? [k] : [])); }
+  rival(team: number, lane: number): number { const [a, b] = this.map.lanes[lane].ends; return a === team ? b : a; }
+  /** Fährt dieses Team die Rinne vom Ende her? */
+  back(team: number, lane: number): boolean { return this.map.lanes[lane].ends[1] === team; }
+  open(team: number): boolean { return this.storm || this.map.lanes.some((l, k) => l.ends.includes(team) && this.laneOpen(team, k)); }
   /** Alle Türme dieses Teams in dieser Fahrrinne gefallen? */
   laneOpen(team: number, lane: number): boolean { return !this.towers.some((t) => t.team === team && t.lane === lane && t.hp > 0); }
   /** Weg entlang der Fahrrinne, von der eigenen Festung aus gemessen */
-  progress(team: number, lane: number, u: { x: number; y: number }): number { const l = this.map.lanes[lane], s = laneProgress(l, u.x, u.y); return team ? l.length - s : s; }
-  lanePoint(team: number, lane: number, s: number): { x: number; y: number } { const l = this.map.lanes[lane]; return laneAt(l, team ? l.length - s : s); }
+  progress(team: number, lane: number, u: { x: number; y: number }): number { const l = this.map.lanes[lane], s = laneProgress(l, u.x, u.y); return this.back(team, lane) ? l.length - s : s; }
+  lanePoint(team: number, lane: number, s: number): { x: number; y: number } { const l = this.map.lanes[lane]; return laneAt(l, this.back(team, lane) ? l.length - s : s); }
+  /** Richtung von der Festung zur Kartenmitte */
+  private facing(team: number): number { const b = this.map.harbors[team]; return Math.atan2(this.map.h / 2 - b.y, this.map.w / 2 - b.x); }
 
   private refit(h: Hero): void {
     const max = HULLS[h.hull].hp + this.bonus(h, "hp"), share = h.max ? h.hp / h.max : 1;
@@ -115,8 +127,8 @@ export class Breitseite implements Match {
   }
   private launch(h: Hero): void {
     h.team = this.seats[h.i].team;
-    const b = this.harbors[h.team], mates = this.heroes.filter((q) => this.seats[q.i].team === h.team), n = mates.indexOf(h), rows = Math.min(5, mates.length), k = (n % rows) - (rows - 1) / 2, col = Math.floor(n / rows) * 3.4;
-    Object.assign(h, { x: b.x + (h.team ? -7 - col : 7 + col), y: b.y + k * 2.2, dir: h.team ? Math.PI : 0, speed: 0, alive: true, back: 0, recall: 0, active: 0, slow: 0, quiet: 9, use: false, home: false });
+    const b = this.harbors[h.team], mates = this.heroes.filter((q) => this.seats[q.i].team === h.team), n = mates.indexOf(h), rows = Math.min(5, mates.length), side = ((n % rows) - (rows - 1) / 2) * 2.2, far = 7 + Math.floor(n / rows) * 3.4, a = this.facing(h.team);
+    Object.assign(h, { x: b.x + Math.cos(a) * far - Math.sin(a) * side, y: b.y + Math.sin(a) * far + Math.cos(a) * side, dir: a, speed: 0, alive: true, back: 0, recall: 0, active: 0, slow: 0, quiet: 9, use: false, home: false });
     h.max = 0; this.refit(h); h.hp = h.max;
     h.push.clear();
     this.events.push(["spawn", h.i]);
@@ -182,12 +194,14 @@ export class Breitseite implements Match {
     for (const h of this.heroes) if (h.alive && h.team === team) yield h;
     for (const b of this.boats) if (b.team === team && b.hp > 0) yield b;
     for (const t of this.towers) if (t.team === team && t.hp > 0) yield t;
-    if (this.open(team)) yield this.harbors[team];
+    if (!this.out[team] && this.open(team)) yield this.harbors[team];
   }
+  /** Alles Schießbare der gegnerischen Teams */
+  *foes(team: number): Generator<Unit> { for (let t = 0; t < this.out.length; t++) if (t !== team) yield* this.targets(t); }
   /** Alles, was Schüsse eines Teams treffen können: Gegner und Neutrale. Neutrale treffen nur Heldenschiffe. */
   *victims(team: number): Generator<Unit> {
     if (team === WILD) { for (const h of this.heroes) if (h.alive) yield h; return; }
-    yield* this.targets(1 - team);
+    yield* this.foes(team);
     for (const b of this.boats) if (b.team === WILD && b.hp > 0) yield b;
   }
   /** Nächstes Ziel; Abstand zählt ab der Bordwand */
@@ -203,7 +217,7 @@ export class Breitseite implements Match {
         if (q < score) { score = q; best = t; }
       }
     };
-    if (u.team === WILD) scan(this.heroes); else { scan(this.marks[1 - u.team]); if (wild) scan(this.marks[WILD]); }
+    if (u.team === WILD) scan(this.heroes); else { this.out.forEach((_, t) => { if (t !== u.team) scan(this.marks[t]); }); if (wild) scan(this.marks[WILD]); }
     return best;
   }
   private fire(from: Unit, target: Unit, g: number, damage: number, speed: number, hero = -1, slot = 0, siege = 1): void {
@@ -226,7 +240,7 @@ export class Breitseite implements Match {
     if (u.hp > 0) return;
     u.hp = 0;
     if (u.id < HARBOR_ID) this.sink(u as Hero, team, hero);
-    else if (u.id < TOWER_ID) this.finish(team);
+    else if (u.id < TOWER_ID) this.fall(u.team, team);
     else if (u.id < TROOP_ID) {
       this.events.push(["fort", u.id, team]);
       for (const h of this.heroes) if (h.team === team) this.pay(h, 130);
@@ -248,6 +262,17 @@ export class Breitseite implements Match {
     for (const i of recent) if (i !== killer) this.pay(this.heroes[i], 90);
     h.push.clear();
     this.events.push(["sunk", h.i, killer]);
+  }
+  /** Eine Festung sinkt: Ihr Team scheidet mit allen Schiffen aus. Bleibt nur eines übrig, hat es gewonnen. */
+  private fall(team: number, by: number): void {
+    this.out[team] = true;
+    this.events.push(["fall", team, by]);
+    const left = this.out.flatMap((o, t) => (o ? [] : [t]));
+    if (left.length < 2) return this.finish(left[0] ?? by);
+    for (const t of this.towers) if (t.team === team) t.hp = 0;
+    for (const b of this.boats) if (b.team === team) b.hp = 0;
+    this.queue = this.queue.filter((q) => q.team !== team && !this.out[this.rival(q.team, q.lane)]);
+    for (const h of this.heroes) { if (h.team === team) Object.assign(h, { alive: false, hp: 0, back: 0, speed: 0, recall: 0, active: 0 }); else if (h.team === by) this.pay(h, 350); }
   }
   private finish(winner: number): void { if (this.over) return; this.over = true; this.winner = winner; this.events.push(["win", winner]); }
 
@@ -304,6 +329,7 @@ export class Breitseite implements Match {
   }
 
   private hero(h: Hero): void {
+    if (this.out[h.team]) return;
     if (!h.alive) { h.back -= DT; if (h.back <= 0) this.launch(h); return; }
     h.quiet += DT;
     this.sail(h);
@@ -400,7 +426,7 @@ export class Breitseite implements Match {
   }
   private launchBoat(team: number, lane: number, kind: number, x: number, y: number, side: number, bay = -1): void {
     const hp = TROOPS[kind].hp * this.strength();
-    this.boats.push({ id: this.nextId++, team, lane, kind, x, y, r: TROOPS[kind].r, hp, max: hp, reload: this.random(), slow: 0, dir: team === 1 ? Math.PI : 0, side, aim: -1, think: 0, s: 0, bay });
+    this.boats.push({ id: this.nextId++, team, lane, kind, x, y, r: TROOPS[kind].r, hp, max: hp, reload: this.random(), slow: 0, dir: team === WILD ? 0 : this.facing(team), side, aim: -1, think: 0, s: 0, bay });
   }
 
   // ---------- Nebenaufträge ----------
@@ -424,7 +450,7 @@ export class Breitseite implements Match {
   private reward(k: number, q: Quest, team: number, place = k): void {
     const type = QUESTS[q.kind], grow = 1 + this.time / 600, near = new Set(this.visitors(place, 12));
     for (const h of this.heroes) if (h.team === team) this.pay(h, Math.round((near.has(h) ? type.gold : type.share) * grow));
-    if (q.kind === BEACON) this.map.lanes.forEach((_, lane) => this.queue.push({ at: this.time, team, lane, kind: 2 }, { at: this.time + 1, team, lane, kind: 2 }));
+    if (q.kind === BEACON) this.lanesOf(team).forEach((lane) => this.queue.push({ at: this.time, team, lane, kind: 2 }, { at: this.time + 1, team, lane, kind: 2 }));
     if (q.kind === BEAST) this.boon[team] = BOON;
     this.events.push(["done", place, q.kind, team]);
     this.closeBay(k, q);
@@ -443,7 +469,7 @@ export class Breitseite implements Match {
       const h = here.find((v) => !driver(this.seats[v.i]) && !this.quests.some((o) => o.carrier === v.i));
       if (h) { q.carrier = h.i; q.until = this.time + CARGO_TIME; this.events.push(["cargo", h.i, q.target]); return; }
     } else {
-      // Halten: Sind beide Teams da, geht nichts voran. Ein neues Team muss erst abbauen, was das andere geschafft hat.
+      // Halten: Sind mehrere Teams da, geht nichts voran. Ein neues Team muss erst abbauen, was das andere geschafft hat.
       const teams = new Set(here.map((h) => h.team)), step = DT / QUESTS[q.kind].hold;
       if (teams.size === 1) {
         const team = here[0].team;
@@ -469,10 +495,10 @@ export class Breitseite implements Match {
   laneOf(u: { x: number; y: number }): number { let best = 0, d = Infinity; this.map.lanes.forEach((l, k) => { const g = laneGap(l, u.x, u.y); if (g < d) { d = g; best = k; } }); return best; }
   /** Verteilt eine Welle: drei Boote für jede Straße, der Rest zuerst dorthin, wo am wenigsten eigene Heldenschiffe helfen */
   share(team: number): number[] {
-    const lanes = this.map.lanes, sizes = lanes.map(() => 3), help = lanes.map(() => 0);
+    const mine = this.lanesOf(team), sizes = this.map.lanes.map((_, k) => (mine.includes(k) ? 3 : 0)), help = sizes.map(() => 0);
     for (const h of this.heroes) if (h.team === team && h.alive && !this.docked(h)) help[this.laneOf(h)]++;
-    const order = lanes.map((_, k) => k).sort((a, b) => help[a] - help[b] || a - b);
-    for (let left = waveSize(lanes.length, this.crew) - 3 * lanes.length, k = 0; left > 0; left--, k++) {
+    const order = [...mine].sort((a, b) => help[a] - help[b] || a - b);
+    for (let left = waveSize(mine.length, this.crew) - 3 * mine.length, k = 0; left > 0; left--, k++) {
       const lane = order[k % order.length];
       if (sizes[lane] < LANE_MAX) sizes[lane]++;
     }
@@ -481,12 +507,13 @@ export class Breitseite implements Match {
   private spawnWaves(): void {
     if (this.time >= this.nextWave) {
       this.nextWave += WAVE_EVERY; this.wave++;
-      for (const team of [0, 1]) this.share(team).forEach((size, lane) => {
+      for (const team of this.out.keys()) if (!this.out[team]) this.share(team).forEach((size, lane) => {
+        if (!size) return;
         const list = Array.from({ length: size }, (_, k) => Number(k % 4 === 3));
         if (this.wave > 12) list.push(1);
         if (this.wave % 3 === 0 || this.storm) list.unshift(2);
         if (this.storm) list.unshift(2);
-        if (this.laneOpen(1 - team, lane)) list.unshift(2); // freie Bahn: Verstärkung
+        if (this.laneOpen(this.rival(team, lane), lane)) list.unshift(2); // freie Bahn: Verstärkung
         list.forEach((kind, k) => this.queue.push({ at: this.time + (k * 6.4) / Math.max(8, list.length), team, lane, kind }));
       });
     }
@@ -506,7 +533,8 @@ export class Breitseite implements Match {
       const free = this.map.loot.filter((p) => !this.loot.some((l) => l.x === p.x && l.y === p.y));
       if (free.length) this.loot.push({ id: this.nextId++, ...free[Math.floor(this.random() * free.length)], kind: this.random() < 0.65 ? 0 : 1 });
     }
-    this.marks = [[...this.targets(0)], [...this.targets(1)], this.boats.filter((b) => b.team === WILD)];
+    this.marks = this.out.map((_, t) => [...this.targets(t)]);
+    this.marks[WILD] = this.boats.filter((b) => b.team === WILD);
     for (const h of this.heroes) {
       const level = driver(this.seats[h.i]);
       h.gold += INCOME * DT * (level ? [1, 0.6, 1, 1.35][level] : 1);
@@ -523,10 +551,11 @@ export class Breitseite implements Match {
     this.boats = this.boats.filter((b) => b.hp > 0);
     if (!this.storm && this.time > this.limit * 0.6) { this.storm = true; this.events.push(["storm"]); }
     if (this.time >= this.limit) {
-      const sum = (t: number) => this.harbors[t].hp / HARBOR.hp + this.towers.reduce((n, q) => n + (q.team === t ? q.hp / TOWER.hp : 0), 0);
-      const d = sum(0) - sum(1);
-      const sunk = this.heroes.reduce((n, h) => n + (h.team ? -h.kills : h.kills), 0), lead = Math.abs(d) < 0.01 ? sunk : d; // Mauern gleich: versenkte Schiffe zählen
-      this.finish(!lead ? -1 : lead > 0 ? 0 : 1);
+      const rank = this.out.flatMap((o, t) => (o ? [] : [{
+        t, walls: this.harbors[t].hp / HARBOR.hp + this.towers.reduce((n, q) => n + (q.team === t ? q.hp / TOWER.hp : 0), 0),
+        sunk: this.heroes.reduce((n, h) => n + (h.team === t ? h.kills : 0), 0),
+      }])), top = Math.max(...rank.map((r) => r.walls)), best = rank.filter((r) => top - r.walls < 0.01).sort((p, q) => q.sunk - p.sunk); // Mauern gleich: versenkte Schiffe zählen
+      this.finish(best[1]?.sunk === best[0].sunk ? -1 : best[0].t);
     }
   }
 
@@ -542,7 +571,7 @@ export class Breitseite implements Match {
         cd: Math.max(0, Math.ceil(h.cool)), ac: Number(h.active > 0), rc: round(Math.max(0, h.recall), 10), sw: Number(h.slow > 0), dk: Number(this.docked(h)), cg: this.quests.find((q) => q.carrier === h.i)?.target ?? -1, sl: h.slots.map((s) => s.g * 10 + s.level),
       })),
       c: this.frame++ % 2 ? undefined : this.boats.map((b) => [b.id, b.kind, b.team, Math.round(b.x * PACK), Math.round(b.y * PACK), Math.round(Math.atan2(Math.sin(b.dir), Math.cos(b.dir)) * PACK), pct(b)]),
-      f: [...this.harbors, ...this.towers].map(pct), o: [Number(this.open(0)), Number(this.open(1))],
+      f: [...this.harbors, ...this.towers].map(pct), o: this.out.map((_, t) => Number(this.open(t))),
       l: this.loot.map((l) => [l.id, l.x, l.y, l.kind]),
       q: this.quests.flatMap((q, k) => (q.kind < 0 ? [] : [[k, q.kind, q.team, Math.round(Math.max(0, q.progress) * 100), q.carrier]])), bn: this.boon.map(Math.ceil), ev,
     };

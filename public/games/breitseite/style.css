@@ -9,6 +9,11 @@
 #ba { font-size: 15px; }
 @media (orientation: landscape) { #ba { font-size: 13.5px; } }
 
+#view { touch-action: none; }
+#zoom { position: fixed; z-index: 2; top: calc(max(6px, env(safe-area-inset-top)) + 48px); right: max(8px, env(safe-area-inset-right)); display: flex; gap: 6px; }
+#zoom button { width: 44px; min-height: 44px; padding: 0; font: 700 24px/1 system-ui, sans-serif; background: color-mix(in srgb, var(--card) 80%, transparent); }
+body:not(.playing) #zoom, body:not(.sailing) #zoom, .shopping #zoom { display: none; }
+
 /* ---------- Werft ---------- */
 .gold { display: inline-flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; }
 .gold svg { width: 19px; height: 19px; flex: none; }

@@ -5,8 +5,8 @@ import { Breitseite } from "./engine";
 import { MAPS } from "./maps";
 
 export default arcade({
-  id: "breitseite", title: "Breitseite", tagline: "Seeschlacht in zwei Teams: Schiff ausrüsten, Truppen begleiten, Festung versenken",
-  tickRate: TICK_RATE, maxSeats: MAX_SEATS, teams: true, fill: 6,
+  id: "breitseite", title: "Breitseite", tagline: "Seeschlacht in zwei bis vier Teams: Schiff ausrüsten, Truppen begleiten, Festung versenken",
+  tickRate: TICK_RATE, maxSeats: MAX_SEATS, teams: (s) => MAPS.find((m) => m.id === s.map)?.harbors.length ?? 2, fill: 6,
   botNames: ["Backbord", "Planke", "Sturmböe", "Kielholm", "Anker", "Lotte Luv", "Smutje", "Muschel", "Bugspriet", "Hering", "Käpt'n Kork", "Leuchtboje", "Tauwerk", "Möwe", "Seestern", "Klabauter"],
   options: [
     { key: "map", label: "Seekarte", standard: "strassen", values: [...MAPS.map((m) => ({ v: m.id, label: m.name })), { v: "zufall", label: "Zufall" }] },

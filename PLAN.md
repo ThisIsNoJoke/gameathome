@@ -61,7 +61,8 @@ Sobald es spielbar ist, `ready: true` in `src/games/turbo-kartel/server.ts` setz
 
 ## Breitseite
 
-- [x] Sieben Seekarten (Inseln, lange Küste, Moor, Fjord), bis 8 gegen 8, Truppen auf die Straßen verteilt, fünf Nebenaufträge in den Buchten
+- [x] Karten für drei und vier Teams, Zoom am Handy, Flottenübersicht am Fernseher
+- [x] Sieben Seekarten für zwei Teams (Inseln, lange Küste, Moor, Fjord), bis 8 gegen 8, Truppen auf die Straßen verteilt, fünf Nebenaufträge in den Buchten
 - [x] Truppen in jeder Straße, Türme, Festungen, fünf Rümpfe, elf Teile zum Ausrüsten, Computerkapitäne, Tests
 - [x] Bildschirm zeigt das ganze Meer, Handys das eigene Schiff von oben
 - [ ] Probespiel auf echten Handys, danach Balancing in `src/games/breitseite/defs.ts`

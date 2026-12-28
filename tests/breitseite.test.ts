@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Level, Seat } from "../src/kit/rooms";
+import type { Conn } from "../src/games/types";
 import { GEAR, gearPrice, gearValue, HULLS, START_GOLD, TICK_RATE, TOWER } from "../src/games/breitseite/defs";
 import { Breitseite, HARBOR_ID, type Snap } from "../src/games/breitseite/engine";
 import { laneAt, laneProgress, MAPS } from "../src/games/breitseite/maps";
@@ -139,7 +140,7 @@ test("Festung ist geschützt, bis eine Straße frei ist; fällt sie, ist Schluss
 });
 
 for (const m of MAPS) test(`Ganze Partie auf ${m.name}: endet, niemand steckt in Inseln, der Stärkere gewinnt`, () => {
-  const g = new Breitseite(seats([3, 1, 3, 1, 3, 1]), { map: m.id, time: "12" }, rng(77));
+  const n = m.harbors.length, g = new Breitseite(seats(Array.from({ length: n * 3 }, (_, i) => (i % n ? 1 : 3) as Level)).map((s, i) => ({ ...s, team: i % n })), { map: m.id, time: "12" }, rng(77));
   let shots = 0, bought = 0;
   while (!g.over) {
     g.step();
@@ -217,5 +218,49 @@ test("Über den Raum: beitreten, starten, einkaufen", () => {
   const you = got.filter((m) => m.t === "lobby").at(-1).you, last = got.at(-1);
   expect(last.t).toBe("s");
   expect(last.p[you].sl).toEqual([1, 61]);
+  game.close(c);
+});
+
+test("Drei und vier Teams: jede Festung mit jeder verbunden, gleiche Lage, wer fällt scheidet aus, die letzte gewinnt", () => {
+  for (const id of ["dreispitz", "windrose"]) {
+    const m = MAPS.find((q) => q.id === id)!, n = m.harbors.length;
+    expect(m.lanes.map((l) => l.ends.join()).sort()).toEqual(m.harbors.flatMap((_, a) => m.harbors.flatMap((_, b) => (a < b ? [`${a},${b}`] : []))).sort());
+    const own = (t: number) => m.lanes.filter((l) => l.ends.includes(t)).map((l) => l.length.toFixed(1)).sort().join();
+    for (let t = 0; t < n; t++) {
+      expect(own(t)).toBe(own(0));
+      for (const [k, l] of m.lanes.entries()) if (l.ends.includes(t)) {
+        const end = l.pts[l.ends[0] === t ? 0 : l.pts.length - 1];
+        expect(Math.hypot(end.x - m.harbors[t].x, end.y - m.harbors[t].y)).toBeLessThan(9);
+        expect(m.towers.filter((q) => q.team === t && q.lane === k).length).toBeGreaterThan(0);
+      }
+    }
+    const g = new Breitseite(seats(Array(n * 2).fill(0)).map((s, i) => ({ ...s, team: i % n })), { map: id, time: "12" }, rng(5));
+    run(g, 12);
+    for (let t = 0; t < n; t++) expect(new Set(g.boats.filter((b) => b.team === t).map((b) => b.lane)).size).toBe(n - 1);
+    for (let t = n - 1; t > 0; t--) {
+      expect(g.over).toBe(false);
+      for (const q of g.towers) if (q.team === t) q.hp = 0;
+      const f = g.harbors[t], h = g.heroes[0]; f.hp = 1; h.hp = h.max = 1e6;
+      for (const q of g.heroes) if (q.team === t) Object.assign(q, { alive: false, hp: 0, back: 99 }); // keine Verteidiger in der Schusslinie
+      for (let i = 0; i < 60 && !g.out[t]; i++) { g.boats = []; Object.assign(h, { x: f.x + (g.map.w / 2 - f.x) * 0.14, y: f.y + (g.map.h / 2 - f.y) * 0.14 }); g.step(); }
+      expect([id, t, g.out[t]]).toEqual([id, t, true]);
+      if (t > 1) { run(g, 25); expect(g.boats.some((b) => b.team === t || g.map.lanes[b.lane]?.ends.includes(t))).toBe(false); expect(g.heroes.some((q) => q.team === t && q.alive)).toBe(false); expect(Math.min(...g.share(0).filter(Boolean))).toBeGreaterThanOrEqual(3); }
+    }
+    expect([g.over, g.winner]).toEqual([true, 0]);
+  }
+});
+
+test("Aufstellung: Die Karte bestimmt die Zahl der Teams, alle werden gleichmäßig verteilt", () => {
+  const got: any[] = [], c = { pid: "annaanna", room: "VIER", name: "Anna", watch: false, send: (d: string | Uint8Array) => void got.push(JSON.parse(d as string)) } as Conn;
+  game.open(c);
+  const say = (m: object) => game.message(c, JSON.stringify(m)), lobby = () => got.findLast((m) => m.t === "lobby"), sizes = () => Array.from({ length: lobby().sides }, (_, t) => lobby().seats.filter((s: Seat) => s.team === t).length);
+  expect(sizes()).toEqual([3, 3]);
+  say({ t: "set", key: "map", v: "windrose" }); expect(sizes()).toEqual([2, 2, 2, 2]);
+  say({ t: "team", team: 3 }); expect(lobby().seats[lobby().you].team).toBe(3);
+  say({ t: "team", team: 4 }); expect(lobby().seats[lobby().you].team).toBe(0);
+  say({ t: "set", key: "map", v: "dreispitz" }); expect(sizes()).toEqual([3, 3, 3]);
+  say({ t: "start" }); game.tick();
+  expect(got.at(-1).f.length).toBe(3 + 12);
+  say({ t: "lobby" });
   game.close(c);
 });

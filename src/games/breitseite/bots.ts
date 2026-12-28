@@ -1,7 +1,7 @@
 // src/games/breitseite/bots.ts — Computerkapitäne: hinter den eigenen Truppen kämpfen, angeschlagen heimkehren, einkaufen
 import type { Level } from "../../kit/rooms";
 import { BAY, BEACON, BEAST, CARGO, GEAR, gearPrice, HULLS, hullPrice, MAX_LEVEL, TICK_RATE, TOWER } from "./defs";
-import { HARBOR_ID, TROOP_ID, WILD, type Breitseite, type Hero, type Unit } from "./engine";
+import { HARBOR_ID, TOWER_ID, TROOP_ID, WILD, type Breitseite, type Hero, type Unit } from "./engine";
 import { laneGap, laneProgress } from "./maps";
 
 export type Mind = { think: number; lane: number; wish: { gear?: number; hull?: number } | null; back: boolean; /** Bucht, zu der er gerade will */ bay: number; x: number; y: number };
@@ -34,19 +34,21 @@ function shop(g: Breitseite, h: Hero): void {
 
 export function captain(g: Breitseite, h: Hero, level: Level): void {
   const m = h.mind;
+  if (g.out[h.team]) return;
   if (!h.alive) { shop(g, h); m.back = false; m.bay = -1; m.think = 0; h.mx = h.my = 0; m.lane = -1; return; }
   if ((m.think -= 1 / TICK_RATE) <= 0) {
     m.think = [0, 0.6, 0.35, 0.2][level];
     if (g.docked(h)) shop(g, h);
-    if (m.lane < 0 || !g.map.lanes[m.lane] || (g.docked(h) && g.random() < 0.05)) {
+    const lanes = g.lanesOf(h.team);
+    if (!lanes.includes(m.lane) || (g.docked(h) && g.random() < 0.05)) {
       // Dorthin, wo der Gegner am weitesten vorn ist und noch kein Mitspieler hilft
-      const need = g.map.lanes.map((_, k) => {
-        const deep = Math.min(g.map.lanes[k].length, ...g.boats.filter((b) => b.lane === k && b.team === 1 - h.team).map((b) => g.progress(h.team, k, b)));
+      const need = lanes.map((k) => {
+        const deep = Math.min(g.map.lanes[k].length, ...g.boats.filter((b) => b.lane === k && b.team !== h.team).map((b) => g.progress(h.team, k, b)));
         return deep + g.heroes.filter((q) => q !== h && q.team === h.team && q.alive && q.mind.lane === k).length * 30 + g.random() * 12;
       });
-      m.lane = need.indexOf(Math.min(...need));
+      m.lane = lanes[need.indexOf(Math.min(...need))];
     }
-    decide(g, h, level, [...g.targets(1 - h.team)]);
+    decide(g, h, level, [...g.foes(h.team)]);
   }
   const d = gap(h, m), k = d < 0.6 ? 0 : Math.min(1, d / 2);
   h.mx = h.recall ? 0 : ((m.x - h.x) / (d || 1)) * k; h.my = h.recall ? 0 : ((m.y - h.y) / (d || 1)) * k;
@@ -59,7 +61,7 @@ function pickBay(g: Breitseite, h: Hero, level: Level): number {
     const q = g.quests[k], crew = g.heroes.filter((o) => o !== h && o.team === h.team && o.alive && o.mind.bay === k).length;
     if (q.kind < 0 || q.kind === CARGO || crew >= (q.kind === BEAST ? 3 : 1) || (q.kind === BEAST && h.hull < 2)) return;
     const lane = g.map.lanes[h.mind.lane], d = gap(h, b);
-    if (d < near && laneGap(lane, b.x, b.y) <= Math.min(...g.map.lanes.map((l) => laneGap(l, b.x, b.y))) + 0.5) { near = d; best = k; }
+    if (d < near && laneGap(lane, b.x, b.y) <= Math.min(...g.lanesOf(h.team).map((l) => laneGap(g.map.lanes[l], b.x, b.y))) + 0.5) { near = d; best = k; }
   });
   return g.random() < [0, 0.05, 0.15, 0.3][level] ? best : -1;
 }
@@ -73,7 +75,7 @@ function decide(g: Breitseite, h: Hero, level: Level, foes: Unit[]): void {
   if (m.bay >= 0 && (m.back || g.quests[m.bay].kind < 0 || g.quests[m.bay].kind === CARGO)) m.bay = -1;
   if (m.bay < 0 && !m.back && share > 0.6 && !close.length && !g.docked(h)) m.bay = pickBay(g, h, level);
   if (m.bay >= 0) {
-    const b = g.map.bays[m.bay], raw = laneProgress(lane, b.x, b.y), at = h.team ? lane.length - raw : raw, kind = g.quests[m.bay].kind;
+    const b = g.map.bays[m.bay], raw = laneProgress(lane, b.x, b.y), at = g.back(h.team, m.lane) ? lane.length - raw : raw, kind = g.quests[m.bay].kind;
     if (Math.abs(at - here) < 2.5 || gap(h, b) < gap(b, g.lanePoint(h.team, m.lane, at)) + 0.5) {
       const stay = kind === 0 || kind === BEACON ? BAY * 0.4 : 5.5;
       if (gap(h, b) > stay) { m.x = b.x; m.y = b.y; } else { m.x = h.x; m.y = h.y; }
@@ -94,7 +96,7 @@ function decide(g: Breitseite, h: Hero, level: Level, foes: Unit[]): void {
     s = own.length ? Math.max(hold, Math.max(...own) - 1) : hold;
     // Türme nur angreifen, wenn eigene Truppen das Feuer abfangen
     for (const f of foes) if (f.id >= HARBOR_ID && f.id < TROOP_ID) {
-      const at = f.id < HARBOR_ID + 2 ? lane.length : g.progress(h.team, m.lane, f);
+      const at = f.id < TOWER_ID && f.team === g.rival(h.team, m.lane) ? lane.length : g.progress(h.team, m.lane, f);
       if (gap(f, g.lanePoint(h.team, m.lane, at)) > 9) continue;
       const cover = g.boats.filter((b) => b.team === h.team && gap(b, f) - f.r < TOWER.range).length;
       s = Math.min(s, at - (cover >= 2 && share > 0.5 ? Math.max(3, reach - 1) : TOWER.range + 3));
