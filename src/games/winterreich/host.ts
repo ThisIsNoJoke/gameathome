@@ -304,7 +304,7 @@ export class GameHost {
   }
 
   private stats(): number[][] {
-    return this.game!.players.map((p) => [p.age, p.alive ? 1 : 0, p.pop, Math.round(p.stats.gathered), p.stats.kills, p.stats.lost, p.stats.gifts]);
+    return this.game!.players.map((p) => [p.age, p.alive ? 1 : 0, p.pop, Math.round(p.stats.gathered), p.stats.kills, p.stats.lost, p.stats.gifts, p.rave && p.alive ? 1 + Math.floor((this.game!.time - p.rave) * 10) : 0, p.sparta ? 1 : 0]);
   }
 
   private flush(): void {

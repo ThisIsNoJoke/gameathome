@@ -162,7 +162,7 @@ if PACK=="models":
     static("rock1",[("geology/snow1.xml",E)],0,fit=.7); static("rock2",[("geology/snow2.xml",E)],0,fit=1.2)
     static("arrow",[("props/units/weapons/arrow_front.xml",E)],.42)
     static("stone",[("props/units/siege_artillery/stone_projectile_large.xml",E)],0,fit=.42,skip=())
-else:
+elif PACK!="sparta":
     # ---------- Ein Volk ----------
     X=lambda c:S+c+"/"
     ro,he,at_,sp_,ma,ga,ce,ca,pe,br=(X(c) for c in("romans","hellenes","athenians","spartans","macedonians","gauls","celts","carthaginians","persians","britons"))
@@ -215,6 +215,12 @@ else:
     horseman("scout",W["scout"]+".xml",0)
     t=T(W["healer"]+".xml"); human(t,dict(idle=B+"citizen/idle_relax_h_m.dae",walk=B+"citizen/walk_relax_h_m.dae",attack=B+"citizen/healing_m.dae")); unit("healer",t,CS,HM*.98)
     if PACK=="f4": t=T(p_+"elephantry_c_m.xml"); ELE(t)
+if PACK=="sparta":
+    H=I+"hoplite/"
+    for nm,helm in(("spartan",True),("spartanB",False)):
+        t=T("units/spartans/hero_infantry_spearman_leonidas_300.xml"); strip(t,"sheath_02_L",*([] if helm else ["helmet","root"]))
+        human(t,dict(idle=H+"idle_relax_01.dae",walk=H+"run_ready.dae",attack=H+"attack_melee_01.dae",front=H+"idle_ready_front.dae",back=H+"idle_ready_back.dae",talk=H+"idle_relax_04.dae",cheer=I+"promotion.dae"))
+        unit(nm,t,[("idle",14),("walk",14),("attack",18),("front",12),("back",12),("talk",16),("cheer",20)],HM)
 # ---------- Texturen ----------
 def alpha_im(f):
     im=Image.open(f); return im.convert("RGBA")
@@ -224,7 +230,7 @@ def put(lst,size,pre):
         im=alpha_im(TEX+b); r=im.convert("RGB").resize((size,size),Image.LANCZOS); a=im.getchannel("A").resize((size,size),Image.LANCZOS)
         o=Image.new("RGB",(size*2,size)); o.paste(r,(0,0)); o.paste(a.convert("RGB"),(size,0)); fn=f"tex/{PACK}_{pre}{i}.webp"; o.save(OUT+"/"+fn,quality=74,method=6); out.append(fn)
     return out
-BS,SS=1024,256
+BS,SS=1024,512 if PACK=="sparta" else 256
 tx=dict(big=dict(size=BS,files=put(big,BS,"b")),small=dict(size=SS,files=put(small,SS,"s")))
 if PACK=="models":
     TT=ART+"textures/terrain/types/"; TL=["alpine_snow_a.dds","alpine_snow_rocky.dds","alpine_arctic/cliff_02.png","alpine_arctic/gravel_dirt_01.png","alpine_arctic/forestfloor_02.png","alpine_arctic/ice_01.png","alpine_cliff_snow.dds","alpine_arctic/paving_stones_01.png"]
