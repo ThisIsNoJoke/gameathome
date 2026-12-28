@@ -1,6 +1,6 @@
 // client/scene.ts — Darstellung: Gelände, Figuren, Nebel des Krieges, Effekte, Kamera
 import * as THREE from "three";
-import { TEAM_COLORS, type BuildingType, type UnitType, BUILDINGS, CLASS } from "../defs";
+import { TEAM_COLORS, type BuildingType, type UnitType, BUILDINGS, CLASS, UNITS } from "../defs";
 import { noise } from "../map";
 import type { Assets } from "./assets";
 import type { Model } from "./geo";
@@ -109,9 +109,10 @@ function modelMaterial(a: Assets, name: string, arr: "big" | "small", u: Uniform
 s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>
       precision highp sampler2DArray;
       varying vec3 vUvw; varying vec3 vTeam; varying float vFlag; varying vec3 vWorld; varying vec3 vUpN; varying float vBuild;
-      uniform sampler2DArray uArr; uniform sampler2D uFog; uniform float uSize, uFogOn, uTime, uSnow;
+      uniform sampler2DArray uArr; uniform sampler2D uFog; uniform float uSize, uFogOn, uTime, uSnow, uClear;
       ${depth ? "" : RELIEF}`)
       .replace("#include <clipping_planes_fragment>", `if (vBuild < 0.) discard;
+        ${o.skin && !depth ? "if (distance(vWorld, cameraPosition) < uClear) discard;" : ""}
         vec4 tx = texture(uArr, vec3(vUvw.xy, floor(vUvw.z + .5)));
         if (vFlag > 1.5 && vFlag < 2.5 && tx.a < ${o.leaf ? ".34" : ".45"}) discard;`);
     if (depth) return;
@@ -156,6 +157,37 @@ function buildingModel(a: Assets, t: BuildingType, age: number, id: number, lvl 
     if (a.models[n]) return n;
   }
   return t === "tc" ? (age >= 5 ? "tc3" : "tc1") : t === "house" ? (id % 3 ? "house1" : "house2") : t;
+}
+
+/** Knochen und Ruhelage des Kopfs. In allen Modellen aus world/ hat der Kopf 107 Punkte (Frauen 190), sonst zählt der Helm */
+const heads = new Map<string, { bone: number; at: number[] }>();
+function headAt(a: Assets, name: string, frame: number): number[] {
+  const tex = a.bones[name].image as { data: Uint16Array; width: number };
+  const move = (bone: number, q: number[], f: number) => [0, 1, 2].map((r) => {
+    const o = (f * tex.width + bone * 3 + r) * 4, v = (k: number) => THREE.DataUtils.fromHalfFloat(tex.data[o + k]);
+    return v(0) * q[0] + v(1) * q[1] + v(2) * q[2] + v(3);
+  });
+  let h = heads.get(name);
+  if (!h) {
+    const { lo, hi } = a.models[name], sum = new Map<number, number[]>();
+    for (const { g } of a.geo[name]) {
+      const p = g.getAttribute("position"), inf = g.getAttribute("aInf").array;
+      for (let i = 0; i < p.count; i++) {
+        const b = inf[i * 4], s = sum.get(b) ?? [0, 0, 0, 0];
+        for (let k = 0; k < 3; k++) s[k] += lo[k] + p.getComponent(i, k) * (hi[k] - lo[k]);
+        s[3]++; sum.set(b, s);
+      }
+    }
+    let best = -Infinity;
+    for (const [bone, s] of sum) {
+      const at = [s[0] / s[3], s[1] / s[3], s[2] / s[3]], [x, y, z] = move(bone, at, a.models[name].clips!.idle[0]), face = s[3] === 107 || s[3] === 190;
+      if (!face && (s[3] < 90 || Math.abs(x) > 0.13 || Math.abs(z) > 0.1)) continue;
+      const score = y + (face ? 10 : 0);
+      if (score > best) { best = score; h = { bone, at }; }
+    }
+    heads.set(name, h ??= { bone: 0, at: [0, 1.1, 0] });
+  }
+  return move(h.bone, h.at, frame);
 }
 
 /** Viele Kopien eines Modells aus world/, bei Figuren mit Skelett-Animation aus der Bone-Textur */
@@ -213,7 +245,7 @@ export class ModelBatch {
   shadows(on: boolean): void { for (const im of this.meshes) im.castShadow = on; }
 }
 
-export type Uniforms = { uFog: { value: THREE.Texture | null }; uSize: { value: number }; uFogOn: { value: number }; uTime: { value: number } };
+export type Uniforms = { uFog: { value: THREE.Texture | null }; uSize: { value: number }; uFogOn: { value: number }; uTime: { value: number }; /** So nah an der Kamera wird nichts gezeichnet: der eigene Kopf samt Helm */ uClear: { value: number } };
 
 function patch(mat: THREE.Material, u: Uniforms, o: { building?: boolean; plain?: boolean }): void {
   mat.onBeforeCompile = (s) => {
@@ -297,7 +329,7 @@ export class Scene {
   renderer: THREE.WebGLRenderer;
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(32, 1, 1, 220);
-  u: Uniforms = { uFog: { value: null }, uSize: { value: 64 }, uFogOn: { value: 1 }, uTime: { value: 0 } };
+  u: Uniforms = { uFog: { value: null }, uSize: { value: 64 }, uFogOn: { value: 1 }, uTime: { value: 0 }, uClear: { value: 0 } };
   private a!: Assets;
   private models: Record<string, ModelBatch> = {};
   private banner: Batch; private ornaments: Batch;
@@ -333,6 +365,9 @@ export class Scene {
   private flight: { t: number; a: number } | null = null;
   private yaw = Math.PI / 4;
   shake = 0;
+  /** Blick aus den Augen einer Figur statt von oben. Winkel in Bogenmaß, yaw wie Unit.dir, h = Augenhöhe über dem Boden */
+  eye: { x: number; z: number; h: number; yaw: number; pitch: number; roll: number } | null = null;
+  private sky: THREE.Mesh;
 
   constructor(public canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" });
@@ -384,6 +419,15 @@ export class Scene {
     });
     this.snow = new THREE.Points(sg, sm); this.snow.frustumCulled = false; this.snow.renderOrder = 4;
     this.scene.add(this.snow);
+
+    // Abendhimmel, nur aus der Ich-Perspektive zu sehen. Unten dieselbe Farbe wie der Dunst in MOOD
+    this.sky = new THREE.Mesh(new THREE.SphereGeometry(150, 24, 12), new THREE.ShaderMaterial({
+      side: THREE.BackSide, depthWrite: false,
+      vertexShader: "varying float vY; void main(){ vY=normalize(position).y; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }",
+      fragmentShader: "varying float vY; void main(){ vec3 c=mix(vec3(.62,.50,.46),vec3(.36,.43,.55),smoothstep(0.,.16,vY)); c=mix(c,vec3(.09,.14,.27),smoothstep(.12,.75,vY)); gl_FragColor=vec4(c,1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}",
+    }));
+    this.sky.visible = false; this.sky.renderOrder = -1; this.sky.frustumCulled = false;
+    this.scene.add(this.sky);
 
     // Auswahlringe, Bauflächen, Lichtsäulen
     const flat = (g: THREE.BufferGeometry, op: number, cap: number, add = false) => {
@@ -651,6 +695,7 @@ export class Scene {
   /** clip läuft von 0 bis 1 durch, men = sichtbare Kämpfer eines Trupps */
   /** Liegt die Stelle im Bild? Alles andere wird gar nicht erst gezeichnet */
   inView(x: number, z: number, pad = 0): boolean {
+    if (this.eye && Math.hypot(x - this.eye.x, z - this.eye.z) < 8) return true;
     const q = this.v3.set(x, 0.8, z).project(this.camera), m = 1.12 + pad;
     return q.z < 1 && q.x > -m && q.x < m && q.y > -m - 0.12 && q.y < m;
   }
@@ -666,7 +711,7 @@ export class Scene {
     const far = this.dist > 33 || this.quality === 0;
     for (const k in this.models) {
       const skin = !!this.a.models[k].clips, m = this.models[k];
-      m.detail(skin ? this.crowd > 0 || this.quality === 0 : far);
+      m.detail(skin ? this.crowd > (this.eye ? 1 : 0) || this.quality === 0 : far);
       if (skin) m.shadows(this.crowd < (this.quality > 1 ? 3 : 2));
     }
     this.troops = 0;
@@ -690,6 +735,16 @@ export class Scene {
         put(soldierModel(t, age, k === 0), x + c * (a + j) - q * b, z + q * (a + j) + c * b, jit + k * (clip === "attack" ? 0.12 : 0.31), 1.08 + j, dir + (j - 0.03) * 3);
       }
     } else put(soldierModel(t, age, false), x, z, t === "catapult" || t === "ram" ? 0 : jit, 1.1, dir);
+  }
+  /** Die Figur, in deren Kopf die Kamera steckt: dasselbe Modell wie sonst, aber allein und genau an der Stelle.
+   *  Liefert, wo ihr Kopf gerade ist: nach vorn, zur Seite und über dem Boden */
+  self(t: UnitType, age: number, x: number, z: number, dir: number, team: number, clip: string, p: number): { ahead: number; side: number; up: number } {
+    const s = 1.12, name = t === "villager" ? "villager" + (age === 2 || age === 3 ? age : "") : soldierModel(t, age, true);
+    const c = this.a.models[name].clips!, [start, n] = c[clip] ?? c.idle, f = (((p % 1) + 1) % 1) * n, i = Math.floor(f);
+    this.models[name].add(x, this.height(x, z), z, -dir, s, this.teams[team], start + i, start + ((i + 1) % n), f - i, 0);
+    if (UNITS[t].siege) return t === "ram" ? { ahead: -1.1, side: 0, up: 2.5 } : { ahead: -1.7, side: 0.25, up: 1.7 };
+    const a = headAt(this.a, name, start + i), b = headAt(this.a, name, start + ((i + 1) % n)), k = f - i;
+    return { ahead: (a[0] + (b[0] - a[0]) * k) * s, side: (a[2] + (b[2] - a[2]) * k) * s, up: (a[1] + (b[1] - a[1]) * k) * s };
   }
   building(t: BuildingType, lvl: number, tx: number, ty: number, team: number, prog: number, id = 0, fort = 0): void {
     const n = BUILDINGS[t].size, x = tx + n / 2, z = ty + n / 2, y = this.height(x, z), col = this.teams[team], h = BUILDING_HEIGHT[t];
@@ -808,13 +863,30 @@ export class Scene {
     this.target.z = Math.max(m, Math.min(this.size - m, this.target.z));
     this.dist = Math.max(11, Math.min(46, this.dist));
   }
+  /** Zwischen Blick von oben und Ich-Perspektive wechseln */
+  look(eye: Scene["eye"]): void {
+    const was = !!this.eye;
+    this.eye = eye;
+    if (was === !!eye) return;
+    this.sky.visible = !!eye;
+    this.camera.near = eye ? 0.06 : 1;
+    this.u.uClear.value = eye ? 0.24 : 0;
+    this.camera.up.set(0, 1, 0);
+    this.resize();
+  }
   placeCamera(): void {
+    if (this.eye) { this.target.set(this.eye.x, 0, this.eye.z); this.dist = 24; }
     this.clampTarget();
     const t = this.target, pitch = 0.86 + Math.min(0.12, (this.dist - 11) * 0.004), d = this.dist;
     const y = this.height(t.x, t.z) * 0.3;
     const sx = (Math.random() - 0.5) * this.shake, sy = (Math.random() - 0.5) * this.shake;
-    this.camera.position.set(t.x + Math.sin(this.yaw) * Math.cos(pitch) * d + sx, y + Math.sin(pitch) * d + sy, t.z + Math.cos(this.yaw) * Math.cos(pitch) * d);
-    this.camera.lookAt(t.x + sx, y + sy, t.z);
+    if (this.eye) {
+      const e = this.eye;
+      this.camera.position.set(e.x + sx * 0.3, this.height(e.x, e.z) + e.h + sy * 0.3, e.z);
+      this.camera.rotation.set(e.pitch, -e.yaw - Math.PI / 2, e.roll, "YXZ");
+      this.sky.position.copy(this.camera.position);
+    } else this.camera.position.set(t.x + Math.sin(this.yaw) * Math.cos(pitch) * d + sx, y + Math.sin(pitch) * d + sy, t.z + Math.cos(this.yaw) * Math.cos(pitch) * d);
+    if (!this.eye) this.camera.lookAt(t.x + sx, y + sy, t.z);
     this.camera.updateMatrixWorld();
     const r = Math.min(34, d * 0.72 + 3), sun = this.sun, sc = sun.shadow.camera;
     // Schattenkamera auf ein Raster rasten lassen, sonst flimmern die Kanten
@@ -854,7 +926,7 @@ export class Scene {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     // Hochformat: weiter öffnen, damit genug Karte sichtbar bleibt
-    this.camera.fov = w < h ? 44 : 32;
+    this.camera.fov = this.eye ? 64 : w < h ? 44 : 32;
     this.camera.updateProjectionMatrix();
     const s = (h * ratio) / (2 * Math.tan((this.camera.fov * Math.PI) / 360));
     for (const o of [this.snow, this.scene.getObjectByName("puffs") as THREE.Points]) (o.material as THREE.ShaderMaterial).uniforms.uScale.value = s;

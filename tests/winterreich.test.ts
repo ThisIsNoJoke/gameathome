@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { Bot } from "../src/games/winterreich/ai";
+import { BattleCam, FIELD, type FightMsg } from "../src/games/winterreich/battle";
 import { BOT_LEVELS, LANDS, UNITS, type BotLevel } from "../src/games/winterreich/defs";
 import { GameHost, type SnapMsg, type StartMsg, type TvMsg } from "../src/games/winterreich/host";
 import { Game } from "../src/games/winterreich/sim";
@@ -60,7 +61,7 @@ test("Fernseher verrät Standorte erst, wenn sich alle Menschen gefunden haben",
   const h = new GameHost("TEST"), tv: TvMsg[] = [];
   h.join("a", "A", false, () => {}); h.join("b", "B", false, () => {});
   h.receive("a", JSON.stringify({ t: "bot+" }));
-  h.join("tv", "", true, (s) => { const m = JSON.parse(s) as TvMsg; if (m.t !== "tv" && (m.t as string) !== "lobby") throw new Error("Zuschauer bekommt " + String(m.t)); if (m.t === "tv") tv.push(m); });
+  h.join("tv", "", true, (s) => { const m = JSON.parse(s) as TvMsg; if (m.t !== "tv" && !["lobby", "fp"].includes(m.t as string)) throw new Error("Zuschauer bekommt " + String(m.t)); if (m.t === "tv") tv.push(m); });
   h.receive("a", JSON.stringify({ t: "start" }));
   const g = h.game!, run = (n: number) => { for (let i = 0; i < n; i++) h.tick(); return tv.at(-1)!; };
   g.events.push({ to: -1, see: true, d: ["die", "villager", 12, 13, 0] });
@@ -130,4 +131,59 @@ test("Antippen schaltet alle Stärken durch, neue Computer sind leicht", () => {
   const seen = BOT_LEVELS.slice(1).map(() => { const b = BOT_LEVELS[h.seats[1].bot]; h.receive("a", JSON.stringify({ t: "bot", i: 1 })); return b; });
   expect(seen).toEqual(["Leicht", "Mittel", "Schwer", "Extrem", "Kinderleicht", "Sehr leicht"]);
   expect(h.seats[1].bot).toBe(3);
+});
+
+test("Kampfkamera zeigt Kämpfe aus den Augen eines Kämpfers, ohne den Ort zu verraten", () => {
+  const h = new GameHost("TEST"), tv: TvMsg[] = [], fp: FightMsg[] = [], a: string[] = [];
+  h.join("a", "A", false, (s) => { a.push((JSON.parse(s) as { t: string }).t); }); h.join("b", "B", false, () => {});
+  h.join("tv", "", true, (s) => { const m = JSON.parse(s) as TvMsg | FightMsg; if (m.t === "tv") tv.push(m); if (m.t === "fp") fp.push(m); });
+  h.receive("a", JSON.stringify({ t: "start" }));
+  const g = h.game!, run = (n: number) => { for (let i = 0; i < n; i++) h.tick(); };
+  run(20);
+  expect(fp.length).toBe(0);
+  expect(tv.at(-1)!.fight).toBe(false);
+
+  // Zwei Trupps auf freiem Feld aufeinander loslassen, einer hält sich ungesehen in der Nähe versteckt
+  (g as { peace: number }).peace = 0;
+  const S = g.map.size, open = (x: number, y: number) => { for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++) if (g.block[(y + j) * S + x + i]) return false; return true; };
+  let spot = { x: 0, y: 0 };
+  for (let y = 6; y < S - 6 && !spot.x; y++) for (let x = 6; x < S - 6; x++) if (open(x, y) && g.map.starts.every((s) => Math.hypot(s.x - x, s.y - y) > 14)) { spot = { x, y }; break; }
+  expect(spot.x).toBeGreaterThan(0);
+  const men = [0, 1].map((o) => g.units.filter((u) => u.o === o && u.t === "villager").slice(0, 3));
+  men.forEach((l, o) => l.forEach((u, i) => { u.t = "spear"; u.hp = u.mhp = 400; u.x = spot.x + (o ? 1 : -1); u.y = spot.y + i; }));
+  men.forEach((l, o) => g.command(o, { c: "target", ids: l.map((u) => u.id), id: men[1 - o][0].id }));
+  run(40);
+  expect(tv.at(-1)!).toMatchObject({ fight: true, open: false, b: [], a: [] });
+  expect(a).not.toContain("fp"); // Mitspieler bekommen nichts davon
+  const m = fp.at(-1)!, hero = m.e.find((e) => e[0] === m.hero)!;
+  expect(m.foe).toBe(1 - m.o);
+  expect(new Set(m.e.filter((e) => e[1] === 0).map((e) => e[3]))).toEqual(new Set([0, 1]));
+  // Der Kampf liegt immer in der Mitte des erfundenen Feldes, Abstände stimmen trotzdem
+  expect(Math.hypot(hero[4] / 32 - FIELD / 2, hero[5] / 32 - FIELD / 2)).toBeLessThan(10);
+  const other = m.e.find((e) => e[1] === 0 && e[0] !== m.hero)!, [u, w] = [hero, other].map((e) => g.units.find((q) => q.id === e[0])!);
+  expect(Math.hypot(hero[4] - other[4], hero[5] - other[5]) / 32).toBeCloseTo(Math.hypot(u.x - w.x, u.y - w.y), 0);
+  expect(Object.keys(m).sort()).toEqual(["e", "field", "foe", "hero", "mv", "o", "seed", "t", "ut", "v"]);
+
+  // Beide Seiten kommen dran, und wenn einer fällt, geht es mit anderen Augen weiter
+  run(200);
+  expect(new Set(fp.map((q) => q.o))).toEqual(new Set([0, 1]));
+  const last = fp.at(-1)!.hero;
+  g.units.find((q) => q.id === last)!.hp = 0.1;
+  run(60);
+  expect(fp.at(-1)!.hero).not.toBe(last);
+
+  // Ungesehene Verstärkung bleibt geheim
+  const spy = g.units.find((q) => q.o === 0 && q.t === "villager")!;
+  const cam = new BattleCam();
+  for (let i = 0; i < 10; i++) cam.step(g);
+  const raw = new Map([...g.units, ...g.buildings].map((q) => [q.id, [q.id, q.k, 0, q.o, 0, 0, 100, 0, 0, 0]]));
+  const at = g.units.find((q) => q.anim === 6)!;
+  spy.x = at.x + 1; spy.y = at.y;
+  expect(cam.frame(g, raw, [], (q) => q.id !== spy.id)!.e.some((e) => e[0] === spy.id)).toBe(false);
+  expect(cam.frame(g, raw, [], () => true)!.e.some((e) => e[0] === spy.id)).toBe(true);
+
+  // Ende des Kampfes
+  for (const q of g.units.filter((q) => q.o === 1 && q.t === "spear")) q.hp = 0.1;
+  run(80);
+  expect(tv.at(-1)!.fight).toBe(false);
 });

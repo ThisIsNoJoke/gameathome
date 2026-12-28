@@ -4,9 +4,11 @@ import {
   type BuildingType, type Cost, type PathId, type TechType, type UnitType,
 } from "../defs";
 import type { LobbyMsg, SnapMsg, StartMsg, TvMsg } from "../host";
+import type { FightMsg } from "../battle";
 import type { Command } from "../sim";
 import { isMuted, play, toggleMute, unlock, type Sound } from "./audio";
 import { loadAssets } from "./assets";
+import { Eyes } from "./eyes";
 import { local, online, roomCode, type Link } from "./net";
 import { Scene } from "./scene";
 import { State, type VBuilding, type VUnit } from "./state";
@@ -21,6 +23,8 @@ const hud = $("hud"), panel = $("panel"), screen = $("screen"), pop = $("pop"), 
 const scene = new Scene(canvas);
 const tv = new Television($("tv"));
 const S = new State();
+/** Ich-Perspektive auf dem Fernseher */
+const eyes = new Eyes(scene, S, tv, canvas);
 let link: Link | null = null;
 let mode: "menu" | "lobby" | "game" | "tv" = "menu";
 let demo = false;
@@ -50,9 +54,11 @@ let askDelete = false;
 
 const send = (cmd: Command) => link?.send({ t: "cmd", cmd });
 
+function noTv(): void { eyes.close(); tv.close(); }
+
 // ---------- Startseite ----------
 function menu(): void {
-  mode = "menu"; hud.hidden = true; pop.hidden = true; lobby = null; tv.close();
+  mode = "menu"; hud.hidden = true; pop.hidden = true; lobby = null; noTv();
   screen.innerHTML = `<div class="start">
     <h1>Winterreich</h1>
     <p class="lead">Baue dein Dorf im Schnee, sammle Vorräte und erobere die Rathäuser der anderen.</p>
@@ -117,7 +123,7 @@ declare const qrcode: undefined | ((v: number, l: string) => { addData(s: string
 function drawLobby(): void {
   const l = lobby;
   if (!l || demo) return;
-  mode = "lobby"; hud.hidden = true; pop.hidden = true; tv.close();
+  mode = "lobby"; hud.hidden = true; pop.hidden = true; noTv();
   let qr = "";
   if (!link!.local && joinUrl && typeof qrcode === "function") { const q = qrcode(0, "M"); q.addData(joinUrl); q.make(); qr = q.createSvgTag({ scalable: true, margin: 0 }); }
   const teams = l.seats.some((s, i) => l.seats.some((q, j) => j !== i && q.team === s.team));
@@ -172,6 +178,11 @@ function receive(m: Record<string, unknown> & { t: string }): void {
     case "start": begin(m as unknown as StartMsg); break;
     case "s": snap(m as unknown as SnapMsg); break;
     case "tv": television(m as unknown as TvMsg); break;
+    case "fp":
+      if (mode !== "tv" || ended) break;
+      if (eyes.show(m as unknown as FightMsg)) ramparts();
+      for (const v of (m as unknown as FightMsg).v) if (!eyes.event(v)) event(v);
+      break;
   }
 }
 
@@ -188,7 +199,7 @@ function begin(m: StartMsg): void {
   const team = m.players[Math.max(0, m.you)].color;
   iconTeam = team;
   makeIcons(1);
-  tv.close();
+  noTv();
   play("tune");
   lastPanel = lastQuick = lastRes = "";
 }
@@ -198,6 +209,7 @@ function television(m: TvMsg): void {
   S.you = -1; S.players = m.players; S.stats = m.pl; S.tick = m.k;
   if (mode !== "tv") { mode = "tv"; ended = false; screen.innerHTML = ""; hud.hidden = pop.hidden = true; tv.open(); play("tune"); }
   tv.show(m);
+  if (!m.fight) eyes.close();
   for (const v of m.v) event(v);
 }
 
@@ -284,7 +296,7 @@ function finish(team: number, why: string): void {
   const names = S.players.filter((p) => p.team === team).map((p) => p.name).join(" und ");
   setTimeout(() => {
     if (!ended) return;
-    hud.hidden = true; tv.close();
+    hud.hidden = true; noTv();
     const rows = S.players.map((p, i) => `<tr><td><span class="sw" style="background:${TEAM_COLORS[p.color]}"></span>${esc(p.name)}</td>${[3, 4, 5, 6].map((k) => `<td>${S.stats[i]?.[k] ?? 0}</td>`).join("")}</tr>`).join("");
     screen.innerHTML = `<div class="card one"><h2>${won ? "Gewonnen!" : S.you >= 0 ? "Verloren" : `${esc(names)} gewinnt`}</h2>
       <p class="hint" style="margin:0 0 6px">${esc(why)}.${won ? "" : S.you >= 0 ? ` Sieger: ${esc(names)}.` : ""}</p>
@@ -861,7 +873,9 @@ function unitFrame(u: VUnit, now: number, dt: number): void {
       else if (u.anim === 6 && !UNITS[u.t].projectile) { scene.burst(x, y, 3, [1, 0.85, 0.6], 0.8, 0.6); at("sword", x, y); }
     }
   }
-  scene.unit(u.t, S.stats[u.o]?.[0] ?? 1, u.id, u.x, u.y, u.dir, S.players[u.o].color, clip, p, Math.max(1, Math.ceil(u.hp / 34)));
+  const age = S.stats[u.o]?.[0] ?? 1;
+  if (eyes.body(u, age, clip, p) || eyes.hides(u)) return;
+  scene.unit(u.t, age, u.id, u.x, u.y, u.dir, S.players[u.o].color, clip, p, Math.max(1, Math.ceil(u.hp / 34)));
 }
 
 // ---------- Mauern ----------
@@ -904,16 +918,16 @@ function frame(now: number): void {
   prev = now;
   step(now, dt);
   // Ruckelt es dauerhaft, Grafik stufenweise vereinfachen
-  if (autoQ && mode === "game" && !document.hidden && raw < 0.5) {
+  if (autoQ && (mode === "game" || eyes.open) && !document.hidden && raw < 0.5) {
     slow += raw; frames++;
     if (frames >= 90) { if (slow / frames > 1 / 28 && scene.quality > 0) scene.setQuality(scene.quality - 1); slow = frames = 0; }
   }
 }
 function step(now: number, dt: number): void {
-  if (!S.size || mode === "tv") return;
+  if (!S.size || (mode === "tv" && !eyes.open && !(ended && !S.units.size && $("tv").hidden))) return; // Fernseher: nur Kämpfe und die leere Landschaft hinter dem Ergebnis
   const cam = scene.target;
   if (demo) { const st = S.starts[0], a = now / 14000; cam.x = st.x + Math.cos(a) * 3.5 + (canvas.clientWidth > 700 ? -4 : 0); cam.z = st.y + Math.sin(a) * 3.5 + (canvas.clientWidth > 700 ? 4 : canvas.clientHeight > canvas.clientWidth ? 5 : 0); if (canvas.clientWidth <= 700) cam.x += 5; }
-  else if (!ptrs.size) {
+  else if (!eyes.open && !ptrs.size) {
     if (Math.abs(glide.x) + Math.abs(glide.y) > 0.002) { cam.x += glide.x; cam.z += glide.y; const f = Math.pow(0.02, dt); glide.x *= f; glide.y *= f; }
     const kx = (keys.has("arrowright") || keys.has("d") ? 1 : 0) - (keys.has("arrowleft") || keys.has("a") ? 1 : 0), ky = (keys.has("arrowdown") || keys.has("s") ? 1 : 0) - (keys.has("arrowup") || keys.has("w") ? 1 : 0);
     if (kx || ky) { const v = scene.dist * dt * 0.8; cam.x += (kx + ky) * v; cam.z += (ky - kx) * v; }
@@ -932,18 +946,19 @@ function step(now: number, dt: number): void {
   if (now - fogAt > 200) { fogAt = now; if (!S.all) S.look(); }
   scene.updateFog(S.vis, S.explored, dt, S.all || scene.u.uFogOn.value < 0.5);
 
+  eyes.frame(now, dt);
   scene.beginFrame();
   for (const u of S.units.values()) {
     unitFrame(u, now, dt);
     const on = sel.has(u.id);
     if (on) scene.ring(u.x, u.y, UNITS[u.t].siege || u.t === "elephant" || u.t === "trader" ? 0.8 : UNITS[u.t].mounted ? 0.66 : u.t === "villager" ? 0.4 : 0.56, "#ffe2a8");
-    if (!demo && (on || (u.hurt && now - u.hurt < 4000)) && u.hp < 100) scene.bar(u.x, u.t === "elephant" ? 2.9 : UNITS[u.t].mounted ? 2.1 : 1.65, u.y, 0.9, u.hp / 100, S.ally(u.o) ? 0 : 1);
+    if (!demo && !eyes.open && (on || (u.hurt && now - u.hurt < 4000)) && u.hp < 100) scene.bar(u.x, u.t === "elephant" ? 2.9 : UNITS[u.t].mounted ? 2.1 : 1.65, u.y, 0.9, u.hp / 100, S.ally(u.o) ? 0 : 1);
   }
   for (const b of S.buildings.values()) {
     if (b.t !== "wall" && b.t !== "gate" && scene.inView(b.x, b.y, 0.25)) scene.building(b.t, b.age, b.tx, b.ty, S.players[b.o].color, b.prog, b.id, b.lvl);
     if (b.id === selB) scene.ring(b.x, b.y, b.size * 0.74, b.o === S.you ? "#ffffff" : "#ff8a7a");
-    if (!demo && b.prog < 1) scene.bar(b.x, b.t === "wall" ? 1.4 : 2.6, b.y, b.t === "wall" ? 0.7 : 1.6, b.prog, 2);
-    else if (!demo && b.hp < 100 && (b.id === selB || (b.hurt && now - b.hurt < 6000))) scene.bar(b.x, b.t === "tc" ? 4.6 : b.t === "wall" ? 2.1 : 2.8, b.y, b.t === "wall" ? 0.9 : 2, b.hp / 100, S.ally(b.o) ? 0 : 1);
+    if (!demo && !eyes.open && b.prog < 1) scene.bar(b.x, b.t === "wall" ? 1.4 : 2.6, b.y, b.t === "wall" ? 0.7 : 1.6, b.prog, 2);
+    else if (!demo && !eyes.open && b.hp < 100 && (b.id === selB || (b.hurt && now - b.hurt < 6000))) scene.bar(b.x, b.t === "tc" ? 4.6 : b.t === "wall" ? 2.1 : 2.8, b.y, b.t === "wall" ? 0.9 : 2, b.hp / 100, S.ally(b.o) ? 0 : 1);
     if (b.prog >= 1 && Math.hypot(b.x - cam.x, b.y - cam.z) < scene.dist) {
       const y = scene.height(b.x, b.y);
       if (b.t === "house" && Math.random() < dt * 1.6) scene.smoke(b.x, y + 1.5, b.y);
@@ -994,6 +1009,8 @@ async function boot(): Promise<void> {
     return;
   }
   backdrop();
+  // Fernseher: einmal vorab zeichnen, sonst stockt es, wenn der erste Kampf beginnt
+  if (watching) step(performance.now(), 0.016);
   if (hasServer && watching) joinRoom(room || roomCode(), true);
   else if (hasServer && room && name) joinRoom(room);
   else menu();
@@ -1002,4 +1019,4 @@ async function boot(): Promise<void> {
 void boot();
 
 // Für automatische Tests und Bildschirmfotos
-Object.assign(window, { wr: { S, scene, sel, select, act, tap, step, send, get link() { return link; }, get mode() { return mode; } } });
+Object.assign(window, { wr: { S, scene, eyes, sel, select, act, tap, step, send, get link() { return link; }, get mode() { return mode; } } });
