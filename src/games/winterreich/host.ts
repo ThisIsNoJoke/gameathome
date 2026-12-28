@@ -44,7 +44,7 @@ const NODE_KEYS = ["tree", "bush", "mine"];
 const OFFLINE_BOT_MS = 25_000;
 const TV_EVERY = 5; // Takte
 /** Ereignisse ohne Ortsangabe bzw. mit einem Ort, den ohnehin alle erfahren */
-const PUBLIC_EVENTS = new Set<string | number>(["chat", "news", "peace", "age", "sleigh", "wonder", "win"]);
+const PUBLIC_EVENTS = new Set<string | number>(["chat", "news", "peace", "age", "sleigh", "wonder", "win", "hero", "truce", "finale"]);
 /** So weit um ein entdecktes Gebäude herum gilt das Dorf als bekannt */
 const VILLAGE = 16;
 /** Kämpfer in diesem Abstand zählen als eine Truppe */
@@ -304,7 +304,7 @@ export class GameHost {
   }
 
   private stats(): number[][] {
-    return this.game!.players.map((p) => [p.age, p.alive ? 1 : 0, p.pop, Math.round(p.stats.gathered), p.stats.kills, p.stats.lost, p.stats.gifts, p.rave && p.alive ? 1 + Math.floor((this.game!.time - p.rave) * 10) : 0, p.sparta ? 1 : 0]);
+    return this.game!.players.map((p) => [p.age, p.alive ? 1 : 0, p.pop, Math.round(p.stats.gathered), p.stats.kills, p.stats.lost, p.stats.gifts, p.rave && p.alive ? 1 + Math.floor((this.game!.time - p.rave) * 10) : 0, p.sparta ? 1 : 0, p.candles, Math.ceil(p.finale), Math.max(0, Math.ceil(this.game!.truce - this.game!.time))]);
   }
 
   private flush(): void {
@@ -315,7 +315,7 @@ export class GameHost {
     const raw = new Map<number, (number | string)[]>();
     for (const u of g.units) {
       if (u.inside) continue;
-      const a = [u.id, 0, UNIT_KEYS.indexOf(u.t), u.o, Math.round(u.x * 32), Math.round(u.y * 32), Math.ceil((u.hp / u.mhp) * 100), u.anim, ((Math.round((u.dir / 6.2832) * 64) % 64) + 64) % 64, u.carry >= 3 ? (u.ck === "food" ? 1 : u.ck === "wood" ? 2 : 3) : 0, u.burn > 0 ? 1 : 0];
+      const a = [u.id, 0, UNIT_KEYS.indexOf(u.t), u.o, Math.round(u.x * 32), Math.round(u.y * 32), Math.ceil((u.hp / u.mhp) * 100), u.anim, ((Math.round((u.dir / 6.2832) * 64) % 64) + 64) % 64, u.carry >= 3 ? (u.ck === "food" ? 1 : u.ck === "wood" ? 2 : 3) : 0, u.burn > 0 ? 1 : 0, u.tier + 1, (u.rage > g.time ? 1 : 0) | (u.ward > g.time ? 2 : 0) | (u.weak > g.time ? 4 : 0) | (u.stun > g.time ? 8 : 0) | (u.daze > g.time ? 32 : 0)];
       raw.set(u.id, a); enc.set(u.id, a.join());
     }
     for (const b of g.buildings) {
@@ -357,7 +357,7 @@ export class GameHost {
         now.add(k);
         if (c.known.get(k) !== s) { c.known.set(k, s); e.push(raw.get(id)!); }
       };
-      for (const u of g.units) if (!u.inside && (g.ally(you, u.o) || see(u.x, u.y))) put(u.id);
+      for (const u of g.units) if (!u.inside && (g.ally(you, u.o) || see(u.x, u.y) || (u.tier >= 0 && g.players[u.o].finale > 0))) put(u.id);
       for (const f of g.gifts) put(f.id);
       for (const b of g.buildings) { if (seeB(b)) put(b.id); else if (c.known.has(String(b.id))) now.add(String(b.id)); }
       for (const [k, s] of c.known) {
@@ -376,7 +376,7 @@ export class GameHost {
       const b: unknown[][] = [];
       if (you >= 0) for (const q of g.buildings) {
         if (q.o !== you) continue;
-        const a = [q.id, q.queue.map((i) => [i.u ?? i.tech, Math.round((1 - i.left / i.total) * 50) * 2]), q.rally ? [q.rally.x, q.rally.y] : 0, q.rallyRes ?? 0, q.auto ?? 0, q.held];
+        const a = [q.id, q.queue.map((i) => [i.hero !== undefined ? `hero${i.hero + 1}` : i.u ?? i.tech, Math.round((1 - i.left / i.total) * 50) * 2]), q.rally ? [q.rally.x, q.rally.y] : 0, q.rallyRes ?? 0, q.auto ?? 0, q.held];
         const k = "b" + q.id, s = JSON.stringify(a);
         if (c.known.get(k) !== s) { c.known.set(k, s); b.push(a); }
       }
@@ -384,7 +384,7 @@ export class GameHost {
       const msg: SnapMsg = {
         t: "s", k: g.tick, e, r, n: gone, b, pl, pause: this.paused,
         v: events.filter((ev: GameEvent) => (ev.to === -1 || ev.to === you) && (!ev.see || see(Number(ev.d[ev.d[0] === "shot" ? 1 : 2]), Number(ev.d[ev.d[0] === "shot" ? 2 : 3])) || (ev.d[0] === "shot" && see(Number(ev.d[3]), Number(ev.d[4]))))).map((ev) => ev.d),
-        me: p ? [Math.floor(p.food), Math.floor(p.wood), Math.floor(p.gold), p.pop, p.cap, p.age, p.bell ? 1 : 0, Math.round(g.rates.food), Math.round(g.rates.wood), p.path.reduce((a, w) => a | (1 << PATH_KEYS.indexOf(w)), 0), ...TECH_KEYS.map((k) => p[k])] : undefined,
+        me: p ? [Math.floor(p.food), Math.floor(p.wood), Math.floor(p.gold), p.pop, p.cap, p.age, p.bell ? 1 : 0, Math.round(g.rates.food), Math.round(g.rates.wood), p.path.reduce((a, w) => a | (1 << PATH_KEYS.indexOf(w)), 0), ...TECH_KEYS.map((k) => p[k]), Math.max(0, Math.ceil(p.heroAt - g.time)), Math.max(0, Math.ceil(p.powerAt - g.time))] : undefined,
       };
       c.send(JSON.stringify(msg));
     }
