@@ -5,8 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Turbo Kartel — TV</title>
   <script>
-    // Handys werden zum Controller; ?watch=1 erzwingt die TV-Ansicht
-    if (matchMedia("(pointer: coarse)").matches && Math.min(screen.width, screen.height) < 600 && !/[?&]watch=1/.test(location.search)) location.replace("pad.html" + location.search);
+    // Wer in der Runde "Mitspielen" gewählt hat (partyPid), bekommt auf jedem Gerät den Controller, auch am iPad oder Laptop.
+    // Ohne Runde werden nur Handys zum Controller; ?watch=1 erzwingt die TV-Ansicht
+    (() => {
+      const q = new URLSearchParams(location.search);
+      if (q.get("watch") === "1") return;
+      if (q.has("partyPid") || (matchMedia("(pointer: coarse)").matches && Math.min(screen.width, screen.height) < 600)) location.replace("pad.html" + location.search);
+    })();
   </script>
   <link rel="stylesheet" href="tv.css" />
 </head>
@@ -32,7 +37,7 @@
 
   <aside id="join" hidden>
     <div id="qr"></div>
-    <div><small>Raum</small><strong id="room">----</strong><span id="joinUrl"></span></div>
+    <div><small>Mitfahren</small><span id="joinUrl"></span></div>
   </aside>
 
   <div id="status"></div>

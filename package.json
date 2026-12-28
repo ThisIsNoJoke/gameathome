@@ -5,9 +5,10 @@
   "type": "module",
   "scripts": {
     "start": "bun run src/server.ts",
-    "dev": "bun --watch run src/server.ts",
+    "dev": "OPEN_GAMES=1 bun --watch run src/server.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun test",
+    "perf": "bun run scripts/perf.ts",
     "build:client": "bun run scripts/build-client.ts",
     "build": "bun build ./src/server.ts --compile --outfile ./dist/party-server",
     "check": "tsc --noEmit && bun test && bun run scripts/build-client.ts"

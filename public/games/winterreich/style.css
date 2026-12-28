@@ -34,7 +34,7 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 #goal:empty { display: none; }
 #goal button { font-weight: 800; color: var(--blood); padding: 6px 2px; white-space: nowrap; }
 #feed { position: absolute; top: calc(54px + var(--sat)); right: calc(8px + var(--sar)); display: flex; flex-direction: column; align-items: flex-end; gap: 4px; max-width: 72vw; }
-.with-goal #feed { top: calc(118px + var(--sat)); }
+.with-goal #feed { top: calc(172px + var(--sat)); }
 #feed div, #feed button { background: #141619ea; border-radius: 5px; padding: 5px 11px; font-size: .98rem; text-align: right; }
 #feed .alarm { background: var(--blood); font-weight: 800; }
 #feed .good { background: var(--moss); }
@@ -123,7 +123,6 @@ label { font-size: 1rem; display: flex; flex-direction: column; gap: 4px; }
 input { font: inherit; font-weight: 800; font-size: 1.15rem; color: #2a1c0e; background: var(--parch); border: 0; border-radius: 5px; padding: 11px 14px; width: 100%; min-width: 0; user-select: text; -webkit-user-select: text; }
 .two { display: flex; gap: 8px; } .two > * { flex: 1; }
 .two input { text-transform: uppercase; }
-.rooms { display: flex; flex-direction: column; gap: 6px; } .rooms button { text-align: left; }
 .card { margin: auto; width: min(100%, 860px); background: var(--stone); box-shadow: var(--edge), 0 12px 50px #000c; border: 2px solid var(--bronze2); border-radius: 8px; padding: 18px; display: grid; grid-template-columns: 1fr 230px; gap: 8px 24px; align-items: start; }
 .card.one { grid-template-columns: 1fr; width: min(100%, 560px); }
 .card h2 { font-family: "Grenze", serif; font-weight: 600; font-size: 2.5rem; line-height: .95; margin: 0 0 8px; grid-column: 1 / -1; }
@@ -229,10 +228,43 @@ body.watch #view { visibility: hidden; }
 .card.wide { width: min(100%, 880px); }
 .factions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 8px; }
 .faction { display: flex; gap: 8px; text-align: left; align-items: flex-start; background: var(--iron2); border: 1.5px solid var(--bronze2); border-radius: 6px; padding: 10px; line-height: 1.25; }
-.faction.on { border-color: var(--gold); box-shadow: inset 0 0 0 1px var(--gold); } .faction img { width: 62px; height: 62px; object-fit: contain; flex: none; }
+.faction.on { border-color: var(--gold); box-shadow: inset 0 0 0 1px var(--gold); } .faction img { width: 104px; height: 84px; border-radius: 4px; object-fit: cover; flex: none; }
 .faction b { display: block; font-size: 1.2rem; font-weight: 800; } .faction em { display: block; font-style: normal; color: #cdbd98; margin-bottom: 3px; }
 .ways .faction { border-top: 5px solid var(--bronze); } .ways .war { border-top-color: #b23a33; } .ways .eco { border-top-color: var(--gold); } .ways .fort { border-top-color: #8b95a1; } .ways .own { border-top-color: #6f9a55; display: flex; padding: 10px; color: inherit; font-size: 1rem; }
 .tabs { display: flex; gap: 4px; } .tabs button { padding: 7px 11px; border-radius: 4px; background: var(--iron2); font-weight: 800; font-size: .95rem; } .tabs button.on { background: var(--parch); color: #2a1c0e; }
 .head .tabs + p:empty { display: none; } .head .sp:has(.tabs) h3 { display: none; } .head .txt.on { background: var(--moss); box-shadow: inset 0 0 0 2px var(--gold); }
 .confirm small { display: block; font-weight: 500; font-size: .85rem; opacity: .85; } .folk { padding: 4px 6px; } .folk > b { font-size: 1.15rem; }
 @media (orientation: landscape) and (max-height: 480px) { .ways .factions { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); } .ways.card { padding: 12px 16px; } .confirm button { padding: 8px 14px; } }
+
+/* ---------- Gemerkte Gruppen ---------- */
+#squads { display: flex; gap: 6px; } #squads:empty { display: none; }
+#squads button { position: relative; width: 48px; height: 42px; border-radius: 5px; background: var(--stone); box-shadow: var(--edge); display: grid; place-items: center; } #squads button.on { background: var(--moss); box-shadow: inset 0 0 0 2px var(--gold); }
+#squads img { width: 36px; height: 36px; object-fit: contain; } #squads i { position: absolute; top: -5px; right: -4px; font-style: normal; font-weight: 800; font-size: .84rem; background: var(--parch); color: #2a1c0e; min-width: 20px; line-height: 20px; border-radius: 5px; padding: 0 4px; text-align: center; }
+.acts { display: flex; gap: 6px; flex: none; } .acts:empty { display: none; }
+@media (orientation: portrait) and (max-width: 640px) {
+  .head { flex-wrap: wrap; } .acts { order: 5; width: 100%; } .acts .txt { flex: 1; padding: 0 4px; }
+  #bottom:not(.sel) #squads { position: absolute; left: 0; bottom: 122px; }
+}
+
+/* ---------- Das Fest ---------- */
+#hud.rave #bottom { display: none; }
+#hud.rave #res { background: #0b0b10; box-shadow: inset 0 0 0 1px #ff2bd6; color: #fff; }
+#hud.rave #goal { background: #0b0b10; color: #fff; box-shadow: inset 0 0 0 1px #19f0ff; text-align: center; display: block; }
+#goal .club { display: block; font-size: 1.5rem; line-height: 1.1; color: #fff; text-shadow: 0 0 6px #ff2bd6, 0 0 18px #ff2bd6; } #goal .club + small { display: block; }
+.talk { position: absolute; left: 0; top: 0; background: #fff; color: #0b0b10; font-weight: 800; font-size: .92rem; line-height: 1.15; padding: 5px 9px; border-radius: 9px; max-width: 170px; width: max-content; pointer-events: none; text-align: center; }
+.talk::after { content: ""; position: absolute; left: 50%; bottom: -6px; margin-left: -6px; border: 6px solid transparent; border-bottom: 0; border-top-color: #fff; }
+#hud.rave #goal .club + small { color: #cfe9ff; }
+.talk.loud { background: var(--blood); color: #fff; font-size: 1.05rem; } .talk.loud::after { border-top-color: var(--blood); }
+
+/* ---------- Helden ---------- */
+.kin { font-family: "Grenze", serif; font-weight: 600; font-size: 1.35rem; margin: 10px 0 2px; color: #f0dfb4; }
+.ways .hero { border-top-color: var(--gold); display: flex; gap: 10px; padding: 10px; align-items: flex-start; text-align: left; } .ways .hero.locked { opacity: .55; }
+.ways .hero img { width: 84px; height: 96px; object-fit: contain; flex: none; } .ways .hero span { min-width: 0; }
+.ways .hero em, .ways .hero i, .ways .hero small { display: block; font-style: normal; } .ways .hero i { font-size: .92rem; line-height: 1.2; margin-top: 4px; } .ways .hero small { margin-top: 6px; font-weight: 800; font-size: .92rem; color: var(--gold); }
+.plate { position: absolute; left: 0; top: 0; pointer-events: none; font-weight: 800; font-size: .92rem; line-height: 1; white-space: nowrap; text-shadow: 0 0 3px #000, 0 1px 2px #000, 0 0 6px #000; }
+#quick .ready { box-shadow: inset 0 0 0 2px var(--gold), 0 0 10px #ffc84a80; }
+.deed { margin: 4px 0 0; font-size: .95rem; line-height: 1.25; }
+@media (orientation: portrait) and (max-width: 640px) { .sel #quick { gap: 5px; } .sel #quick button { flex: 1 1 0; min-width: 0; max-width: 50px; } }
+.wreath { display: inline-flex; gap: 5px; align-items: flex-end; height: 24px; padding: 0 7px 4px; border-bottom: 5px solid #3f6b3a; border-radius: 0 0 6px 6px; vertical-align: middle; flex: none; }
+.wreath i { position: relative; width: 6px; height: 13px; background: #b23a33; border-radius: 1px; } .wreath i.lit::before { content: ""; position: absolute; left: -1px; top: -10px; width: 8px; height: 10px; background: #ffc84a; border-radius: 50% 50% 50% 50% / 70% 70% 35% 35%; box-shadow: 0 0 7px #ffb52e; }
+#goal span b { display: block; }

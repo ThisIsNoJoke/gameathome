@@ -9,7 +9,7 @@ Sie sehen einander nicht. Diese Datei sorgt dafür, dass sie sich nicht in die Q
 |---|---|---|
 | `winterreich` | Aufbau-Strategie im Winter | `src/games/winterreich/`, `public/games/winterreich/`, `tests/winterreich*` |
 | `turbo-kartel` | Rennspiel | `src/games/turbo-kartel/`, `public/games/turbo-kartel/`, `tests/turbo-kartel*` |
-| eigener Branch | Glutwacht, Kistenkracher, Querschläger, Zappelbude, Malen und Raten | `src/games/<id>/`, `public/games/<id>/`, `tests/<id>*` |
+| eigener Branch | Asphaltfieber, Breitseite, Glutwacht, Kistenkracher, Querschläger, Zappelbude, Malen und Raten, Fingerfarben | `src/games/<id>/`, `public/games/<id>/`, `tests/<id>*` |
 | `basis` | nur Gemeinsames | alles Übrige (siehe unten) |
 
 **Erste Handlung in jeder Sitzung:** `git branch --show-current` ausführen, [PLAN.md](PLAN.md) lesen und nur in den Ordnern dieses Branches arbeiten.
@@ -17,7 +17,7 @@ Sie sehen einander nicht. Diese Datei sorgt dafür, dass sie sich nicht in die Q
 ## Gemeinsame Dateien
 
 `src/server.ts`, `src/games/{types,registry,host}.ts`, `scripts/`, `public/start/`, `package.json`, `bun.lock`,
-`src/kit/` (Räume, Aufstellung und Steuerung für Kistenkracher und Querschläger), `tsconfig.json`, `.github/`, `README.md`, `PLAN.md`, `AGENTS.md`, `CLAUDE.md` und das ältere Spiel Orb Rush
+`src/kit/` (Räume, Aufstellung und Steuerung für Breitseite, Kistenkracher und Querschläger), `tsconfig.json`, `.github/`, `README.md`, `PLAN.md`, `AGENTS.md`, `CLAUDE.md` und das ältere Spiel Orb Rush
 (`src/game/`, `src/protocol/`, `public/tv/`, `public/pad/`).
 
 Auf einem Spiel-Branch werden sie **nicht** geändert. Wenn es doch nötig ist (neue Abhängigkeit, neue Server-Funktion):
@@ -37,7 +37,8 @@ public/games/<id>/index.html    Seite, lädt app.js
 public/games/<id>/app.js        gebaut, nie von Hand ändern
 ```
 
-- Seite: `/g/<id>/`, WebSocket: `/ws/<id>?room=ABCD&pid=...&name=...&watch=1`
+- Seite: `/g/<id>/`, WebSocket: `/ws/<id>?pid=...&name=...&watch=1`
+- **Es gibt nur eine Runde am Server.** Den Raum vergibt der Server (`conn.room`), Spiele erzeugen, zeigen und verlinken keine Raumcodes. QR-Codes und Links für Mitspieler zeigen auf `/join`.
 - `send()` und `message()` können Text oder Binärdaten. Das Nachrichtenformat bestimmt jedes Spiel selbst.
 - Ein Spiel importiert **nie** aus dem Ordner des anderen Spiels. Lieber etwas doppelt haben.
 - `/api/info` liefert die LAN-Adresse des Hosts, `/tv/qrcode.js` erzeugt QR-Codes. Beides darf jeder nutzen.
@@ -54,7 +55,7 @@ public/games/<id>/app.js        gebaut, nie von Hand ändern
 
 ```sh
 bun install
-bun run dev                        # Server mit Neustart bei Änderungen, http://localhost:3000
+bun run dev                        # Server mit Neustart bei Änderungen, http://localhost:3000, Spiele direkt unter /g/<id>/
 bun run build:client <id>          # nach jeder Änderung unter client/
 bun run check                      # Typen, Tests, Clients: vor jedem Push
 ```

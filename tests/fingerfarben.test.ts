@@ -1,0 +1,183 @@
+import { expect, test } from "bun:test";
+import { ACTORS } from "../src/games/fingerfarben/client/figures";
+import { PICTURES } from "../src/games/fingerfarben/client/pictures";
+import { Room } from "../src/games/fingerfarben/room";
+import { FREE, MAX_REGION, SHEETS, UNDO_WINDOW, VARIANTS, type ServerMsg, type Stroke } from "../src/games/fingerfarben/shared";
+import type { Conn } from "../src/games/types";
+
+function table(max?: number) {
+  const room = new Room("TEST", () => 0, max);
+  const tablet = (pid: string, sheet: string | null = "leer", watch = false) => {
+    const got: ServerMsg[] = [], c: Conn = { pid, room: "TEST", name: pid, watch, send: (d) => void got.push(JSON.parse(d as string) as ServerMsg) };
+    const send = (m: unknown) => room.receive(c, typeof m === "string" ? m : JSON.stringify(m));
+    room.join(c);
+    if (sheet) send({ t: "open", sheet });
+    const of = <T extends ServerMsg["t"]>(t: T) => got.filter((m): m is Extract<ServerMsg, { t: T }> => m.t === t);
+    return { c, got, send, of, sheet: () => of("sheet").at(-1)! };
+  };
+  return { room, tablet };
+}
+const stroke = (id: string, more: Partial<Stroke> = {}): Stroke => ({ id, tex: 0, color: 1, size: 1, region: -1, pts: [10, 10], done: false, ...more });
+
+test("Mehrere Finger und Tablets malen gleichzeitig auf einem Blatt, Nachzügler sehen alles", () => {
+  const { tablet } = table(), a = tablet("anna"), b = tablet("bennu");
+  a.send({ t: "begin", stroke: stroke("aaaa-1") });
+  a.send({ t: "begin", stroke: stroke("aaaa-2", { tex: 5 }) });
+  b.send({ t: "begin", stroke: stroke("bbbb-1") });
+  a.send({ t: "more", id: "aaaa-1", pts: [20, 20, 30, 30] });
+  a.send({ t: "end", id: "aaaa-1" });
+  expect(b.of("begin").map((m) => m.stroke.id)).toEqual(["aaaa-1", "aaaa-2"]);
+  expect(b.of("more")).toEqual([{ t: "more", id: "aaaa-1", pts: [20, 20, 30, 30] }]);
+  expect(a.of("begin").map((m) => m.stroke.id)).toEqual(["bbbb-1"]);
+  const late = tablet("cleo").sheet().strokes;
+  expect(late.map((s) => [s.id, s.pts.length, s.done])).toEqual([["aaaa-1", 6, true], ["aaaa-2", 2, false], ["bbbb-1", 2, false]]);
+  expect(JSON.stringify(late)).not.toContain("anna");
+});
+
+test("Verschiedene Blätter stören einander nicht und bleiben beim Blättern erhalten", () => {
+  const { tablet } = table(), a = tablet("anna"), b = tablet("bennu", "fisch");
+  a.send({ t: "begin", stroke: stroke("aaaa-1") });
+  expect(b.of("begin")).toEqual([]);
+  a.send({ t: "open", sheet: "fisch" });
+  expect(b.of("who").at(-1)!.count).toEqual({ fisch: 2 });
+  a.send({ t: "open", sheet: "leer" });
+  expect(a.sheet().strokes).toMatchObject([{ id: "aaaa-1", done: true }]);
+});
+
+test("Zurück nimmt nur den eigenen letzten fertigen Strich, und nur einen frischen", () => {
+  const { tablet } = table(), a = tablet("anna"), b = tablet("bennu");
+  const paint = (t: typeof a, id: string) => { t.send({ t: "begin", stroke: stroke(id) }); t.send({ t: "end", id }); };
+  paint(a, "aaaa-1"); paint(b, "bbbb-1");
+  a.send({ t: "undo" }); a.send({ t: "undo" });
+  expect(b.of("undo")).toEqual([{ t: "undo", id: "aaaa-1" }]);
+  for (let i = 0; i < UNDO_WINDOW; i++) paint(a, `aaaa-${i + 10}`);
+  b.send({ t: "undo" });
+  expect(b.of("undo")).toHaveLength(1);
+});
+
+test("Nach einem Funkloch wird ein Strich ersetzt, nicht verdoppelt", () => {
+  const { room, tablet } = table(), a = tablet("anna");
+  a.send({ t: "begin", stroke: stroke("aaaa-1") });
+  room.leave(a.c);
+  const again = tablet("anna");
+  again.send({ t: "begin", stroke: stroke("aaaa-1", { pts: [1, 1, 2, 2] }) });
+  const fremd = tablet("bennu");
+  fremd.send({ t: "begin", stroke: stroke("aaaa-1", { pts: [9, 9] }) });
+  expect(tablet("cleo").sheet().strokes).toMatchObject([{ id: "aaaa-1", pts: [1, 1, 2, 2] }]);
+});
+
+test("Unsinn vom Client wird verworfen, Koordinaten werden begrenzt", () => {
+  const { tablet } = table(), a = tablet("anna");
+  for (const bad of ["{", "null", "[]", { t: "begin" }, { t: "open", sheet: "constructor" }, { t: "more", id: "aaaa-9", pts: [1, 1] },
+    ...[{ pts: [1] }, { pts: ["a", 1] }, { pts: [null, 1] }, { tex: 99 }, { color: -1 }, { size: 1.5 }, { region: MAX_REGION + 1 }, { region: FREE - 1 }, { id: "<b>" }].map((m) => ({ t: "begin", stroke: { ...stroke("aaaa-1"), ...m } }))]) a.send(bad);
+  a.send({ t: "begin", stroke: stroke("aaaa-1", { pts: [-9999, 9999.4] }) });
+  expect(tablet("bennu").sheet().strokes).toMatchObject([{ id: "aaaa-1", pts: [-100, 1300] }]);
+});
+
+test("Leeren trifft nur das eigene Blatt, alte Striche fallen bei vollem Speicher weg", () => {
+  const { tablet } = table(6), a = tablet("anna");
+  for (let i = 0; i < 5; i++) { a.send({ t: "begin", stroke: stroke(`aaaa-${i}`) }); a.send({ t: "end", id: `aaaa-${i}` }); }
+  expect(tablet("bennu").sheet().strokes.map((s) => s.id)).toEqual(["aaaa-2", "aaaa-3", "aaaa-4"]);
+  tablet("cleo", "fisch").send({ t: "clear" });
+  expect(tablet("dora").sheet().strokes).toHaveLength(3);
+  a.send({ t: "clear" });
+  expect(a.sheet().strokes).toEqual([]);
+});
+
+test("Fernseher zeigt das meistbesuchte Blatt und malt nicht mit", () => {
+  const { tablet } = table(), tv = tablet("tv-1", null, true);
+  expect(tv.sheet().sheet).toBe("leer");
+  tablet("anna", "dino");
+  expect(tv.sheet().sheet).toBe("dino");
+  tv.send({ t: "begin", stroke: stroke("tttt-1") });
+  tv.send({ t: "clear" });
+  expect(tablet("bennu", "dino").sheet().strokes).toEqual([]);
+});
+
+test("Jedes Blatt hat ein Bild mit gültigen Pfaden", () => {
+  for (const id of SHEETS) {
+    const p = PICTURES[id];
+    expect(p.areas.length).toBeLessThanOrEqual(MAX_REGION + 1);
+    for (const d of [...p.areas, ...(p.ink ?? []), ...(p.black ?? [])]) expect(d).toMatch(/^M[\d\s.,MLHVCSQAZmlhvcsqaz-]+$/);
+  }
+});
+
+test("Lebendig machen gilt für alle auf dem Blatt, auch Nachzügler; Zurück hält es an", () => {
+  const { room, tablet } = table(), a = tablet("anna", "fisch"), b = tablet("bennu", "fisch"), c = tablet("cleo");
+  a.send({ t: "play", on: true });
+  expect([b.of("play"), c.of("play")]).toEqual([[{ t: "play", on: true, variant: 0 }], []]);
+  expect(tablet("dora", "fisch").got.filter((m) => m.t !== "who").map((m) => m.t)).toEqual(["sheet", "play"]);
+  b.send({ t: "undo" });
+  expect(a.of("play").at(-1)).toMatchObject({ t: "play", on: false });
+  const solo = table(), x = solo.tablet("anna", "fisch");
+  x.send({ t: "play", on: true });
+  solo.room.leave(x.c);
+  expect(solo.tablet("bennu", "fisch").of("play")).toEqual([]);
+  expect(room.conns.size).toBe(4);
+});
+
+test("Allein: Bilder überstehen Speichern und Laden, Kaputtes wird übergangen", () => {
+  const a = table(), x = a.tablet("anna", "fisch");
+  for (const id of ["aaaa-1", "aaaa-2"]) { x.send({ t: "begin", stroke: stroke(id) }); x.send({ t: "end", id }); }
+  const text = a.room.save(), b = table(), c: Conn = { pid: "anna", room: "TEST", name: "", watch: false, send: () => {} };
+  for (const bad of ["", "{", "null", "[[\"quatsch\",[]]]", "[[\"fisch\",[null,{\"id\":1}]]]"]) b.room.restore(c, bad);
+  b.room.restore(c, text);
+  const y = b.tablet("anna", "fisch");
+  expect(y.sheet().strokes).toMatchObject([{ id: "aaaa-1", done: true }, { id: "aaaa-2", done: true }]);
+  y.send({ t: "undo" });
+  expect(y.of("undo")).toEqual([{ t: "undo", id: "aaaa-2" }]);
+});
+
+test("Jede Figur verweist auf Formen, die es gibt, und jedes Ausmalbild wird lebendig", () => {
+  for (const id of SHEETS) {
+    const p = PICTURES[id];
+    if (!p.areas.length) continue;
+    expect(ACTORS[id]?.length).toBeGreaterThan(0);
+    for (const part of ACTORS[id]!.flatMap((a) => a.parts)) {
+      for (const i of [...part.areas, ...(part.solid ?? []), ...(part.cut ?? [])]) expect(p.areas[i]).toBeString();
+      for (const i of part.ink ?? []) expect(p.ink?.[i]).toBeString();
+      for (const i of part.black ?? []) expect(p.black?.[i]).toBeString();
+    }
+  }
+});
+
+test("Freie Striche kommen bei den anderen auch als freie an", () => {
+  const { tablet } = table(), a = tablet("anna", "fisch"), b = tablet("bennu", "fisch");
+  a.send({ t: "begin", stroke: stroke("aaaa-1", { region: FREE }) });
+  expect(b.of("begin")[0].stroke.region).toBe(FREE);
+});
+
+test("Zauberstab: erst die typische Bewegung, dann gewürfelt, nie zweimal gleich und für alle dieselbe", () => {
+  const { tablet } = table(), a = tablet("anna", "bagger"), b = tablet("bennu", "bagger");
+  for (let i = 0; i < 200; i++) { a.send({ t: "play", on: true }); a.send({ t: "play", on: false }); }
+  const seen = b.of("play").filter((m) => m.on).map((m) => m.variant);
+  expect(seen[0]).toBe(0);
+  expect(new Set(seen).size).toBe(VARIANTS);
+  expect(seen.every((v, i) => !i || v !== seen[i - 1])).toBe(true);
+  expect(a.of("play")).toEqual(b.of("play"));
+});
+
+test("Allein: Der Fernseher zeigt das Tablet, das zuletzt gezaubert hat, Gemeinsames geht vor", () => {
+  const { tablet } = table(), a = tablet("anna", null), b = tablet("bennu", null);
+  a.send({ t: "solo", wand: false });
+  b.send({ t: "solo", wand: true });
+  expect([...a.of("mirror"), ...b.of("mirror")]).toEqual([]); // kein Fernseher, keine Übertragung
+  const tv = tablet("tv-1", null, true);
+  expect(b.of("mirror")).toEqual([{ t: "mirror", on: true }]);
+  a.send({ t: "mirror", m: { t: "play", on: true, variant: 1 } });
+  expect(tv.of("play")).toEqual([]);
+  a.send({ t: "solo", wand: true });
+  expect([a.of("mirror").at(-1), b.of("mirror").at(-1)]).toEqual([{ t: "mirror", on: true }, { t: "mirror", on: false }]);
+  a.send({ t: "mirror", m: { t: "sheet", sheet: "bus", strokes: [stroke("aaaa-1"), { id: 1 }] } });
+  a.send({ t: "mirror", m: { t: "play", on: true, variant: 3 } });
+  expect(tv.sheet()).toMatchObject({ sheet: "bus", strokes: [{ id: "aaaa-1" }] });
+  expect(tv.of("play")).toEqual([{ t: "play", on: true, variant: 3 }]);
+  const before = tv.got.length;
+  for (const m of [null, 1, { t: "quit" }, { t: "sheet", sheet: "x", strokes: [] }, { t: "play", on: true, variant: 99 }, { t: "more", id: "aaaa-1", pts: ["x", 1] }, { t: "end", id: "<b>" }]) a.send({ t: "mirror", m });
+  expect(tv.got).toHaveLength(before);
+  const c = tablet("cleo", "fisch");
+  expect(tv.sheet().sheet).toBe("fisch");
+  expect(a.of("mirror").at(-1)).toEqual({ t: "mirror", on: false });
+  c.send({ t: "solo", wand: false }); // Cleo malt jetzt auch allein, Anna hat zuletzt gezaubert
+  expect(a.of("mirror").at(-1)).toEqual({ t: "mirror", on: true });
+});

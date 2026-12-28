@@ -1,7 +1,7 @@
 // src/games/winterreich/host.ts — Lobby + laufende Partie, unabhängig vom Transport.
 // Auf dem Server hängt ein WebSocket dran, im Solo-Modus ein direkter Funktionsaufruf.
 import { Bot } from "./ai";
-import { BattleCam } from "./battle";
+import { BattleCam, EYE_EVERY } from "./battle";
 import { BOT_DEFAULT, BOT_LEVELS, BOT_STAND_IN, BUILDINGS, DEFAULT_LAND, DEFAULT_PACE, FACTIONS, LANDS, MAX_PLAYERS, PACES, PATH_KEYS, SHOUTS, TECH_KEYS, TICK_RATE, UNITS, WONDER_SECONDS, type BotLevel, type BuildingType, type UnitType } from "./defs";
 import { Game, type Building, type Command, type GameEvent, type Unit } from "./sim";
 
@@ -9,7 +9,7 @@ export const UNIT_KEYS = Object.keys(UNITS) as UnitType[];
 export const BUILDING_KEYS = Object.keys(BUILDINGS) as BuildingType[];
 
 export type Seat = { pid: string | null; name: string; color: number; team: number; bot: BotLevel | 0; faction: number; on: boolean; offAt: number };
-export type Client = { pid: string; send: (msg: string) => void; watch: boolean; known: Map<string, string>; synced: boolean };
+export type Client = { pid: string; send: (msg: string) => void; watch: boolean; known: Map<string, string>; synced: boolean; /** Fernseher zu schwach für die Kampfansicht */ noEyes?: boolean };
 
 export type LobbyMsg = { t: "lobby"; code: string; you: number; boss: boolean; phase: "lobby" | "game"; seats: { name: string; color: number; team: number; bot: number; faction: number; on: boolean }[]; watchers: number; pace: number; land: number };
 export type StartMsg = {
@@ -44,7 +44,7 @@ const NODE_KEYS = ["tree", "bush", "mine"];
 const OFFLINE_BOT_MS = 25_000;
 const TV_EVERY = 5; // Takte
 /** Ereignisse ohne Ortsangabe bzw. mit einem Ort, den ohnehin alle erfahren */
-const PUBLIC_EVENTS = new Set<string | number>(["chat", "news", "peace", "age", "sleigh", "wonder", "win"]);
+const PUBLIC_EVENTS = new Set<string | number>(["chat", "news", "peace", "age", "sleigh", "wonder", "win", "hero", "truce", "finale"]);
 /** So weit um ein entdecktes Gebäude herum gilt das Dorf als bekannt */
 const VILLAGE = 16;
 /** Kämpfer in diesem Abstand zählen als eine Truppe */
@@ -67,6 +67,8 @@ export class GameHost {
   private spotted = new Set<number>();
   private open = false;
   private readonly cam = new BattleCam();
+  /** Ereignisse, die auf das nächste Bild der Kampfansicht warten */
+  private felt: (string | number)[][] = [];
 
   constructor(public code: string) {}
 
@@ -132,6 +134,7 @@ export class GameHost {
     const boss = this.boss() === pid;
     switch (m.t) {
       case "ping": c.send(JSON.stringify({ t: "pong", at: m.at })); return;
+      case "eyes": c.noEyes = m.on === false; return;
       case "cmd":
         if (this.game && me >= 0 && !this.paused && m.cmd && typeof m.cmd === "object") {
           try { this.game.command(me, m.cmd as Command); } catch (err) { console.error("Ungültiger Befehl", err); }
@@ -255,7 +258,7 @@ export class GameHost {
   private screen(c: Client, events: (string | number)[][]): void {
     const g = this.game!, tree = g.buildings.find((b) => b.t === "wonder" && b.prog >= 1);
     const msg: TvMsg = {
-      t: "tv", k: g.tick, pause: this.paused, size: g.map.size, open: this.open, fight: this.cam.on, v: events, b: [], a: [],
+      t: "tv", k: g.tick, pause: this.paused, size: g.map.size, open: this.open, fight: this.cam.on && !c.noEyes, v: events, b: [], a: [],
       players: g.players.map(({ name, color, team, bot, faction }) => ({ name, color, team, bot, faction })), pl: this.stats(),
       met: this.seats.map((s, i) => (s.pid ? [...this.met[i]] : null)),
       wonder: tree ? [tree.o, Math.max(0, Math.ceil(WONDER_SECONDS - (g.time - tree.since)))] : null,
@@ -301,7 +304,7 @@ export class GameHost {
   }
 
   private stats(): number[][] {
-    return this.game!.players.map((p) => [p.age, p.alive ? 1 : 0, p.pop, Math.round(p.stats.gathered), p.stats.kills, p.stats.lost, p.stats.gifts]);
+    return this.game!.players.map((p) => [p.age, p.alive ? 1 : 0, p.pop, Math.round(p.stats.gathered), p.stats.kills, p.stats.lost, p.stats.gifts, p.rave && p.alive ? 1 + Math.floor((this.game!.time - p.rave) * 10) : 0, p.sparta ? 1 : 0, p.candles, Math.ceil(p.finale), Math.max(0, Math.ceil(this.game!.truce - this.game!.time))]);
   }
 
   private flush(): void {
@@ -312,11 +315,11 @@ export class GameHost {
     const raw = new Map<number, (number | string)[]>();
     for (const u of g.units) {
       if (u.inside) continue;
-      const a = [u.id, 0, UNIT_KEYS.indexOf(u.t), u.o, Math.round(u.x * 32), Math.round(u.y * 32), Math.ceil((u.hp / u.mhp) * 100), u.anim, ((Math.round((u.dir / 6.2832) * 64) % 64) + 64) % 64, u.carry >= 3 ? (u.ck === "food" ? 1 : u.ck === "wood" ? 2 : 3) : 0];
+      const a = [u.id, 0, UNIT_KEYS.indexOf(u.t), u.o, Math.round(u.x * 32), Math.round(u.y * 32), Math.ceil((u.hp / u.mhp) * 100), u.anim, ((Math.round((u.dir / 6.2832) * 64) % 64) + 64) % 64, u.carry >= 3 ? (u.ck === "food" ? 1 : u.ck === "wood" ? 2 : 3) : 0, u.burn > 0 ? 1 : 0, u.tier + 1, (u.rage > g.time ? 1 : 0) | (u.ward > g.time ? 2 : 0) | (u.weak > g.time ? 4 : 0) | (u.stun > g.time ? 8 : 0) | (u.daze > g.time ? 32 : 0)];
       raw.set(u.id, a); enc.set(u.id, a.join());
     }
     for (const b of g.buildings) {
-      const a = [b.id, 1, BUILDING_KEYS.indexOf(b.t), b.o, b.tx, b.ty, Math.ceil((b.hp / b.mhp) * 100), Math.floor(b.prog * 100), g.players[b.o].age, b.queue.length ? 1 : 0, b.t === "tower" ? g.players[b.o].towers : g.players[b.o].walls];
+      const a = [b.id, 1, BUILDING_KEYS.indexOf(b.t), b.o, b.tx, b.ty, Math.ceil((b.hp / b.mhp) * 100), Math.floor(b.prog * 100), g.players[b.o].age, (b.queue.length ? 1 : 0) + (b.burn > 0 ? 2 : 0), b.t === "tower" ? g.players[b.o].towers : b.t === "castle" ? g.players[b.o].castles : g.players[b.o].walls];
       raw.set(b.id, a); enc.set(b.id, a.join());
     }
     for (const f of g.gifts) { const a = [f.id, 3, 0, -1, Math.round(f.x * 32), Math.round(f.y * 32)]; raw.set(f.id, a); enc.set(f.id, a.join()); }
@@ -324,9 +327,11 @@ export class GameHost {
     const events = g.events, gone = g.gone;
     g.events = []; g.gone = [];
     const pl = this.stats();
-    const watched = !this.scenery && [...this.clients.values()].some((c) => c.synced && !this.seats.some((s) => s.pid === c.pid));
-    if (!watched) this.cam.reset(); else if (!this.paused) this.cam.step(g);
-    const fight = this.cam.on ? JSON.stringify(this.cam.frame(g, raw, events.map((ev) => ev.d), (q) => (q.k === 0 ? this.spied(q) : this.spotted.has(q.id)))) : "";
+    const watched = !this.scenery && [...this.clients.values()].some((c) => c.synced && !c.noEyes && !this.seats.some((s) => s.pid === c.pid));
+    const due = watched && !this.paused && g.tick % EYE_EVERY === 0;
+    if (!watched) this.cam.reset(); else if (due) this.cam.step(g);
+    if (this.cam.on) this.felt.push(...events.map((ev) => ev.d)); else this.felt.length = 0;
+    const fight = due && this.cam.on ? JSON.stringify(this.cam.frame(g, raw, this.felt.splice(0), (q) => (q.k === 0 ? this.spied(q) : this.spotted.has(q.id)))) : "";
 
     for (const c of this.clients.values()) {
       if (!c.synced) continue;
@@ -334,7 +339,7 @@ export class GameHost {
       if (you < 0 && !this.scenery) {
         const shown = events.filter((ev) => ev.to === -1 && PUBLIC_EVENTS.has(ev.d[0])).map((ev) => ev.d);
         if (shown.length || this.paused || g.tick % TV_EVERY === 0) this.screen(c, shown);
-        if (fight) c.send(fight);
+        if (fight && !c.noEyes) c.send(fight);
         continue;
       }
       const all = you < 0 || g.winner >= 0 || !g.players[you].alive;
@@ -352,7 +357,7 @@ export class GameHost {
         now.add(k);
         if (c.known.get(k) !== s) { c.known.set(k, s); e.push(raw.get(id)!); }
       };
-      for (const u of g.units) if (!u.inside && (g.ally(you, u.o) || see(u.x, u.y))) put(u.id);
+      for (const u of g.units) if (!u.inside && (g.ally(you, u.o) || see(u.x, u.y) || (u.tier >= 0 && g.players[u.o].finale > 0))) put(u.id);
       for (const f of g.gifts) put(f.id);
       for (const b of g.buildings) { if (seeB(b)) put(b.id); else if (c.known.has(String(b.id))) now.add(String(b.id)); }
       for (const [k, s] of c.known) {
@@ -371,7 +376,7 @@ export class GameHost {
       const b: unknown[][] = [];
       if (you >= 0) for (const q of g.buildings) {
         if (q.o !== you) continue;
-        const a = [q.id, q.queue.map((i) => [i.u ?? i.tech, Math.round((1 - i.left / i.total) * 50) * 2]), q.rally ? [q.rally.x, q.rally.y] : 0, q.rallyRes ?? 0, q.auto ?? 0, q.held];
+        const a = [q.id, q.queue.map((i) => [i.hero !== undefined ? `hero${i.hero + 1}` : i.u ?? i.tech, Math.round((1 - i.left / i.total) * 50) * 2]), q.rally ? [q.rally.x, q.rally.y] : 0, q.rallyRes ?? 0, q.auto ?? 0, q.held];
         const k = "b" + q.id, s = JSON.stringify(a);
         if (c.known.get(k) !== s) { c.known.set(k, s); b.push(a); }
       }
@@ -379,7 +384,7 @@ export class GameHost {
       const msg: SnapMsg = {
         t: "s", k: g.tick, e, r, n: gone, b, pl, pause: this.paused,
         v: events.filter((ev: GameEvent) => (ev.to === -1 || ev.to === you) && (!ev.see || see(Number(ev.d[ev.d[0] === "shot" ? 1 : 2]), Number(ev.d[ev.d[0] === "shot" ? 2 : 3])) || (ev.d[0] === "shot" && see(Number(ev.d[3]), Number(ev.d[4]))))).map((ev) => ev.d),
-        me: p ? [Math.floor(p.food), Math.floor(p.wood), Math.floor(p.gold), p.pop, p.cap, p.age, p.bell ? 1 : 0, Math.round(g.rates.food), Math.round(g.rates.wood), p.path.reduce((a, w) => a | (1 << PATH_KEYS.indexOf(w)), 0), ...TECH_KEYS.map((k) => p[k])] : undefined,
+        me: p ? [Math.floor(p.food), Math.floor(p.wood), Math.floor(p.gold), p.pop, p.cap, p.age, p.bell ? 1 : 0, Math.round(g.rates.food), Math.round(g.rates.wood), p.path.reduce((a, w) => a | (1 << PATH_KEYS.indexOf(w)), 0), ...TECH_KEYS.map((k) => p[k]), Math.max(0, Math.ceil(p.heroAt - g.time)), Math.max(0, Math.ceil(p.powerAt - g.time))] : undefined,
       };
       c.send(JSON.stringify(msg));
     }

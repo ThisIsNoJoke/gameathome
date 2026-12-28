@@ -26,7 +26,8 @@ export type ResKind = "food" | "wood" | "gold";
 
 export type UnitType =
   | "villager" | "scout" | "spear" | "archer" | "knight" | "catapult"
-  | "sword" | "skirm" | "crossbow" | "horsearcher" | "ram" | "elephant" | "healer" | "trader";
+  | "sword" | "skirm" | "crossbow" | "horsearcher" | "ram" | "elephant" | "healer" | "trader"
+  /** Helden, siehe HEROES */ | "heroFoot" | "heroBow" | "heroHorse" | "heroBeast" | "heroGiant";
 export type BuildingType =
   | "tc" | "house" | "depot" | "farm" | "barracks" | "range" | "stable"
   | "workshop" | "smithy" | "tower" | "wonder"
@@ -56,6 +57,11 @@ export const UNITS: Record<UnitType, UnitDef> = {
   elephant: { name: "Kriegselefant", info: "Walzt Truppen und Mauern nieder", cost: { food: 170, gold: 110 }, time: 24, hp: 340, atk: 17, cd: 1.9, range: 0.5, speed: 1.75, sight: 8, armor: 2, pierce: 4, age: 4, pop: 3, military: true, splash: 1.2, bonus: { building: 1.5 } },
   healer: { name: "Heiler", info: "Heilt verletzte Kämpfer in der Nähe", cost: { food: 40, gold: 60 }, time: 14, hp: 40, atk: 5, cd: 1.5, range: 4.5, speed: 2.1, sight: 9, armor: 0, pierce: 0, age: 3, pop: 1, military: false, bonus: {} },
   trader: { name: "Händler", info: "Bringt Gold. Je weiter der Weg, desto mehr", cost: { wood: 80, gold: 30 }, time: 14, hp: 60, atk: 0, cd: 1, range: 0, speed: 2.2, sight: 6, armor: 0, pierce: 0, age: 2, pop: 1, military: false, bonus: {} },
+  heroFoot: { name: "Held", info: "Führt zu Fuß", cost: {}, time: 22, hp: 420, atk: 19, cd: 1.15, range: 0, speed: 2.35, sight: 11, armor: 3, pierce: 3, age: 2, pop: 1, military: true, bonus: { building: 0.7 } },
+  heroBow: { name: "Held", info: "Kämpft aus der Ferne", cost: {}, time: 22, hp: 330, atk: 20, cd: 1.3, range: 6.5, speed: 2.3, sight: 11, armor: 1, pierce: 3, age: 2, pop: 1, military: true, projectile: "arrow", bonus: { building: 0.3 } },
+  heroHorse: { name: "Held", info: "Führt zu Pferd", cost: {}, time: 22, hp: 400, atk: 19, cd: 1.25, range: 0, speed: 3.3, sight: 11, armor: 3, pierce: 3, age: 2, pop: 1, military: true, mounted: true, bonus: { building: 0.5 } },
+  heroBeast: { name: "Held", info: "Führt vom Elefanten aus", cost: {}, time: 22, hp: 640, atk: 25, cd: 1.7, range: 0.5, speed: 2.0, sight: 11, armor: 3, pierce: 5, age: 2, pop: 1, military: true, splash: 1.4, bonus: { building: 1.6 } },
+  heroGiant: { name: "Held", info: "Überragt alle", cost: {}, time: 22, hp: 760, atk: 24, cd: 1.8, range: 0.9, speed: 1.9, sight: 13, armor: 3, pierce: 4, age: 2, pop: 1, military: true, splash: 1.5, bonus: { building: 2 } },
 };
 
 const EPOCH_NAMES: Partial<Record<UnitType, string[]>> = {
@@ -105,8 +111,26 @@ export const WALL_NAMES = ["Palisade", "Steinmauer", "Festungsmauer"];
 export const GATE_NAMES = ["Palisadentor", "Steintor", "Festungstor"];
 export const TOWER_NAMES = ["Wachturm", "Wehrturm", "Bergfried"];
 /** Lebenspunkte je Ausbaustufe, bezogen auf die erste Stufe */
-export const FORT_HP = { wall: [1, 3, 5.5], tower: [1, 1.8, 2.8] };
+export const CASTLE_NAMES = ["Burg", "Festung", "Zitadelle"];
+/** Kleine Überraschung: Wer so heißt, dessen Dorf feiert nach dem ersten Aufstieg bis zum Einsturz (siehe rave in sim.ts) */
+export const RAVER = /^\s*agamemnon\s*$/i;
+/** Noch eine: Leonidas mit den Griechen. Nach dem ersten Aufstieg gibt es im Dorf nur noch Krieger (sparta in sim.ts) */
+export const SPARTAN = (name: string, faction: number): boolean => faction === 1 && /^\s*leonidas\s*$/i.test(name);
+/** Lebenskraft und Schlagkraft gegenüber einem gewöhnlichen Speerträger */
+export const SPARTAN_MIGHT = 1.6;
+/** So viele Sekunden dauert das Fest */
+export const RAVE_SECONDS = 150;
+export const FORT_HP = { wall: [1, 3, 5.5], tower: [1, 1.8, 2.8], castle: [1, 1.5, 2.2] };
 export const TOWER_ATK = [0, 4, 9];
+export const CASTLE_ATK = [0, 5, 11];
+
+// ---------- Feuer ----------
+/** Schaden je Sekunde, den Brand anrichtet. Steinbauten (ab Ausbaustufe 1) leiden weniger */
+export const BURN = { building: 9, stone: 4, unit: 3, ground: 9 };
+/** So lange brennt es nach einem Feuerpfeil, einem Brandgeschoss und auf dem Boden */
+export const BURN_TIME = { arrow: 3, boulder: 7, ground: 5 };
+/** Art eines Schusses im Ereignis „shot“: 1 = Stein, 2 = brennt, beides lässt sich kombinieren */
+export const SHOT = { stone: 1, fire: 2 };
 /** Radius der Ringmauer um das Rathaus */
 export const RING = 12;
 
@@ -139,7 +163,7 @@ export const NODES: Record<NodeType, { name: string; kind: ResKind; amount: numb
 export const GATHER_RATE: Record<ResKind | "farm", number> = { food: 0.95, wood: 0.85, gold: 0.8, farm: 0.72 };
 export const CARRY = 10;
 
-export const TECH_KEYS = ["tools", "weapons", "armor", "walls", "towers", "plough", "cart", "arrows", "horses", "siege", "medicine"] as const;
+export const TECH_KEYS = ["tools", "weapons", "armor", "walls", "towers", "plough", "cart", "arrows", "horses", "siege", "medicine", "castles", "fire", "volley", "blaze"] as const;
 export type TechType = "age" | (typeof TECH_KEYS)[number];
 export const AGE_NAMES = ["", "Frühzeit", "Griechenzeit", "Römerzeit", "Ritterzeit", "Kaiserzeit"];
 export const AGE_INFO = ["", "", "Schützen, Schwertkämpfer, Markt, Schmiede und Wachtürme", "Steinmauern, Reiter, Tempel und Rammböcke", "Burg, Kriegselefanten, Armbrüste und Katapulte", "Festungsmauern, Bergfried und Weihnachtsbaum"];
@@ -160,13 +184,17 @@ export const TECHS: Record<TechType, { name: string; info: string; at: BuildingT
   arrows: { name: "Pfeilspitzen", info: "Schützen und Türme schießen weiter und härter", at: ["range"], levels: [{ cost: { food: 120, gold: 80 }, time: 28, age: 3 }, { cost: { food: 250, gold: 200 }, time: 40, age: 4 }] },
   horses: { name: "Zucht", info: "Reiter sind schneller und zäher", at: ["stable"], levels: [{ cost: { food: 180, gold: 80 }, time: 30, age: 3 }, { cost: { food: 320, gold: 180 }, time: 40, age: 4 }] },
   siege: { name: "Belagerung", info: "Rammböcke und Katapulte richten 30 % mehr an", at: ["workshop"], levels: [{ cost: { wood: 250, gold: 150 }, time: 35, age: 4 }] },
+  castles: { name: "Burgbau", names: CASTLE_NAMES.slice(1), info: "Baut alle Burgen aus", at: ["castle"], levels: [{ cost: { wood: 350, gold: 250 }, time: 40, age: 4 }, { cost: { wood: 600, gold: 450 }, time: 55, age: 5 }] },
+  fire: { name: "Feuerpfeile", info: "Pfeile von Schützen, Türmen und Burgen setzen Ziele in Brand", at: ["range", "tower"], levels: [{ cost: { wood: 200, gold: 150 }, time: 35, age: 3 }] },
+  volley: { name: "Pfeilhagel", info: "Schützen treffen mehrere Ziele, Türme und Burgen schießen mehr Pfeile", at: ["range", "tower"], levels: [{ cost: { food: 250, gold: 200 }, time: 40, age: 4 }, { cost: { food: 400, gold: 350 }, time: 50, age: 5 }] },
+  blaze: { name: "Brandgeschosse", info: "Katapulte schleudern Feuer. Boden und Gebäude brennen weiter", at: ["workshop"], levels: [{ cost: { wood: 300, gold: 250 }, time: 40, age: 4 }] },
   medicine: { name: "Heilkunst", info: "Heiler heilen doppelt so schnell", at: ["temple"], levels: [{ cost: { food: 150, gold: 120 }, time: 30, age: 3 }] },
 };
 
 // ---------- Fraktionen und Wege ----------
 export type UnitClass = "foot" | "shot" | "horse" | "siege" | "other";
 export const CLASS: Record<UnitType, UnitClass> = {
-  villager: "other", healer: "other", trader: "other", scout: "horse", spear: "foot", sword: "foot", archer: "shot", skirm: "shot", crossbow: "shot",
+  villager: "other", healer: "other", trader: "other", heroFoot: "other", heroBow: "other", heroHorse: "other", heroBeast: "other", heroGiant: "other", scout: "horse", spear: "foot", sword: "foot", archer: "shot", skirm: "shot", crossbow: "shot",
   knight: "horse", horsearcher: "horse", elephant: "horse", ram: "siege", catapult: "siege",
 };
 /** Faktoren, 1 = unverändert. hp/dmg/cost gelten je Truppenart, alles andere fürs ganze Volk */
@@ -227,6 +255,75 @@ export const classMod = (m: Mods, k: "hp" | "dmg" | "cost", t: UnitType): number
 export const unitAge = (t: UnitType, faction: number): number => FACTIONS[faction]?.early[t] ?? UNITS[t].age;
 /** Was dieses Gebäude ausbildet. Frühe Kriegselefanten kommen aus dem Stall, weil es noch keine Burg gibt */
 export const trainsOf = (t: BuildingType, faction: number): UnitType[] => (t === "stable" && FACTIONS[faction]?.early.elephant ? [...BUILDINGS.stable.trains!, "elephant"] : BUILDINGS[t].trains ?? []);
+
+// ---------- Helden ----------
+/** Reichweite der Aura und der Fähigkeit in Kacheln */
+export const HERO_AURA = 7;
+export const HERO_REACH = 8;
+/** Sekunden, bis die Fähigkeit wieder bereit ist, und bis ein gefallener Held ersetzt werden kann */
+export const POWER_EVERY = 70;
+export const HERO_REST = 60;
+/** Friederike: Pause zwischen zwei Kerzen, Pause bis zur ersten, Kerzen bis zum Sieg, Epoche für die letzte, Sekunden bis zum Sieg */
+export const PEACE = { every: 210, first: 90, candles: 4, age: 4, finale: 60 };
+/** Was die Aura Kämpfern in der Nähe bringt, auch denen der Verbündeten */
+export const AURAS = {
+  dmg: { bit: 1, info: "Kämpfer in der Nähe machen 15 % mehr Schaden" },
+  ward: { bit: 2, info: "Kämpfer in der Nähe nehmen 15 % weniger Schaden" },
+  speed: { bit: 4, info: "Kämpfer in der Nähe laufen 18 % schneller" },
+  regen: { bit: 8, info: "Kämpfer in der Nähe heilen von selbst" },
+  rate: { bit: 16, info: "Kämpfer in der Nähe greifen 15 % schneller an" },
+  siege: { bit: 32, info: "Truppen in der Nähe richten an Gebäuden 30 % mehr an" },
+  wealth: { bit: 64, info: "Dorfbewohner in der Nähe sammeln 25 % schneller" },
+  plan: { bit: 4 | 16, info: "Kämpfer in der Nähe laufen und schlagen schneller" },
+} as const;
+export const POWERS = {
+  rally: { sec: 10, info: "Truppen in der Nähe stürmen 10 Sekunden lang: schneller und 40 % mehr Schaden" },
+  shield: { sec: 10, info: "Truppen in der Nähe nehmen 10 Sekunden lang nur halben Schaden" },
+  arrows: { sec: 0, info: "Pfeilregen auf die Feinde in der Nähe" },
+  quake: { sec: 2.5, info: "Wirft Feinde ringsum zu Boden: Schaden und 2,5 Sekunden betäubt" },
+  heal: { sec: 0, info: "Heilt Truppen in der Nähe sofort um die Hälfte" },
+  fear: { sec: 9, info: "Feinde in der Nähe sind 9 Sekunden lang langsam und schlagen nur halb so hart zu" },
+  /** Wirkt auf der ganzen Karte, siehe worldPeace in sim.ts */
+  peace: { sec: 40, info: "40 Sekunden Frieden auf der ganzen Karte: Alle Heere kehren heim, Feuer erlöschen, deine Leute werden geheilt. Jedes Mal brennt eine Adventskerze mehr. Bei der vierten beginnt „Frieden auf Erden“: Überlebt Friederike eine Minute, hast du gewonnen" },
+  chaos: { sec: 6, info: "Feinde in der Nähe rennen 6 Sekunden lang kopflos durcheinander" },
+  riches: { sec: 0, info: "Lässt Nahrung, Holz und Gold regnen. Je später das Zeitalter, desto mehr" },
+  word: { sec: 4, info: "Ruft ein Wort, das es nicht gibt. Feinde grübeln 4 Sekunden lang reglos darüber" },
+  gadget: { sec: 0, info: "Bastelt aus Resten ein kostenloses Belagerungsgerät, höchstens drei zugleich" },
+  flurry: { sec: 5, info: "Trifft blitzschnell bis zu zehn Feinde ringsum und rennt dann allen davon" },
+  plan: { sec: 9, info: "Meisterplan: Truppen in der Nähe sind 9 Sekunden lang schneller, stärker und zäher" },
+} as const;
+export type Hero = { name: string; title: string; age: number; t: "heroFoot" | "heroBow" | "heroHorse" | "heroBeast" | "heroGiant"; aura: keyof typeof AURAS; power: keyof typeof POWERS; call: string };
+const hero = (name: string, title: string, t: Hero["t"], aura: Hero["aura"], power: Hero["power"], call: string) => ({ name, title, t, aura, power, call });
+/** Drei je Fraktion: Griechenzeit, Römerzeit, Ritterzeit. Modelle in world/h0 bis h5 */
+export const HEROES: Hero[][] = [
+  [hero("Fabius Maximus", "Der Zauderer", "heroFoot", "ward", "shield", "Schildwall"), hero("Marcellus", "Schwert Roms", "heroFoot", "siege", "fear", "Drohung"), hero("Scipio", "Bezwinger Karthagos", "heroHorse", "speed", "rally", "Sturmangriff")],
+  [hero("Perikles", "Erster Bürger Athens", "heroFoot", "regen", "heal", "Flammende Rede"), hero("Brasidas", "Schrecken Athens", "heroFoot", "dmg", "shield", "Phalanx"), hero("Alexander", "Der Große", "heroHorse", "speed", "rally", "Hammerschlag")],
+  [hero("Ariovist", "Heerkönig", "heroFoot", "rate", "rally", "Kampfrausch"), hero("Arminius", "Sieger im Teutoburger Wald", "heroFoot", "speed", "fear", "Hinterhalt"), hero("Theoderich", "König der Goten", "heroHorse", "dmg", "quake", "Donnerritt")],
+  [hero("Hamilkar", "Der Blitz", "heroFoot", "rate", "rally", "Blitzschlag"), hero("Maharbal", "Reiterführer", "heroHorse", "speed", "fear", "Umzingelung"), hero("Hannibal", "Bezwinger der Alpen", "heroBeast", "siege", "quake", "Elefantensturm")],
+  [hero("Kyros", "Gründer des Reichs", "heroHorse", "speed", "heal", "Gnade des Königs"), hero("Dareios", "König der Könige", "heroBow", "rate", "arrows", "Verdunkelte Sonne"), hero("Xerxes", "Herr der Heere", "heroBow", "dmg", "arrows", "Sturm der Unsterblichen")],
+  [hero("Lagertha", "Schildmaid", "heroFoot", "ward", "shield", "Schildburg"), hero("Erik der Rote", "Entdecker Grönlands", "heroFoot", "regen", "rally", "Raserei"), hero("Harald Hardrada", "Der Harte", "heroHorse", "dmg", "quake", "Donner Thors")],
+].map((l) => l.map((h, i) => ({ ...h, age: i + 2 })));
+/** Die Familie. Steht jedem Volk offen. Modelle in world/hx, gleiche Reihenfolge */
+export const FAMILY: Hero[] = [
+  { ...hero("Friederike", "Die Friedensgöttin", "heroFoot", "regen", "peace", "Weltfrieden"), age: 2 },
+  { ...hero("Christoph", "Der Erfinder neuer Worte", "heroFoot", "rate", "word", "Neues Wort"), age: 2 },
+  { ...hero("Julia", "Die Göttin des Wohlstands", "heroFoot", "wealth", "riches", "Geldregen"), age: 2 },
+  { ...hero("Maximilian", "Der Flinke", "heroHorse", "speed", "flurry", "Wirbelwind"), age: 3 },
+  { ...hero("Clara", "Die Herrscherin über das Chaos", "heroFoot", "dmg", "chaos", "Chaos"), age: 3 },
+  { ...hero("Christoph", "Der Erfinder und Bastler", "heroFoot", "siege", "gadget", "Wundermaschine"), age: 3 },
+  { ...hero("Paulina", "Der Riese", "heroGiant", "ward", "quake", "Riesenstampfer"), age: 4 },
+  { ...hero("Markus", "Der Stratege", "heroFoot", "plan", "plan", "Meisterplan"), age: 4 },
+];
+/** Alle Helden, die diese Fraktion rufen kann: erst drei eigene, dann die Familie */
+const CHOICE = HEROES.map((l) => [...l, ...FAMILY]);
+export const heroesOf = (faction: number): Hero[] => CHOICE[faction] ?? CHOICE[0];
+/** Christophs Wortschatz */
+export const WORDS = ["Schneeflockigkeit!", "Wumsfidel!", "Plätzchenpanzer!", "Krachologie!", "Glühweinig!", "Verschlittert!", "Tannenbaumeln!", "Knusperös!", "Zimtsternhagel!", "Muffelwuchtig!", "Quatschonaut!", "Rentierisch!", "Bratapfelzorn!", "Gefrierlich!", "Flauschkanone!", "Ratzfatzikal!"];
+const HERO_COST: Cost[] = [{ food: 200, gold: 150 }, { food: 350, gold: 250 }, { food: 500, gold: 400 }];
+/** Spätere Helden sind teurer und stärker */
+export const heroCost = (h: Hero): Cost => HERO_COST[h.age - 2];
+export const heroMight = (h: Hero): number => [1, 1.2, 1.45][h.age - 2];
+export const isHero = (t: UnitType): t is Hero["t"] => t.startsWith("hero");
 
 // ---------- Kosten mit allen Vergünstigungen (Server und Anzeige rechnen gleich) ----------
 const cut = (c: Cost, f: number): Cost => (f === 1 ? c : Object.fromEntries(Object.entries(c).map(([k, v]) => [k, Math.max(1, Math.round(v * f))])));

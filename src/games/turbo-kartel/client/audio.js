@@ -1,14 +1,7 @@
 // Alle Klänge werden live synthetisiert (keine Audiodateien, läuft offline)
-import { rumble } from "../../../../public/games/turbo-kartel/pad-sound.js";
+import { Motor, rideSound } from "../../../../public/games/turbo-kartel/motor.js";
 const SCALES = [[0, 3, 5, 7, 10], [0, 2, 3, 7, 8], [0, 2, 4, 7, 9]];
 const ROOTS = [[45, 41, 48, 43], [40, 43, 38, 36], [43, 47, 40, 45]];
-/** Fahrgeräusch wie im Auto: hauptsächlich tiefes Rollen, der Motor brummt nur weich darunter.
- *  base/step = Grundton im Stand und Anstieg in Hz, hum = Anteil Motor, roll = Anteil Rollen, tone = Helligkeit, knock = Tuckern */
-const MOTORS = {
-  sled: { base: 50, step: 26, hum: 0.07, roll: 0.75, tone: 210, knock: 0.05 },
-  car: { base: 44, step: 34, hum: 0.09, roll: 1, tone: 190, knock: 0.12 },
-  tractor: { base: 34, step: 18, hum: 0.14, roll: 0.9, tone: 170, knock: 0.5 },
-};
 /** Funken: warme Töne einer Fünftonleiter, einer je gesammeltem Funken */
 const SPARK = [262, 294, 330, 392, 440];
 const hz = (n) => 440 * 2 ** ((n - 69) / 12);
@@ -112,65 +105,39 @@ export class Sound {
 
   get running() { return this.ctx?.state === "running"; }
 
-  /** Fahrgeräusch je Mensch; etwa zehnmal pro Sekunde aufrufen */
-  engine(id, speed, { boost, air, kind, active, count }) {
+  /** Fahrgeräusch je Mensch (siehe motor.js); etwa zehnmal pro Sekunde aufrufen */
+  engine(id, speed, { kind, active, count, ...now }) {
     if (!this.running) return;
-    const c = this.ctx, { base, step, hum, roll, tone, knock } = MOTORS[kind];
     let e = this.engines.get(id);
     if (e && e.kind !== kind) { this.stopEngine(id); e = null; }
     if (!e) {
       if (!active) return;
-      const main = c.createOscillator(), over = c.createOscillator(), beat = c.createOscillator(), road = c.createBufferSource();
-      const depth = c.createGain(), pulse = c.createGain(), soft = c.createGain(), g = c.createGain(), f = c.createBiquadFilter(), rg = c.createGain();
-      main.type = "triangle"; over.type = beat.type = "sine"; soft.gain.value = 0.5;
-      depth.gain.value = knock * 0.5; pulse.gain.value = 1 - knock * 0.5; g.gain.value = rg.gain.value = 0;
-      main.detune.value = (this.engines.size % 5) * 14; // mehrere Fahrer klingen leicht verschieden
-      main.connect(pulse); over.connect(soft).connect(pulse); pulse.connect(g).connect(this.master);
-      beat.connect(depth).connect(pulse.gain);
-      road.buffer = (this.rumble ??= rumble(c)); road.loop = true; road.playbackRate.value = 0.94 + (this.engines.size % 4) * 0.04;
-      f.type = "lowpass"; f.Q.value = 0.3;
-      road.connect(f).connect(rg).connect(this.master);
-      const all = [main, over, beat, road];
-      for (const n of all) n.start();
-      e = { kind, all, main, over, beat, g, f, rg };
+      e = new Motor(this.ctx, this.master, kind, { detune: ((this.engines.size % 5) - 1) * 0.035 }); // mehrere Fahrer klingen leicht verschieden
       this.engines.set(id, e);
     }
-    const t = c.currentTime, load = Math.min(1.4, speed / 38), share = 1 / Math.sqrt(count);
-    const p = base + load * step + (boost ? 7 : 0);
-    // lange Übergänge: nichts springt, alles schwillt
-    e.main.frequency.setTargetAtTime(p, t, 0.3);
-    e.over.frequency.setTargetAtTime(p * 2, t, 0.3);
-    e.beat.frequency.setTargetAtTime(p / 6, t, 0.3);
-    e.g.gain.setTargetAtTime(active ? hum * (0.8 + load * 0.4) * share : 0, t, 0.3);
-    e.f.frequency.setTargetAtTime(tone * (0.7 + load * 1.1) * (boost ? 1.6 : 1), t, 0.3);
-    // in der Luft rollt nichts
-    e.rg.gain.setTargetAtTime(active ? roll * (0.18 + load * 0.5) * (air ? 0.35 : 1) * share : 0, t, air ? 0.08 : 0.25);
+    e.drive(speed, { ...now, volume: active ? 1 / Math.sqrt(count) : 0 });
   }
 
   stopEngine(id) {
-    const e = this.engines.get(id);
-    if (!e) return;
-    for (const n of e.all) n.stop();
-    e.g.disconnect();
-    e.rg.disconnect();
+    this.engines.get(id)?.stop();
     this.engines.delete(id);
   }
 
-  event(e) {
+  event(e, ride = "car") {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
+    if (rideSound(ride, e.t, (from, to, len, type, vol, wait = 0) => this.tone(from, to, len, type, vol, t + wait), (from, to, len, vol, wait = 0) => this.hiss((from + to) / 2, len, vol, t + wait))) return;
     switch (e.t) {
       case "spark": { const f = SPARK[e.v - 1] ?? 440; this.tone(f, f, 0.22, "sine", 0.24); this.tone(f * 1.5, f * 1.5, 0.12, "sine", 0.07); break; }
-      case "boost": this.hiss(900, 0.7, 0.35); this.tone(180, 720, 0.45, "sawtooth", 0.12); break;
       case "item": [0, 4, 9].forEach((n, i) => this.tone(hz(72 + n), hz(74 + n), 0.12, "square", 0.1, t + i * 0.05)); break;
       case "hit": this.hiss(400, 0.5, 0.6); this.tone(500, 60, 0.6, "square", 0.18); break;
       case "block": this.tone(1300, 500, 0.3, "sine", 0.3); break;
       case "wave": this.tone(90, 420, 0.5, "sine", 0.5); this.hiss(600, 0.5, 0.4); break;
       case "hook": this.tone(1500, 260, 0.3, "sawtooth", 0.14); break;
       case "fall": this.tone(620, 70, 1.1, "triangle", 0.28); break;
-      case "land": this.tone(130, 45, 0.18, "sine", 0.5); break;
       case "trick": this.tone(500, 1500, 0.25, "triangle", 0.22); break;
-      case "bump": this.hiss(260, 0.13, 0.4); break;
+      case "shot": this.tone(1000, 130, 0.22, "square", 0.13); this.hiss(1800, 0.2, 0.35); break;
+      case "oil": this.tone(360, 80, 0.3, "sine", 0.35); this.tone(260, 60, 0.3, "sine", 0.3, t + 0.13); break;
       case "trap": this.tone(320, 160, 0.2, "square", 0.12); break;
       case "lap": [0, 7, 12].forEach((n, i) => this.tone(hz(69 + n), hz(69 + n), 0.2, "triangle", 0.25, t + i * 0.1)); break;
       case "finish": [0, 4, 7, 12, 16].forEach((n, i) => this.tone(hz(64 + n), hz(64 + n), 0.35, "square", 0.13, t + i * 0.11)); break;

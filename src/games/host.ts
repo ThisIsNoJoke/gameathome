@@ -1,6 +1,6 @@
 // src/games/host.ts — GEMEINSAM (Branch "basis"). Verbindet HTTP und WebSockets mit den Spielen.
 import type { Server, ServerWebSocket } from "bun";
-import { handlePartyRequest, page, party } from "../party/server";
+import { backHome, handlePartyRequest, page, party, roundOf } from "../party/server";
 import { GAMES } from "./registry";
 import type { Conn, GameModule } from "./types";
 
@@ -25,7 +25,8 @@ export async function handleGameRequest<T>(req: Request, url: URL, srv: Server<T
   const handled = await handlePartyRequest(req, url);
   if (handled) return handled;
   if (path === "/") return file("./public/start/index.html");
-  if (/^\/join\/[A-Za-z0-9]{4}$/.test(path)) return file("./public/start/join.html");
+  // Mit Code: Links aus der Zeit, als es mehrere Sessions gab
+  if (/^\/join(\/[A-Za-z0-9]{4})?\/?$/.test(path)) return file("./public/start/join.html");
   if (path === "/party.js") return file("./public/start/party.js");
   const asset = /^\/start\/([a-z0-9-]+(?:\/[a-z0-9-]+)?\.[a-z0-9]+)$/.exec(path);
   if (asset) return file(`./public/start/${asset[1]}`);
@@ -38,8 +39,10 @@ export async function handleGameRequest<T>(req: Request, url: URL, srv: Server<T
     const game = ws[1] === party.id ? party : GAMES.find((g) => g.id === ws[1]);
     if (!game) return new Response("Unbekanntes Spiel", { status: 404 });
     const q = url.searchParams;
-    const room = (q.get("room") ?? "").toUpperCase(), pid = q.get("pid") ?? "";
-    if (!/^[A-Z0-9]{4}$/.test(room) || !/^[a-zA-Z0-9_-]{4,24}$/.test(pid)) return new Response("room oder pid fehlt", { status: 400 });
+    // Den Raum bestimmt der Server: Alle spielen in derselben Runde, egal welchen Link sie benutzt haben
+    const room = game === party ? "HAUS" : roundOf(game.id), pid = q.get("pid") ?? "";
+    if (room === null) return new Response("Dieses Spiel läuft gerade nicht", { status: 409 });
+    if (!/^[a-zA-Z0-9_-]{4,24}$/.test(pid)) return new Response("pid fehlt", { status: 400 });
     const data: GameSocketData = { game, room, pid, name: (q.get("name") ?? "").trim().slice(0, 14), watch: q.get("watch") === "1" };
     return srv.upgrade(req, { data: data as T } as never) ? undefined : new Response("WebSocket fehlgeschlagen", { status: 400 });
   }
@@ -50,10 +53,14 @@ export async function handleGameRequest<T>(req: Request, url: URL, srv: Server<T
     if (!g[2]) return Response.redirect(`${path}/${url.search}`, 302);
     const rel = g[2].slice(1) || "index.html";
     if (rel.includes("..") || !/^[a-zA-Z0-9._/-]+$/.test(rel)) return new Response("Nicht gefunden", { status: 404 });
-    return file(`./public/games/${g[1]}/${rel}`);
+    return (rel.endsWith(".html") && backHome(req, url, g[1])) || file(`./public/games/${g[1]}/${rel}`);
   }
   return null;
 }
+
+const live = new Set<ServerWebSocket<unknown>>();
+/** Verbindungen aus einer beendeten Runde trennen, sonst spielt dort jemand allein weiter */
+function sweep(): void { for (const ws of live) { const d = ws.data as GameSocketData; if (d.game !== party && roundOf(d.game.id) !== d.room) ws.close(4001, "Runde beendet"); } }
 
 const isGame = (d: unknown): d is GameSocketData => !!d && typeof d === "object" && "game" in d;
 
@@ -69,6 +76,7 @@ export function openGameSocket(ws: ServerWebSocket<unknown>): boolean {
     pid: d.pid, room: d.room, name: d.name, watch: d.watch,
     send: (data) => { if (ws.readyState === 1) ws.send(data); },
   };
+  live.add(ws);
   guard(d.game, () => d.game.open(d.conn!));
   return true;
 }
@@ -83,10 +91,23 @@ export function messageGameSocket(ws: ServerWebSocket<unknown>, raw: string | Ui
 export function closeGameSocket(ws: ServerWebSocket<unknown>): boolean {
   const d = ws.data;
   if (!isGame(d)) return false;
+  live.delete(ws);
   guard(d.game, () => d.game.close(d.conn!));
   return true;
 }
 
 export function startGames(): void {
-  for (const g of [...GAMES, party]) setInterval(() => guard(g, () => g.tick()), g.tickMs);
+  setInterval(sweep, 1000);
+  for (const g of [...GAMES, party]) steady(g.tickMs, () => guard(g, () => g.tick()));
+}
+
+/** Wie setInterval, aber ohne nachzugehen: Kommt der Server kurz nicht dran (Android bremst Apps im Hintergrund), holt er bis zu vier Takte nach */
+function steady(ms: number, tick: () => void): void {
+  let due = performance.now() + ms;
+  const run = () => {
+    for (let n = 0; n < 4 && performance.now() >= due - 0.5; n++) { tick(); due += ms; }
+    if (performance.now() > due) due = performance.now() + ms;
+    setTimeout(run, Math.max(1, due - performance.now()));
+  };
+  setTimeout(run, ms);
 }

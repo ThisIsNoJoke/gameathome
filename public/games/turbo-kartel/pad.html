@@ -49,6 +49,17 @@
     #head { font-size: 26px; font-weight: 900; font-style: italic; margin: 0; }
     @media (max-height: 460px) { #lobby { gap: 8px; max-width: 720px; } body.ready #head { display: none; } #setup > div { margin-bottom: 8px !important; } #go { padding: 9px; } .row button, input { padding-block: 8px; } }
     @media (orientation: portrait) { #race { grid-template-columns: 1fr; grid-template-rows: 1fr 1.2fr; } #steer { order: 2; } }
+    /* Tablets: Bedienung in Daumengröße in den unteren Ecken statt über die ganze Fläche; oben groß der Rennstand */
+    @media (min-width: 700px) and (min-height: 500px) {
+      #race { grid-template-columns: minmax(0, 400px) minmax(0, 400px); grid-template-rows: min(100%, 440px); justify-content: space-between; align-content: end; gap: 20px; padding: 0 14px 14px; }
+      #steer { order: 0; }
+      #knob { width: 104px; height: 104px; margin: -52px; }
+      #item svg { width: min(88px, 60%); }
+      #cells i { width: 16px; height: 36px; }
+      header { font-size: 20px; }
+      #info { font-size: clamp(32px, 5vw, 54px); }
+      #toast { font-size: 30px; }
+    }
   </style>
 </head>
 <body>
@@ -56,7 +67,6 @@
 
   <main id="lobby">
     <p id="head">Verbinde…</p>
-    <div id="roomBox" hidden><label for="room">Raumcode vom TV</label><input id="room" maxlength="4" autocomplete="off" autocapitalize="characters" /><div class="row" id="open" style="margin-top:10px"></div></div>
     <div id="setup" hidden>
       <div style="margin-bottom:14px"><label for="nick">Dein Name</label><input id="nick" maxlength="14" autocomplete="off" /></div>
       <label>Pilot</label><div class="row" id="pilots" style="margin-bottom:14px"></div>
@@ -83,7 +93,7 @@
     const el = (id) => document.getElementById(id);
     const store = { get: (k) => { try { return sessionStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { sessionStorage.setItem(k, v); } catch {} } };
     const params = new URLSearchParams(location.search);
-    let room = (params.get("room") || "").toUpperCase(), name = params.get("name") || store.get("kartName") || "";
+    let name = params.get("name") || store.get("kartName") || "";
     const pid = store.get("kartPid") || "p" + Array.from({ length: 12 }, () => Math.floor(Math.random() * 36).toString(36)).join("");
     store.set("kartPid", pid);
     let ws = null, retry = 0, seq = 0, steer = 0, lastPing = 0, state = null, itemShown;
@@ -113,22 +123,10 @@
     mark(el("feel"), feel);
     mark(el("volume"), sound.level);
 
-    /** Ohne QR-Code geöffnet: laufende Bildschirme im WLAN anbieten */
-    async function listRooms() {
-      const games = await fetch("/api/games").then((r) => r.json()).catch(() => []);
-      if (room) return;
-      const open = games.find((g) => g.id === "turbo-kartel")?.rooms ?? [];
-      choice(el("open"), open.map((r) => r.code), (i) => join(open[i].code));
-      setTimeout(() => { if (!room) listRooms(); }, 3000);
-    }
-    function join(code) { room = code; history.replaceState(null, "", `?room=${room}`); connect(); }
-
     function connect() {
       clearTimeout(retry);
       if (ws) { const old = ws; ws = null; old.close(); }
-      el("roomBox").hidden = Boolean(room);
-      if (!room) { el("head").textContent = "Mitfahren"; listRooms(); return; }
-      const q = new URLSearchParams({ room, pid });
+      const q = new URLSearchParams({ pid });
       if (name) q.set("name", name);
       const sock = (ws = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws/turbo-kartel?${q}`));
       let full = false;
@@ -166,7 +164,7 @@
       const before = state;
       state = m;
       const racing = show();
-      sound.motor(racing ? m.v : null, m.boost);
+      sound.motor(racing ? m.v : null, m);
       if (before && !el("race").hidden !== !!(before.phase === "playing" || before.phase === "countdown")) release();
       document.body.style.setProperty("--me", m.color);
       el("name").textContent = m.name;
@@ -193,11 +191,11 @@
       for (const e of m.events) {
         // Ein Haken auf mich kommt mit fremder Kennung an
         const t = e.t === "hook" && e.v === pid ? "hooked" : e.t;
-        sound.play(t, e.v);
+        sound.play(t, e.v, m.ride);
         if (e.t === "strike") toast(`${e.v} erwischt!`);
         if (e.t === "hit") buzz([90, 40, 90]);
         else if (e.t === "strike") buzz([25, 30, 25, 30, 60]);
-        else if (e.t === "boost") buzz(45);
+        else if (e.t === "boost" || e.t === "shot") buzz(45);
         else if (e.t === "spark") buzz(12);
         else if (e.t === "bump" || e.t === "land") buzz(30);
         else if (e.t === "fall" || e.t === "hook") buzz(140);
@@ -263,10 +261,6 @@
     addEventListener("keydown", (e) => onKey(e, true));
     addEventListener("keyup", (e) => onKey(e, false));
 
-    el("room").addEventListener("input", (e) => {
-      const v = e.target.value.trim().toUpperCase();
-      if (/^[A-Z0-9]{4}$/.test(v)) join(v);
-    });
     el("nick").addEventListener("change", (e) => { name = e.target.value.trim().slice(0, 14); store.set("kartName", name); connect(); });
     el("go").onclick = () => send({ type: "start_round" });
     connect();

@@ -1,5 +1,5 @@
 // src/games/winterreich/ai.ts — Computergegner. Spielt mit denselben Befehlen wie Menschen und schummelt nicht.
-import { buildCost, trainsOf, unitAge, unitCost, pathsFor, techCost, WALL_CAP, BUILDINGS, MAX_AGE, NODES, POP_CAP, TECHS, UNITS, type BotLevel, type BuildingType, type ResKind, type TechType, type UnitType } from "./defs";
+import { heroesOf, heroCost, buildCost, trainsOf, unitAge, unitCost, pathsFor, techCost, WALL_CAP, BUILDINGS, MAX_AGE, NODES, POP_CAP, TECHS, UNITS, type BotLevel, type BuildingType, type ResKind, type TechType, type UnitType } from "./defs";
 import type { Building, Game, Player, Unit } from "./sim";
 
 type Skill = {
@@ -47,7 +47,7 @@ export class Bot {
     if (!p.alive || g.winner >= 0 || (g.tick + this.i * 3) % L.every !== 0) return;
     const mine = g.units.filter((u) => u.o === this.i);
     const vils = mine.filter((u) => u.t === "villager" && !u.inside);
-    const army = mine.filter((u) => UNITS[u.t].military && u.t !== "scout");
+    const army = mine.filter((u) => UNITS[u.t].military && u.t !== "scout" && !(L.wonder && u.tier >= 0 && heroesOf(p.faction)[u.tier].power === "peace")); // Friederike bleibt im Dorf
     const blds = g.buildings.filter((b) => b.o === this.i);
     const tc = blds.find((b) => b.t === "tc" && b.prog >= 1);
     if (!tc) return;
@@ -55,6 +55,7 @@ export class Bot {
     this.build(p, vils, blds, tc);
     this.train(p, vils, army, blds, L.vils);
     this.war(p, army, blds, tc, L);
+    if (g.powerWorth(this.i)) g.command(this.i, { c: "power" });
     this.scout(mine);
     this.gifts(army);
   }
@@ -224,6 +225,12 @@ export class Bot {
     for (const b of blds) {
       if (b.prog < 1) continue;
       if (b.t === "tc") {
+        // Ein Held führt die Armee an, sobald sie sich lohnt
+        if (L.forge && p.age >= 2 && !saving && army.length >= 5 && !b.queue.length && g.time > p.heroAt && !g.heroOf(this.i)) {
+          // Meist der stärkste eigene, manchmal jemand aus der Familie
+          const l = heroesOf(p.faction), best = Math.min(p.age, 4), can = l.map((h, k) => k).filter((k) => l[k].age === best), n = can[(this.wave + this.i + g.map.seed) % can.length];
+          if (g.canPay(p, heroCost(l[n]))) g.command(this.i, { c: "hero", id: b.id, n });
+        }
         if (saving) { const w = pathsFor(p.age + 1, p.faction); g.command(this.i, { c: "tech", id: b.id, k: "age", path: w[(this.i + p.age + g.map.seed) % w.length] }); }
         if (b.queue.length < 1 && total < want && p.food >= 50 && !(saving && total > ageAt + 3)) g.command(this.i, { c: "train", id: b.id, u: "villager" });
       }
@@ -267,6 +274,13 @@ export class Bot {
     const danger = close >= 4 && army.length < close;
     if (!p.bell && danger && g.time - this.bellAt > 40) { this.bellAt = g.time; g.command(this.i, { c: "bell" }); }
     else if (p.bell && (!close || g.time - this.bellAt > 30)) { this.bellAt = g.time; g.command(this.i, { c: "bell" }); }
+
+    // Gleich siegt Friederike: alles auf sie
+    const dove = g.players.find((q) => q.finale > 0 && g.enemy(this.i, q.i)), her = dove && g.heroOf(dove.i);
+    if (her && army.length) {
+      if (g.tick % 20 < L.every) g.command(this.i, { c: "target", ids: army.map((u) => u.id), id: her.id });
+      return;
+    }
 
     // Ein fremder Weihnachtsbaum hat Vorrang
     const wonder = g.buildings.find((b) => b.t === "wonder" && b.prog >= 1 && g.enemy(this.i, b.o));

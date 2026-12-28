@@ -1,16 +1,17 @@
 // client/main.ts — Ablauf im Browser: Startseite, Lobby, Steuerung, Anzeige
 import {
-  AGE_INFO, AGE_NAMES, BOT_LEVELS, LANDS, PACES, unitName, BRANCHES, BUILD_TABS, buildCost, buyGold, FACTIONS, GATE_NAMES, PATHS, pathsFor, sellGold, techCost, modsOf, TOWER_NAMES, TRADE_LOT, trainsOf, unitAge, unitCost, wallLine, wallRing, WALL_NAMES, BUILDINGS, NODES, SHOUTS, TEAM_COLORS, TECHS, UNITS, WONDER_SECONDS, TICK_RATE,
+  AGE_INFO, AGE_NAMES, BOT_LEVELS, LANDS, PACES, unitName, BRANCHES, BUILD_TABS, CASTLE_NAMES, AURAS, HERO_REACH, PEACE, POWERS, heroCost, heroesOf, type Hero, RAVE_SECONDS, SHOT, SPARTAN, buildCost, buyGold, FACTIONS, GATE_NAMES, PATHS, pathsFor, sellGold, techCost, modsOf, TOWER_NAMES, TRADE_LOT, trainsOf, unitAge, unitCost, wallLine, wallRing, WALL_NAMES, BUILDINGS, NODES, SHOUTS, TEAM_COLORS, TECHS, UNITS, WONDER_SECONDS, TICK_RATE,
   type BuildingType, type Cost, type PathId, type TechType, type UnitType,
 } from "../defs";
 import type { LobbyMsg, SnapMsg, StartMsg, TvMsg } from "../host";
 import type { FightMsg } from "../battle";
 import type { Command } from "../sim";
-import { isMuted, play, toggleMute, unlock, type Sound } from "./audio";
-import { loadAssets } from "./assets";
+import { isMuted, play, toggleMute, unlock, type Sound, blackout, hush, silentNight, techno, warcry } from "./audio";
+import { NEON } from "./rave";
+import { loadPack } from "./assets";
 import { Eyes } from "./eyes";
-import { local, online, roomCode, type Link } from "./net";
-import { Scene } from "./scene";
+import { local, online, type Link } from "./net";
+import { HEROIC, SPARTA, Scene } from "./scene";
 import { State, type VBuilding, type VUnit } from "./state";
 import { Television } from "./tv";
 
@@ -29,7 +30,6 @@ let link: Link | null = null;
 let mode: "menu" | "lobby" | "game" | "tv" = "menu";
 let demo = false;
 let watching = params.get("watch") === "1";
-let room = (params.get("room") ?? "").toUpperCase().slice(0, 4);
 let name = "";
 try { name = localStorage.getItem("wr-name") ?? ""; } catch { /* egal */ }
 let lobby: LobbyMsg | null = null;
@@ -52,7 +52,38 @@ const fac = () => S.players[S.you]?.faction ?? 0;
 const mods = () => modsOf(fac(), S.me.path);
 let askDelete = false;
 
-const send = (cmd: Command) => link?.send({ t: "cmd", cmd });
+const send = (cmd: Command) => { if (partying(S.you) && cmd.c !== "resign") shrug(); else { link?.send({ t: "cmd", cmd }); if (spartans(S.you) && (cmd.c === "move" || cmd.c === "target")) roar(0.8, true); } };
+
+// ---------- Modellpakete ----------
+const phone = matchMedia("(pointer: coarse)").matches;
+const sharp = () => Math.min(phone ? 2 : 8, scene.renderer.capabilities.getMaxAnisotropy());
+const packs = new Map<number, Promise<void>>();
+/** Lädt das Paket einer Fraktion. Bis es da ist, zeigt die Szene ein anderes Volk */
+function ensure(f: number, progress?: (p: number) => void): Promise<void> {
+  let p = packs.get(f);
+  if (!p) {
+    p = loadPack("world/", `f${f}`, phone, sharp(), progress).then((q) => { scene.addPack(f, q); if (mode === "game" && !demo && f === fac()) { iconKey = ""; makeIcons(S.me.age); } });
+    p.catch((e) => { console.error(e); packs.delete(f); });
+    packs.set(f, p);
+  }
+  return p;
+}
+
+/** Kleines Zusatzpaket für Leonidas. Lädt still, sobald er am Start ist */
+function hoplites(players: { name: string; faction: number }[]): void {
+  if (packs.has(SPARTA) || !players.some((p) => SPARTAN(p.name, p.faction))) return;
+  const p = loadPack("world/", "sparta", phone, sharp()).then((q) => scene.addPack(SPARTA, q));
+  p.catch((e) => { console.error(e); packs.delete(SPARTA); }); packs.set(SPARTA, p);
+}
+/** Helden der beteiligten Völker und die Familie, je rund ein MB */
+function legends(players: { faction: number }[]): void {
+  for (const k of new Set([6, ...players.map((p) => p.faction)])) {
+    const id = HEROIC + k;
+    if (packs.has(id)) continue;
+    const p = loadPack("world/", k === 6 ? "hx" : `h${k}`, phone, sharp()).then((q) => { scene.addPack(id, q); if (mode === "game" && !demo) { iconKey = ""; makeIcons(S.me.age); if (screen.querySelector(".hero")) drawHeroes(); } });
+    p.catch((e) => { console.error(e); packs.delete(id); }); packs.set(id, p);
+  }
+}
 
 function noTv(): void { eyes.close(); tv.close(); }
 
@@ -63,22 +94,10 @@ function menu(): void {
     <h1>Winterreich</h1>
     <p class="lead">Baue dein Dorf im Schnee, sammle Vorräte und erobere die Rathäuser der anderen.</p>
     <label>Dein Name<input id="name" maxlength="14" autocomplete="off" placeholder="z. B. Paul" value="${esc(name)}"></label>
-    ${hasServer && room ? `<button class="cta" data-a="join">Raum ${esc(room)} beitreten</button>` : ""}
-    ${hasServer ? `<button class="${room ? "plain" : "cta"}" data-a="create">Neue Runde mit anderen</button>` : ""}
+    ${hasServer ? `<button class="cta" data-a="join">Mit den anderen spielen</button>` : ""}
     <button class="${hasServer ? "plain" : "cta"}" data-a="solo">Gegen Computer spielen</button>
-    ${hasServer ? `<div class="rooms" id="rooms"></div>` : ""}
     <p class="credit">Modelle und Texturen: <a href="http://www.wildfiregames.com/" target="_blank" rel="noopener">Wildfire Games</a> (0 A.D.), <a href="http://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener">CC BY-SA 3.0</a>, bearbeitet</p>
   </div>`;
-  if (hasServer) refreshRooms();
-}
-async function refreshRooms(): Promise<void> {
-  try {
-    const games = (await (await fetch("/api/games")).json()) as { id: string; rooms: { code: string; players: string[]; running: boolean }[] }[];
-    const list = games.find((g) => g.id === "winterreich")?.rooms.filter((r) => r.players.length && r.code !== room) ?? [];
-    const el = document.getElementById("rooms");
-    if (el) el.innerHTML = list.map((r) => `<button class="plain" data-a="open:${r.code}">${r.running ? "Zuschauen bei" : "Mitspielen bei"} ${esc(r.players.slice(0, 3).join(", "))}</button>`).join("");
-  } catch { /* Server kurz weg */ }
-  if (mode === "menu") setTimeout(refreshRooms, 3000);
 }
 function readName(): void {
   const i = document.getElementById("name") as HTMLInputElement | null;
@@ -86,12 +105,14 @@ function readName(): void {
   try { localStorage.setItem("wr-name", name); } catch { /* egal */ }
 }
 
+/** Volk in der Kulisse, jedes Mal ein anderes */
+let home = (Math.random() * FACTIONS.length) | 0;
 function backdrop(): void {
   // Lebende Kulisse: zwei Computer spielen im Hintergrund
   demo = true;
   link = local("", true, receive);
   const h = link.host!;
-  h.seats = [0, 1].map((i) => ({ pid: null, name: "", color: i * 2, team: i, bot: 5 as const, faction: i * 2, on: true, offAt: 0 }));
+  h.seats = [0, 1].map((i) => ({ pid: null, name: "", color: i * 2, team: i, bot: 5 as const, faction: home, on: true, offAt: 0 }));
   h.start(4242);
   for (let i = 0; i < 1900; i++) { for (const b of h.bots) b.step(); h.game!.step(); }
   h.game!.events = []; h.game!.gone = [];
@@ -101,13 +122,13 @@ function backdrop(): void {
 }
 
 function connect(l: () => Link): void { link?.close(); demo = false; ended = false; link = l(); }
-function joinRoom(code: string, watch = false): void {
-  readName(); room = code; watching = watch;
-  try { history.replaceState(null, "", `?room=${code}${watch ? "&watch=1" : ""}`); } catch { /* egal */ }
-  connect(() => online(code, name, watch, receive, (ok) => { onlineOk = ok; if (!ok) say("Verbindung weg, versuche es neu …", "alarm"); else if (mode === "game") say("Wieder verbunden", "good"); }));
+function joinRoom(watch = false): void {
+  readName(); watching = watch;
+  try { history.replaceState(null, "", watch ? "?watch=1" : "?mit=1"); } catch { /* egal */ }
+  connect(() => online(name, watch, receive, (ok) => { onlineOk = ok; if (!ok) say("Verbindung weg, versuche es neu …", "alarm"); else if (mode === "game") say("Wieder verbunden", "good"); }));
   fetch("/api/info").then((r) => r.json()).then((i: { advertisedHost: string }) => {
     const lan = /^(localhost|127\.|10\.|192\.168\.|172\.)/.test(location.hostname);
-    joinUrl = `${location.protocol}//${lan ? i.advertisedHost : location.host}/g/winterreich/?room=${code}`;
+    joinUrl = `${location.protocol}//${lan ? i.advertisedHost : location.host}/join`;
     if (mode === "lobby") drawLobby();
   }).catch(() => {});
 }
@@ -123,6 +144,7 @@ declare const qrcode: undefined | ((v: number, l: string) => { addData(s: string
 function drawLobby(): void {
   const l = lobby;
   if (!l || demo) return;
+  for (const q of l.seats) void ensure(q.faction).catch(() => {});
   mode = "lobby"; hud.hidden = true; pop.hidden = true; noTv();
   let qr = "";
   if (!link!.local && joinUrl && typeof qrcode === "function") { const q = qrcode(0, "M"); q.addData(joinUrl); q.make(); qr = q.createSvgTag({ scalable: true, margin: 0 }); }
@@ -153,9 +175,8 @@ function drawLobby(): void {
 
 const traits = (f: (typeof FACTIONS)[number]) => f.good.map((t) => `<span class="plus">${t}</span>`).join("") + f.bad.map((t) => `<span class="minus">${t}</span>`).join("");
 function drawFactions(s: LobbyMsg["seats"][number]): void {
-  iconTeam = s.color; makeIcons(3);
   screen.innerHTML = `<div class="card one wide"><h2>Fraktion für ${esc(s.name)}</h2><div class="factions">${FACTIONS.map((f, i) => `<button class="faction ${i === s.faction ? "on" : ""}" data-a="setfac:${i}">
-    <img src="${icons[f.face]}" alt=""><span><b>${f.name}</b><em>${f.motto}</em>${traits(f)}<span class="own">Eigener Weg: ${PATHS[f.own].name}</span></span></button>`).join("")}</div>
+    <img src="world/face${i}.webp" alt=""><span><b>${f.name}</b><em>${f.motto}</em>${traits(f)}<span class="own">Eigener Weg: ${PATHS[f.own].name}</span></span></button>`).join("")}</div>
     <div class="acts"><button class="plain" data-a="setfac:">Zurück</button></div></div>`;
 }
 /** Aufstieg: erst die Richtung wählen, dann entwickelt sich das Rathaus weiter */
@@ -166,6 +187,21 @@ function drawWays(): void {
     <div class="factions">${pathsFor(age, fac()).map((w) => `<button class="faction ${PATHS[w].way}" data-a="way:${w}"><span><em>${PATHS[w].way === "own" ? `Eigener Weg der ${FACTIONS[fac()].name}` : BRANCHES[PATHS[w].way]}</em><b>${PATHS[w].name}</b>${PATHS[w].info}</span></button>`).join("")}</div>
     <div class="acts"><button class="plain" data-a="noway">Noch warten</button></div></div>`;
 }
+
+/** Heldenwahl: Geschichte und Familie */
+function drawHeroes(): void {
+  while (iconJobs.length) iconJobs.shift()!();
+  const l = heroesOf(fac()), alive = myHero();
+  const card = (h: Hero, n: number) => {
+    const c = heroCost(h), lock = S.me.age < h.age, here = alive?.tier === n;
+    return `<button class="faction hero ${lock || here ? "locked" : ""}" data-a="hail:${n}"><img src="${icons[`hero${n + 1}`] ?? ""}" alt=""><span><b>${h.name}</b><em>${h.title}</em><i>${AURAS[h.aura].info}</i><i><strong>${h.call}:</strong> ${POWERS[h.power].info}</i><small>${here ? "Führt gerade deine Truppen" : lock ? `Ab der ${AGE_NAMES[h.age]}` : price(c)}</small></span></button>`;
+  };
+  screen.innerHTML = `<div class="card one wide ways"><h2>Wer soll euch führen?</h2><p class="hint" style="margin:0">Es gibt immer nur einen Helden. ${alive ? "Ein neuer löst den alten ab." : S.me.heroIn ? `Bereit in ${S.me.heroIn} Sekunden.` : "Fällt er, kannst du nach einer Minute den nächsten rufen."}</p>
+    <h3 class="kin">Aus der Geschichte</h3><div class="factions">${l.slice(0, 3).map(card).join("")}</div>
+    <h3 class="kin">Aus der Familie</h3><div class="factions">${l.slice(3).map((h, k) => card(h, k + 3)).join("")}</div>
+    <div class="acts"><button class="plain" data-a="noway">Noch warten</button></div></div>`;
+}
+const myHero = (): VUnit | undefined => { for (const u of S.units.values()) if (u.tier >= 0 && mineU(u)) return u; };
 
 // ---------- Nachrichten ----------
 function receive(m: Record<string, unknown> & { t: string }): void {
@@ -179,7 +215,7 @@ function receive(m: Record<string, unknown> & { t: string }): void {
     case "s": snap(m as unknown as SnapMsg); break;
     case "tv": television(m as unknown as TvMsg); break;
     case "fp":
-      if (mode !== "tv" || ended) break;
+      if (mode !== "tv" || ended || !S.players.length) break;
       if (eyes.show(m as unknown as FightMsg)) ramparts();
       for (const v of (m as unknown as FightMsg).v) if (!eyes.event(v)) event(v);
       break;
@@ -196,6 +232,8 @@ function begin(m: StartMsg): void {
   if (demo) return;
   scene.u.uFogOn.value = m.you >= 0 ? 1 : 0;
   mode = "game"; screen.innerHTML = ""; hud.hidden = false;
+  for (const p of m.players) void ensure(p.faction).catch(() => {});
+  squad = []; groups = []; partied = false; sober(); hoplites(m.players); if (!demo) legends(m.players);
   const team = m.players[Math.max(0, m.you)].color;
   iconTeam = team;
   makeIcons(1);
@@ -206,7 +244,8 @@ function begin(m: StartMsg): void {
 
 /** Fernseher und Zuschauer: Eckdaten und Karte statt 3D-Ansicht */
 function television(m: TvMsg): void {
-  S.you = -1; S.players = m.players; S.stats = m.pl; S.tick = m.k;
+  S.you = -1; S.players = m.players; S.stats = m.pl; S.tick = m.k; hoplites(m.players); legends(m.players);
+  for (const p of m.players) void ensure(p.faction).catch(() => {});
   if (mode !== "tv") { mode = "tv"; ended = false; screen.innerHTML = ""; hud.hidden = pop.hidden = true; tv.open(); play("tune"); }
   tv.show(m);
   if (!m.fight) eyes.close();
@@ -216,11 +255,11 @@ function television(m: TvMsg): void {
 /** Bilder für Knöpfe passend zum Zeitalter */
 let iconKey = "", iconJobs: (() => void)[] = [];
 function makeIcons(age: number): void {
-  const k = [iconTeam, age, S.me.walls, S.me.towers].join(":");
+  const k = [iconTeam, fac(), scene.hasPack(fac()), age, S.me.walls, S.me.towers, S.me.castles].join(":");
   if (k === iconKey) return;
   iconKey = k;
   const out: Record<string, string> = {};
-  iconJobs = scene.portraits(iconTeam, age, S.me.walls, S.me.towers, out);
+  iconJobs = scene.portraits(iconTeam, age, fac(), S.me, out);
   iconJobs.push(() => { icons = out; lastPanel = lastQuick = lastRes = "neu"; });
   // Während der Partie nach und nach, sonst stockt das Bild beim Aufstieg
   if (Object.keys(icons).length && mode === "game" && S.tick > 20) return;
@@ -228,7 +267,12 @@ function makeIcons(age: number): void {
   lastPanel = lastQuick = lastRes = "neu";
 }
 
+/** Was mit diesem Schnappschuss verschwindet, für Sturz und Einsturz */
+let lost: { units: VUnit[]; buildings: VBuilding[] } = { units: [], buildings: [] };
+const nearest = <T extends { x: number; y: number }>(l: T[], x: number, y: number): T | undefined => { let best: T | undefined, bd = 1.2; for (const q of l) { const d = Math.hypot(q.x - x, q.y - y); if (d < bd) { bd = d; best = q; } } return best; };
 function snap(m: SnapMsg): void {
+  lost = { units: [], buildings: [] };
+  for (const id of m.r) { const u = S.units.get(id), b = S.buildings.get(id); if (u) lost.units.push(u); else if (b) lost.buildings.push(b); }
   S.apply(m, performance.now());
   if (m.me && mode === "game" && !demo) makeIcons(S.me.age);
   if (m.r.length || m.e.some((a) => a[1] === 1)) ramparts();
@@ -249,17 +293,40 @@ let pings: { x: number; y: number; t: number; color: string }[] = [];
 function event(v: (string | number)[]): void {
   const [k, a, b, c, d, e, f] = v as [string, never, never, never, never, never, never];
   switch (k) {
-    case "shot": scene.shoot(a, b, c, d, e, f, Number(e) ? 1.2 : S.buildingAt(a, b) ? 2.4 : 0.7); at(Number(e) ? "boom" : "arrow", a, b); break;
+    case "shot": scene.shoot(a, b, c, d, e, f, Number(e) & SHOT.stone ? 1.2 : S.buildingAt(a, b) ? 2.6 : 0.7); at(Number(e) & SHOT.stone ? "boom" : "arrow", a, b); break;
+    case "fire": scene.blaze(b, c, d, e); break;
+    case "power": if (!demo) powerShow(Number(a), Number(b), Number(c), String(d) as Hero["power"], Number(e), String(f)); break;
     case "heal": if (seen(b, c)) for (let i = 0; i < 4; i++) scene.puff(Number(b) + (Math.random() - 0.5) * 0.6, scene.height(b, c) + 0.5, Number(c) + (Math.random() - 0.5) * 0.6, { vy: 0.7, grow: -0.05, max: 0.9, size: 0.13, r: 0.55, g: 1, b: 0.55, a: 0.85 }); break;
-    case "die": scene.burst(b, c, 12, [0.95, 0.97, 1], 1); at("die", b, c); break;
-    case "fall": for (let i = 0; i < (Number(d) > 1 ? 4 : 1); i++) scene.burst(Number(b) + (Math.random() - 0.5) * Number(d), Number(c) + (Math.random() - 0.5) * Number(d), 14, i % 2 ? [0.5, 0.4, 0.33] : [0.9, 0.93, 1], 2, 0.8); scene.shake = Math.max(scene.shake, 0.25 * loud(b, c)); at("fall", b, c); break;
-    case "sleigh": scene.fly(c); if (!demo) { say("Der Schlitten kommt! Schnapp dir die Geschenke in der Mitte.", "good"); play("sleigh"); pings.push({ x: a, y: b, t: scene.time, color: "#ffd05a" }); } break;
+    case "die": { scene.burst(b, c, 8, [0.95, 0.97, 1], 0.8); at("die", b, c); const u = nearest(lost.units, b, c); if (u) { scene.spartan = spartans(u.o) ? 1 : 0; scene.hero = u.tier >= 0 ? scene.heroModel(S.players[u.o].faction, u.tier) : ""; scene.fell(u.t, S.stats[u.o]?.[0] ?? 1, S.players[u.o].faction, u.x, u.y, u.dir, S.players[u.o].color, u.id); scene.spartan = 0; scene.hero = ""; } break; }
+    case "fall": { const q = nearest(lost.buildings, b, c); if (q) scene.collapse(q.t, q.age, q.id, q.lvl, S.players[q.o].faction, q.x, q.y, S.players[q.o].color); } for (let i = 0; i < (Number(d) > 1 ? 4 : 1); i++) scene.burst(Number(b) + (Math.random() - 0.5) * Number(d), Number(c) + (Math.random() - 0.5) * Number(d), 14, i % 2 ? [0.5, 0.4, 0.33] : [0.9, 0.93, 1], 2, 0.8); scene.shake = Math.max(scene.shake, 0.25 * loud(b, c)); at("fall", b, c); break;
+    case "sleigh": scene.fly(c); if (!demo && !partying(S.you)) { say("Der Schlitten kommt! Schnapp dir die Geschenke in der Mitte.", "good"); play("sleigh"); pings.push({ x: a, y: b, t: scene.time, color: "#ffd05a" }); } break;
   }
   if (demo) return;
   switch (k) {
     case "alarm": if (Number(c) && loud(a, b) > 0.25) break; say(Number(c) ? "Deine Truppen kämpfen!" : "Du wirst angegriffen!", "alarm", { x: a, y: b }); play("alarm"); navigator.vibrate?.(80); pings.push({ x: a, y: b, t: scene.time, color: "#ff5a4d" }); break;
     case "warn": say(String(a), ""); play("warn"); break;
+    case "hero": { const h = heroesOf(S.players[a].faction)[b]; say(Number(a) === S.you ? `${h.name} führt jetzt deine Truppen` : `${S.players[a].name} ruft ${h.name}, ${h.title}`, "good"); if (Number(a) === S.you || seen(c, d)) { play("horn"); scene.burst(c, d, 30, [1, 0.82, 0.35], 2, 1); } break; }
+    case "truce": {
+      say(Number(a) === S.you ? `Weltfrieden! Die ${["", "erste", "zweite", "dritte"][Number(d)]} Adventskerze brennt.` : `${S.players[a].name} schenkt der Welt Frieden. Alle Heere kehren heim.`, "good");
+      silentNight(); pings.push({ x: b, y: c, t: scene.time, color: "#ffffff" }); peaceShow(b, c); if (Number(a) === S.you) focusOn(b, c);
+      break;
+    }
+    case "finale": {
+      const own = S.ally(a);
+      say(own ? "Die vierte Kerze brennt! Beschützt Friederike eine Minute lang, dann ist Frieden auf Erden." : `${S.players[a].name} entzündet die vierte Kerze. Haltet Friederike auf, sonst ist in einer Minute alles vorbei!`, own ? "good" : "alarm", { x: b, y: c });
+      play(own ? "age" : "alarm"); silentNight(0.8); pings.push({ x: b, y: c, t: scene.time, color: "#ffd05a" }); peaceShow(b, c); navigator.vibrate?.([100, 80, 100]);
+      break;
+    }
     case "news": say(String(a), "good"); break;
+    case "rave":
+      if (Number(a) !== S.you) break;
+      partied = true; select([]); placing = null; boxMode = false; pop.hidden = true; screen.innerHTML = ""; glide.x = glide.y = 0;
+      scene.dist = Math.min(30, Math.max(24, scene.dist)); scene.target.x = Number(b) - 1; scene.target.z = Number(c) - 1; blackout(); navigator.vibrate?.([60, 60, 60, 60, 400]);
+      break;
+    case "sparta":
+      if (Number(a) === S.you) { select([]); placing = null; pop.hidden = true; goalHidden = true; focusOn(Number(b), Number(c)); navigator.vibrate?.([80, 60, 80, 60, 300]); say("Hier arbeitet keiner mehr. Kämpfen geht aber.", "good"); }
+      roar(1, true); for (const u of S.units.values()) if (u.o === Number(a)) scene.burst(u.x, u.y, 6, [1, 0.8, 0.35], 1.2, 1);
+      break;
     case "peace": say("Die Friedenszeit ist vorbei. Ab jetzt darf gekämpft werden!", "alarm"); play("alarm"); break;
     case "chat": say(`<b style="color:${tint(a)}">${esc(S.players[a].name)}</b> ${esc(String(b))}`, "", undefined, true); if (Number(a) !== S.you) play("tap"); break;
     case "earn": if (loud(b, c) > 0) scene.burst(b, c, 8, [1, 0.8, 0.3], 1, 1.4); break;
@@ -270,7 +337,7 @@ function event(v: (string | number)[]): void {
     case "gift": say(`Im Geschenk: ${String(a)}!`, "good"); play("gift"); scene.burst(b, c, 26, [1, 0.8, 0.3], 1.8); break;
     case "bell": play("bell"); say(Number(a) ? "Alle Dorfbewohner ins Rathaus!" : "Zurück an die Arbeit!", ""); break;
     case "wonder": S.wonder = { o: a, x: b, y: c, tick: S.tick }; say(S.ally(a) ? "Euer Weihnachtsbaum steht! Verteidigt ihn." : `${S.players[a].name} hat den Weihnachtsbaum gebaut. Reißt ihn um!`, S.ally(a) ? "good" : "alarm", { x: b, y: c }); play("age"); break;
-    case "lost": play("lose"); scene.u.uFogOn.value = 0; sel.clear(); selB = 0; if (!ended) say("Dein letztes Rathaus ist gefallen. Du kannst weiter zuschauen.", "alarm"); break;
+    case "lost": play("lose"); scene.u.uFogOn.value = 0; sel.clear(); selB = 0; if (!ended) say(partied ? "Das Dorf ist hin. Aber es war eine gute Party." : "Dein letztes Rathaus ist gefallen. Du kannst weiter zuschauen.", "alarm"); break;
     case "win": finish(Number(a), String(b)); break;
   }
 }
@@ -298,7 +365,7 @@ function finish(team: number, why: string): void {
     if (!ended) return;
     hud.hidden = true; noTv();
     const rows = S.players.map((p, i) => `<tr><td><span class="sw" style="background:${TEAM_COLORS[p.color]}"></span>${esc(p.name)}</td>${[3, 4, 5, 6].map((k) => `<td>${S.stats[i]?.[k] ?? 0}</td>`).join("")}</tr>`).join("");
-    screen.innerHTML = `<div class="card one"><h2>${won ? "Gewonnen!" : S.you >= 0 ? "Verloren" : `${esc(names)} gewinnt`}</h2>
+    screen.innerHTML = `<div class="card one"><h2>${/Frieden auf Erden/.test(why) ? "Frieden auf Erden" : won ? "Gewonnen!" : partied ? "Durchgefeiert" : S.you >= 0 ? "Verloren" : `${esc(names)} gewinnt`}</h2>
       <p class="hint" style="margin:0 0 6px">${esc(why)}.${won ? "" : S.you >= 0 ? ` Sieger: ${esc(names)}.` : ""}</p>
       <table><tr><th></th><th>Gesammelt</th><th>Besiegt</th><th>Verloren</th><th>Geschenke</th></tr>${rows}</table>
       <div class="acts"><button class="plain" data-a="leave">Beenden</button>${lobby?.boss ? `<button class="cta" data-a="again">Nochmal spielen</button>` : `<p class="hint">Der Spielleiter startet die nächste Runde.</p>`}</div></div>`;
@@ -309,74 +376,93 @@ function finish(team: number, why: string): void {
 const mineU = (u: VUnit | undefined) => !!u && u.o === S.you;
 const selected = () => [...sel].map((id) => S.units.get(id)).filter((u): u is VUnit => mineU(u));
 const villagers = () => selected().filter((u) => u.t === "villager");
-function select(ids: Iterable<number>, b = 0): void { sel.clear(); for (const i of ids) sel.add(i); selB = b; placing = null; askDelete = false; row = 0; drawPanel(); }
+/** Letzte Auswahl, bevor ein Gebäude angetippt wurde: kann es mit einem Knopf besetzen */
+let squad: number[] = [];
+/** Hat die Auswahl schon einen Befehl? Dann zählt ein Tipp neben eine Figur eher als neue Auswahl */
+let ordered = false;
+/** Gemerkte Gruppen */
+let groups: number[][] = [];
+/** So viele wählt ein Doppeltipp aus, jeder weitere Tipp noch einmal so viele */
+const SQUAD = 10;
+function select(ids: Iterable<number>, b = 0): void { squad = b ? [...sel].filter((i) => { const u = S.units.get(i); return mineU(u) && u!.t !== "villager"; }) : []; ordered = false; sel.clear(); for (const i of ids) sel.add(i); selB = b; placing = null; askDelete = false; row = 0; drawPanel(); }
 let row = 0;
 
 let markers: { x: number; y: number; t: number; color: string }[] = [];
 const mark = (x: number, y: number, color: string) => { markers.push({ x, y, t: scene.time, color }); };
 
-function pickUnit(px: number, py: number, ok: (u: VUnit) => boolean, r: number): VUnit | null {
-  let best: VUnit | null = null, bd = r;
+/** Abstand zum ganzen Körper von den Füßen bis zum Kopf, nicht nur zu einem Punkt */
+function pickUnit(px: number, py: number, ok: (u: VUnit) => boolean, r: number): { u: VUnit; d: number } | null {
+  let best: { u: VUnit; d: number } | null = null;
   for (const u of S.units.values()) {
     if (!ok(u)) continue;
-    const p = scene.screen(u.x, 0.55, u.y), d = Math.hypot(p.x - px, p.y - py);
-    if (d < bd) { bd = d; best = u; }
+    const a = scene.screen(u.x, 0.1, u.y), b = scene.screen(u.x, u.t === "heroGiant" ? 3.6 : u.t === "elephant" || u.t === "heroBeast" ? 2.6 : UNITS[u.t].mounted ? 1.8 : 1.15, u.y);
+    const k = Math.max(0, Math.min(1, ((px - a.x) * (b.x - a.x) + (py - a.y) * (b.y - a.y)) / ((b.x - a.x) ** 2 + (b.y - a.y) ** 2 || 1)));
+    const d = Math.hypot(a.x + (b.x - a.x) * k - px, a.y + (b.y - a.y) * k - py);
+    if (d < (best?.d ?? r)) best = { u, d };
   }
   return best;
 }
 
-/** Hohe Gebäude lassen sich auch am Dach antippen */
+const TALL: Record<BuildingType, number> = { tc: 2.4, house: 1.3, depot: 1.4, farm: 0, barracks: 1.5, range: 1.4, stable: 1.4, workshop: 1.4, smithy: 1.5, tower: 3.4, wonder: 6.5, wall: 1, gate: 1.4, castle: 3, market: 1.1, temple: 1.8 };
+/** Der Blickstrahl von oben nach unten: das erste Gebäude, durch das er geht, ist das angetippte. Auch Dach und Turmspitze zählen */
 function pickBuilding(px: number, py: number): VBuilding | null {
-  const g = scene.ground(px, py);
-  const hit = S.buildingAt(g.x, g.y);
-  if (hit) return hit;
-  for (const k of [1, 2]) { const b = S.buildingAt(g.x + k * 0.9, g.y + k * 0.9); if (b && (b.t === "tc" || b.t === "wonder" || b.t === "tower" || b.t === "castle" || k === 1) && b.t !== "farm") return b; }
+  for (let up = 6.6; up >= 0; up -= 0.3) {
+    const h = Math.max(0, up), p = scene.above(px, py, h);
+    let best: VBuilding | null = null, bd = 1e9;
+    for (const b of S.buildings.values()) {
+      if (TALL[b.t] * Math.max(0.3, b.prog) < h - 0.01) continue;
+      const m = b.t === "wall" || b.t === "farm" ? 0 : b.size <= 2 ? 0.3 : 0.15, dx = Math.abs(p.x - b.x), dy = Math.abs(p.y - b.y);
+      if (dx < b.size / 2 + m && dy < b.size / 2 + m && dx + dy < bd) { bd = dx + dy; best = b; }
+    }
+    if (best) return best;
+  }
   return null;
 }
 
-let lastTap = { t: 0, id: 0 };
+/** Die nächsten n eigenen Einheiten einer Art um einen Punkt */
+const around = (t: UnitType, x: number, y: number, n: number, r: number) => [...S.units.values()].filter((u) => mineU(u) && u.t === t && Math.hypot(u.x - x, u.y - y) <= r).sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y)).slice(0, n).map((u) => u.id);
+function order(cmd: Command, x: number, y: number, color: string): void { send(cmd); mark(x, y, color); play("order"); ordered = true; }
+
+let lastTap = { t: 0, id: 0, n: 0 };
 function tap(px: number, py: number): void {
   if (mode !== "game" || ended || S.you < 0) return;
   pop.hidden = true;
+  if (partying(S.you)) { shrug(); return; }
   const g = scene.ground(px, py);
   if (placing) { movePlacing(g.x, g.y); return; }
-  const have = selected(), fight = have.filter((u) => u.t !== "villager");
+  const have = selected(), fight = have.filter((u) => u.t !== "villager"), ids = [...sel], now = performance.now();
 
-  if (have.length) {
-    const foe = pickUnit(px, py, (u) => S.enemy(u.o), 30);
-    if (foe) { send({ c: "target", ids: [...sel], id: foe.id }); mark(foe.x, foe.y, "#ff5a4d"); play("order"); return; }
-  }
-  const own = pickUnit(px, py, mineU, have.length ? 17 : 34);
+  const node = villagers().length ? nodeNear(g.x, g.y) : null;
+  // Mit frischer Auswahl gilt der Tipp eher als Befehl, danach eher als neue Auswahl
+  const own = pickUnit(px, py, mineU, !have.length ? 42 : node ? 15 : ordered ? 36 : 22);
+  const foe = have.length ? pickUnit(px, py, (u) => S.enemy(u.o), 30) : null;
+  if (foe && (!own || foe.d <= own.d)) { order({ c: "target", ids, id: foe.u.id }, foe.u.x, foe.u.y, "#ff5a4d"); return; }
   if (own) {
-    const now = performance.now();
-    if (lastTap.id === own.id && now - lastTap.t < 380) {
-      const w = canvas.clientWidth, h = canvas.clientHeight;
-      select([...S.units.values()].filter((u) => { if (!mineU(u) || u.t !== own.t) return false; const p = scene.screen(u.x, 0, u.y); return p.x > 0 && p.y > 0 && p.x < w && p.y < h; }).map((u) => u.id));
-    } else select([own.id]);
-    lastTap = { t: now, id: own.id };
+    const u = own.u, again = lastTap.n > 0 && now - lastTap.t < 420 && (lastTap.id === u.id || S.units.get(lastTap.id)?.t === u.t);
+    lastTap = { t: now, id: again ? lastTap.id : u.id, n: again ? lastTap.n + 1 : 1 };
+    const c = S.units.get(lastTap.id) ?? u;
+    select(lastTap.n > 1 ? around(c.t, c.x, c.y, SQUAD * (lastTap.n - 1), 10 + lastTap.n * 4) : [u.id]);
     play("tap");
     return;
   }
 
   let gift = null as { id: number; x: number; y: number } | null;
   for (const q of S.gifts.values()) { const p = scene.screen(q.x, 0.4, q.y); if (Math.hypot(p.x - px, p.y - py) < 34) gift = q; }
-  if (gift && have.length) { send({ c: "target", ids: [...sel], id: gift.id }); mark(gift.x, gift.y, "#ffd05a"); play("order"); return; }
+  if (gift && have.length) { order({ c: "target", ids, id: gift.id }, gift.x, gift.y, "#ffd05a"); return; }
 
   const b = pickBuilding(px, py);
   if (have.length) {
-    if (b && S.enemy(b.o)) { send({ c: "target", ids: [...sel], id: b.id }); mark(b.x, b.y, "#ff5a4d"); play("order"); return; }
-    if (b && b.prog >= 1 && S.ally(b.o) && (b.t === "market" || b.t === "tc") && have.some((u) => u.t === "trader")) { send({ c: "target", ids: [...sel], id: b.id }); mark(b.x, b.y, "#ffd05a"); play("order"); return; }
-    // Besatzung: Kämpfer in Turm oder Burg schicken
-    if (b && b.o === S.you && b.prog >= 1 && (b.t === "tower" || b.t === "castle") && fight.length) { send({ c: "target", ids: [...sel], id: b.id }); mark(b.x, b.y, "#8fe08a"); play("order"); return; }
+    if (b && S.enemy(b.o)) { order({ c: "target", ids, id: b.id }, b.x, b.y, "#ff5a4d"); return; }
+    if (b && b.prog >= 1 && S.ally(b.o) && (b.t === "market" || b.t === "tc") && have.every((u) => u.t === "trader")) { order({ c: "target", ids, id: b.id }, b.x, b.y, "#ffd05a"); return; }
     const pass = b && b.prog >= 1 && b.hp >= 100 && (b.t === "wall" || b.t === "gate");
     if (b && b.o === S.you && !pass) {
-      const vs = villagers();
-      if (vs.length && !fight.length && (b.prog < 1 || b.hp < 100 || b.t === "farm" || (BUILDINGS[b.t].drop && vs.some((v) => v.carry)))) { send({ c: "target", ids: [...sel], id: b.id }); mark(b.x, b.y, "#8fe08a"); play("order"); return; }
+      // Bauern bauen, reparieren, bestellen Felder. Alles andere wählt das Gebäude aus
+      const vs = villagers(), work = b.prog < 1 || b.hp < 100 || b.t === "farm", bring = !ordered && BUILDINGS[b.t].drop && vs.every((v) => v.carry);
+      if (vs.length && !fight.length && (work || bring)) { order({ c: "target", ids, id: b.id }, b.x, b.y, "#8fe08a"); return; }
       select([], b.id); play("tap"); return;
     }
-    const n = nodeNear(g.x, g.y);
-    if (n && villagers().length) { send({ c: "target", ids: [...sel], id: n.id }); mark(n.x, n.y, "#8fe08a"); play("order"); return; }
-    send({ c: "move", ids: [...sel], x: g.x, y: g.y }); mark(g.x, g.y, fight.length ? "#ffb27a" : "#ffe2a8"); play("order");
+    if (node) { order({ c: "target", ids, id: node.id }, node.x, node.y, "#8fe08a"); return; }
+    order({ c: "move", ids, x: g.x, y: g.y }, g.x, g.y, fight.length ? "#ffb27a" : "#ffe2a8");
     return;
   }
   if (b) { select([], b.id); play("tap"); return; }
@@ -566,17 +652,16 @@ document.addEventListener("click", (e) => { if (e.detail === 0) { const a = acti
 
 /** Leicht versetzt, damit die Stelle über der unteren Leiste liegt */
 function focusOn(x: number, y: number): void { const o = scene.dist * (canvas.clientHeight < 480 ? 0.13 : 0.08); scene.target.x = x + o; scene.target.z = y + o; }
-let idleIdx = 0, tcIdx = 0;
+let idleIdx = 0, tcIdx = 0, farmersAt = -9999, hints = 0;
 function act(a: string): void {
   const [k, v] = a.split(":");
   const i = Number(v);
+  if (mode === "game" && partying(S.you) && !SOBER.has(k)) { shrug(); return; }
   switch (k) {
-    case "create": joinRoom(roomCode()); break;
-    case "join": joinRoom(room); break;
-    case "open": joinRoom(v); break;
+    case "join": joinRoom(); break;
     case "solo": solo(); break;
-    case "leave": link?.close(); link = null; room = ""; try { history.replaceState(null, "", location.pathname); } catch { /* egal */ } backdrop(); menu(); break;
-    case "tv": open(`${location.pathname}?room=${room}&watch=1`, "_blank"); break;
+    case "leave": link?.close(); link = null; try { history.replaceState(null, "", location.pathname); } catch { /* egal */ } backdrop(); menu(); break;
+    case "tv": open(`${location.pathname}?watch=1`, "_blank"); break;
     case "color": link?.send({ t: "me", color: "next" }); break;
     case "myteam": link?.send({ t: "me", team: "next" }); break;
     case "fac": choosing = i; drawLobby(); break;
@@ -592,8 +677,32 @@ function act(a: string): void {
       break;
     }
     case "farmers": {
-      const l = [...S.units.values()].filter((u) => mineU(u) && u.t === "villager");
-      if (l.length) { select(l.map((u) => u.id)); play("tap"); }
+      // Erst zehn Bauern in der Bildmitte, beim zweiten Tipp alle
+      const c = scene.ground(canvas.clientWidth / 2, canvas.clientHeight / 2), now = performance.now(), all = now - farmersAt < 1800;
+      farmersAt = now;
+      const l = around("villager", c.x, c.y, all ? 999 : SQUAD, 999);
+      if (l.length) { select(l); play("tap"); if (!all && hints++ < 3) say("Zehn Bauern in der Nähe. Noch einmal tippen für alle"); }
+      break;
+    }
+    case "half": { const l = selected(), c = l[0]; if (l.length > 1) select(l.sort((p, q) => Math.hypot(p.x - c.x, p.y - c.y) - Math.hypot(q.x - c.x, q.y - c.y)).slice(0, Math.ceil(l.length / 2)).map((u) => u.id)); play("tap"); break; }
+    case "keep": {
+      const ids = selected().map((u) => u.id);
+      groups = groups.map((q) => q.filter((n) => !ids.includes(n))).filter((q) => q.some((n) => S.units.has(n)));
+      if (groups.length >= 5) groups.shift();
+      groups.push(ids); lastPanel = "neu"; play("done"); drawBars();
+      break;
+    }
+    case "squad": {
+      const l = (groups[i] ?? []).map((q) => S.units.get(q)).filter((u): u is VUnit => mineU(u));
+      if (!l.length) break;
+      const same = l.length === sel.size && l.every((u) => sel.has(u.id));
+      if (same) focusOn(l.reduce((p, u) => p + u.x, 0) / l.length, l.reduce((p, u) => p + u.y, 0) / l.length); else select(l.map((u) => u.id));
+      play("tap");
+      break;
+    }
+    case "man": {
+      const ids = squad.filter((q) => S.units.has(q));
+      if (ids.length) { send({ c: "target", ids, id: selB }); play("order"); squad = []; drawPanel(); }
       break;
     }
     case "group": boxMode = !boxMode; if (boxMode) { placing = null; say("Ziehe jetzt einen Rahmen um deine Leute"); } play("tap"); break;
@@ -639,6 +748,21 @@ function act(a: string): void {
     case "place": confirmPlace(); break;
     case "noplace": placing = null; drawPanel(); break;
     case "train": { const t = v as UnitType, c = unitCost(t, mods()), age = unitAge(t, fac()); if (S.me.age < age) { say(`Dafür brauchst du die ${AGE_NAMES[age]}`); play("warn"); } else if (!canPay(c)) { say(missing(c)); play("warn"); } else { send({ c: "train", id: selB, u: t }); play("tap"); } break; }
+    case "heroes": drawHeroes(); play("tap"); break;
+    case "hail": {
+      const h = heroesOf(fac())[i];
+      if (S.me.age < h.age) { say(`Dafür brauchst du die ${AGE_NAMES[h.age]}`); play("warn"); break; }
+      if (S.me.heroIn) { say(`Neuer Held in ${S.me.heroIn} Sekunden`); play("warn"); break; }
+      if (myHero()?.tier === i) break;
+      if (!canPay(heroCost(h))) { say(missing(heroCost(h))); play("warn"); break; }
+      const b = S.buildings.get(selB)?.t === "tc" ? selB : [...S.buildings.values()].find((q) => q.o === S.you && q.t === "tc" && q.prog >= 1)?.id;
+      if (b) send({ c: "hero", id: b, n: i });
+      screen.innerHTML = ""; play("done");
+      break;
+    }
+    case "dove": { const u = [...S.units.values()].find((q) => q.tier >= 0 && S.stats[q.o]?.[10] > 0); if (u) focusOn(u.x, u.y); break; }
+    case "power": if (S.me.powerIn) { say(`Bereit in ${S.me.powerIn} Sekunden`); play("warn"); } else send({ c: "power" }); break;
+    case "hero": { const h = myHero(); if (h) { select([h.id]); focusOn(h.x, h.y); play("tap"); } break; }
     case "auto": send({ c: "auto", id: selB, u: S.own.get(selB)?.auto ? null : (v as UnitType) }); play("tap"); break;
     case "tech": { const c = techNext(v as TechType); if (c && S.me.age < c.age) { say(`Dafür brauchst du die ${AGE_NAMES[c.age]}`); play("warn"); } else if (c && !canPay(c.cost)) { say(missing(c.cost)); play("warn"); } else if (v === "age") { drawWays(); play("tap"); } else { send({ c: "tech", id: selB, k: v as TechType }); play("tap"); } break; }
     case "cancel": send({ c: "cancel", id: selB, i }); break;
@@ -653,7 +777,7 @@ function act(a: string): void {
     case "mute": toggleMute(); pop.hidden = true; break;
     case "full": goFull(); pop.hidden = true; break;
     case "quality": autoQ = false; scene.setQuality((scene.quality + 2) % 3); pop.hidden = true; act("menu"); break;
-    case "help": showPop(`<div style="padding:4px 6px;line-height:1.35">Tippen: auswählen oder Befehl geben<br>Doppelt tippen: alle dieser Art<br>Halten und ziehen oder Rahmen-Knopf: Gruppe auswählen<br>Ziehen: Karte bewegen, zwei Finger: Zoom<br><br>Speere schlagen Reiter und Elefanten, Reiter schlagen Schützen, Schützen schlagen Fußsoldaten, Plänkler schlagen Schützen, Schwerter schlagen Speere. Rammböcke und Katapulte brechen Mauern.<br><br>Mauern: Dorfbewohner wählen, „Befestigung“, dann die Enden der Linie ziehen. Tippe auf eine fertige Mauer, um ein Tor einzusetzen oder alle Mauern auszubauen. Kämpfer in Turm oder Burg: auswählen und darauf tippen.<br><br>Du gewinnst, wenn alle gegnerischen Rathäuser fallen oder dein Weihnachtsbaum 2½ Minuten steht.</div>`, "help"); break;
+    case "help": showPop(`<div style="padding:4px 6px;line-height:1.35">Tippen: auswählen oder Befehl geben<br>Doppelt tippen: zehn dieser Art in der Nähe, jeder weitere Tipp zehn mehr<br>Gruppe: Auswahl merken, links wieder abrufen<br>Halten und ziehen oder Rahmen-Knopf: Gruppe auswählen<br>Ziehen: Karte bewegen, zwei Finger: Zoom<br><br>Speere schlagen Reiter und Elefanten, Reiter schlagen Schützen, Schützen schlagen Fußsoldaten, Plänkler schlagen Schützen, Schwerter schlagen Speere. Rammböcke und Katapulte brechen Mauern.<br><br>Helden: im Rathaus ab der Griechenzeit. Ihre Aura wirkt von selbst, ihre Fähigkeit löst du mit dem Knopf aus.<br><br>Mauern: Dorfbewohner wählen, „Befestigung“, dann die Enden der Linie ziehen. Tippe auf eine fertige Mauer, um ein Tor einzusetzen oder alle Mauern auszubauen. Kämpfer in Turm oder Burg: auswählen, Gebäude antippen, dann „Besetzen“.<br><br>Du gewinnst, wenn alle gegnerischen Rathäuser fallen oder dein Weihnachtsbaum 2½ Minuten steht.</div>`, "help"); break;
     case "resign": showPop(`<button data-a="none2">Weiterspielen</button><button class="red" data-a="resign2">Ja, aufgeben</button>`, "resign"); break;
     case "resign2": pop.hidden = true; send({ c: "resign" }); break;
     case "none2": pop.hidden = true; break;
@@ -675,8 +799,8 @@ function missing(c: Cost): string {
 const cost = (c: Cost) => `<span class="c">${c.food ? `<i class="f ${S.me.food < c.food ? "no" : ""}">${c.food}</i>` : ""}${c.wood ? `<i class="w ${S.me.wood < c.wood ? "no" : ""}">${c.wood}</i>` : ""}${c.gold ? `<i class="g ${S.me.gold < c.gold ? "no" : ""}">${c.gold}</i>` : ""}</span>`;
 const cookie = (a: string, img: string, n: string, c: Cost | null, off: boolean, extra = "", cls = "") => `<button class="cookie ${off ? "off" : ""} ${cls}" data-a="${a}"><img src="${icons[img] ?? ""}" alt=""><span class="n">${n}</span>${c ? cost(c) : extra}</button>`;
 function techNext(k: TechType): { cost: Cost; time: number; age: number } | undefined { const n = k === "age" ? S.me.age - 1 : S.me[k], l = TECHS[k].levels[n]; return l && { ...l, cost: techCost(k, n, mods()) }; }
-const TECH_ICON: Record<TechType, string> = { age: "age", tools: "villager", weapons: "sword", armor: "knight", walls: "walls", towers: "towers", plough: "farm", cart: "trader", arrows: "archer", horses: "scout", siege: "ram", medicine: "healer" };
-const titleOf = (b: VBuilding) => (b.t === "wall" ? WALL_NAMES[b.lvl] : b.t === "gate" ? GATE_NAMES[b.lvl] : b.t === "tower" ? TOWER_NAMES[b.lvl] : BUILDINGS[b.t].name);
+const TECH_ICON: Record<TechType, string> = { age: "age", tools: "villager", weapons: "sword", armor: "knight", walls: "walls", towers: "towers", plough: "farm", cart: "trader", arrows: "archer", horses: "scout", siege: "ram", medicine: "healer", castles: "castles", fire: "fire", volley: "volley", blaze: "blaze" };
+const titleOf = (b: VBuilding) => (b.t === "wall" ? WALL_NAMES[b.lvl] : b.t === "gate" ? GATE_NAMES[b.lvl] : b.t === "tower" ? TOWER_NAMES[b.lvl] : b.t === "castle" ? CASTLE_NAMES[b.lvl] : BUILDINGS[b.t].name);
 const xBtn = `<button class="x" data-a="none" aria-label="Auswahl aufheben"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>`;
 
 const price = (c: Cost) => [c.food && `${c.food} Nahrung`, c.wood && `${c.wood} Holz`, c.gold && `${c.gold} Gold`].filter(Boolean).join(", ");
@@ -687,7 +811,7 @@ function ringCost(): string {
   const w = buildCost("wall", mods(), S.me.walls), g = buildCost("gate", mods(), S.me.walls);
   return n + m ? price({ wood: (w.wood ?? 0) * n + (g.wood ?? 0) * m, gold: (w.gold ?? 0) * n + (g.gold ?? 0) * m }) : "steht schon";
 }
-let lastPanel = "", lastQuick = "", lastRes = "";
+let lastPanel = "", lastQuick = "", lastRes = "", lastSquads = "";
 function drawPanel(): void {
   let h = "";
   const us = selected(), b = S.buildings.get(selB);
@@ -703,16 +827,18 @@ function drawPanel(): void {
   } else if (us.length) {
     const by = new Map<UnitType, number>();
     for (const u of us) by.set(u.t, (by.get(u.t) ?? 0) + 1);
-    const vs = by.get("villager") ?? 0, one = by.size === 1 ? UNITS[us[0].t] : null;
-    h = `<div class="head"><div class="who">${[...by].map(([t, n]) => `<span><img src="${icons[t]}" alt="${UNITS[t].name}">${n > 1 ? `<b>${n}</b>` : ""}</span>`).join("")}</div>
-      <div class="sp"><h3>${one ? unitName(us[0].t, S.me.age) : "Truppe"}</h3>${vs === us.length ? `<div class="tabs">${BUILD_TABS.map((t, n) => `<button class="${n === tab ? "on" : ""}" data-a="tab:${n}">${t.name}</button>`).join("")}</div>` : ""}<p>${vs === us.length ? "" : one ? one.info : `${us.length} Figuren`}</p></div>
-      ${vs < us.length ? `<button class="txt ${us.every((u) => holding.has(u.id)) ? "on" : ""}" data-a="hold">Halten</button><button class="txt" data-a="retreat">Rückzug</button>` : ""}${xBtn}</div>`;
-    if (vs) h += `<div class="row">${BUILD_TABS[vs === us.length ? tab : 0].list.map((t) => { const d = { ...BUILDINGS[t], name: t === "wall" ? WALL_NAMES[S.me.walls] : t === "gate" ? GATE_NAMES[S.me.walls] : t === "tower" ? TOWER_NAMES[S.me.towers] : BUILDINGS[t].name, cost: buildCost(t, mods(), S.me.walls) }, lock = S.me.age < d.age; return cookie("build:" + t, t, d.name, lock ? null : d.cost, lock || !canPay(d.cost), lock ? `<span class="c">${AGE_NAMES[d.age]}</span>` : ""); }).join("")}</div>`;
+    const vs = by.get("villager") ?? 0, chief = us.find((u) => u.tier >= 0), hd = chief && heroesOf(fac())[chief.tier], one = by.size === 1 ? UNITS[us[0].t] : null;
+    h = `<div class="head"><div class="who">${[...by].map(([t, n]) => `<span><img src="${chief && t === chief.t ? icons[`hero${chief.tier + 1}`] ?? "" : icons[t]}" alt="${UNITS[t].name}">${n > 1 ? `<b>${n}</b>` : ""}</span>`).join("")}</div>
+      <div class="sp"><h3>${one ? hd ? hd.name : unitName(us[0].t, S.me.age) : "Truppe"}</h3>${vs === us.length ? `<div class="tabs">${BUILD_TABS.map((t, n) => `<button class="${n === tab ? "on" : ""}" data-a="tab:${n}">${t.name}</button>`).join("")}</div>` : ""}<p>${vs === us.length ? "" : one ? hd ? `${hd.title}. ${AURAS[hd.aura].info}.` : one.info : hd ? `Angeführt von ${hd.name}` : `${us.length} Figuren`}</p></div>
+      <div class="acts">${hd ? `<button class="txt power ${S.me.powerIn ? "" : "on"}" data-a="power">${hd.call}${S.me.powerIn ? ` ${S.me.powerIn}` : ""}</button>` : ""}${us.length > 1 ? `<button class="txt" data-a="half">Hälfte</button>` : ""}${groups.some((q) => q.length === us.length && us.every((u) => q.includes(u.id))) ? "" : `<button class="txt" data-a="keep">Merken</button>`}${vs < us.length ? `<button class="txt ${us.every((u) => holding.has(u.id)) ? "on" : ""}" data-a="hold">Halten</button><button class="txt" data-a="retreat">Rückzug</button>` : ""}</div>${xBtn}</div>`;
+    if (hd && one) h += `<p class="deed"><b>${hd.call}:</b> ${hd.power === "peace" ? `${wreath(S.stats[S.you]?.[9] ?? 0)} ${S.stats[S.you]?.[9] === 3 ? "Die vierte Kerze: Überlebt Friederike danach eine Minute, hast du gewonnen" : "40 Sekunden Frieden auf der ganzen Karte, alle Heere kehren heim. Mit der vierten Kerze gewinnst du"}` : POWERS[hd.power].info}</p>`;
+    if (vs) h += `<div class="row">${BUILD_TABS[vs === us.length ? tab : 0].list.map((t) => { const d = { ...BUILDINGS[t], name: t === "wall" ? WALL_NAMES[S.me.walls] : t === "gate" ? GATE_NAMES[S.me.walls] : t === "tower" ? TOWER_NAMES[S.me.towers] : t === "castle" ? CASTLE_NAMES[S.me.castles] : BUILDINGS[t].name, cost: buildCost(t, mods(), S.me.walls) }, lock = S.me.age < d.age; return cookie("build:" + t, t, d.name, lock ? null : d.cost, lock || !canPay(d.cost), lock ? `<span class="c">${AGE_NAMES[d.age]}</span>` : ""); }).join("")}</div>`;
   } else if (b) {
     const d = BUILDINGS[b.t], mine = b.o === S.you, info = S.own.get(b.id);
     h = `<div class="head"><div class="who"><span><img src="${icons[b.t]}" alt=""></span></div><div class="sp"><h3>${titleOf(b)}${mine ? "" : ` von ${esc(S.players[b.o].name)}`}</h3><p>${b.prog < 1 ? `Im Bau: ${Math.floor(b.prog * 100)} %` : info?.held ? `${info.held} von ${d.hold} Plätzen besetzt` : d.info}</p></div>
+      <div class="acts">${mine && b.prog >= 1 && d.hold && squad.some((q) => S.units.has(q)) ? `<button class="txt on" data-a="man">Besetzen</button>` : ""}
       ${mine && info?.held && b.t !== "tc" ? `<button class="txt" data-a="eject">Ausrücken</button>` : ""}
-      ${mine && (b.t !== "tc" || b.prog < 1) ? `<button class="txt" data-a="del">${askDelete ? "Wirklich?" : b.prog < 1 ? "Abbrechen" : "Abreißen"}</button>` : ""}${xBtn}</div>`;
+      ${mine && (b.t !== "tc" || b.prog < 1) ? `<button class="txt" data-a="del">${askDelete ? "Wirklich?" : b.prog < 1 ? "Abbrechen" : "Abreißen"}</button>` : ""}</div>${xBtn}</div>`;
     if (mine && b.prog >= 1) {
       const q = info?.queue ?? [];
       let c = "";
@@ -721,6 +847,7 @@ function drawPanel(): void {
         const ud = { cost: unitCost(t, mods()) }, lock = S.me.age < unitAge(t, fac());
         c += cookie("train:" + t, t, unitName(t, S.me.age), lock ? null : ud.cost, lock || !canPay(ud.cost), `<span class="c">${AGE_NAMES[unitAge(t, fac())]}</span>`);
       }
+      if (b.t === "tc") { const lead = myHero(), key = `hero${(lead?.tier ?? Math.max(0, Math.min(2, S.me.age - 2))) + 1}`, lock = S.me.age < 2; c += cookie("heroes", key, lead ? "Held wechseln" : "Held rufen", null, lock || S.me.heroIn > 0, `<span class="c">${lock ? AGE_NAMES[2] : S.me.heroIn ? `in ${S.me.heroIn} s` : "11 zur Wahl"}</span>`); }
       for (const k of Object.keys(TECHS) as TechType[]) {
         if (!TECHS[k].at.includes(b.t)) continue;
         const n = techNext(k), busy = [...S.own.values()].some((o) => o.queue.some((e) => e[0] === k));
@@ -751,6 +878,7 @@ function drawPanel(): void {
 }
 
 function drawBars(): void {
+  if (partyBars()) return;
   const m = S.me;
   const r = `<span><img src="${icons.food}" alt="Nahrung">${m.food}</span><span><img src="${icons.wood}" alt="Holz">${m.wood}</span><span><img src="${icons.gold}" alt="Gold">${m.gold}</span><span class="${m.pop >= m.cap ? "full" : ""}"><img src="${icons.villager}" alt="Einwohner">${m.pop}/${m.cap}</span>`;
   if (r !== lastRes) $("res").innerHTML = lastRes = r;
@@ -760,10 +888,19 @@ function drawBars(): void {
   const q = `<button class="${idle ? "" : "dim"}" data-a="idle" aria-label="Untätige Dorfbewohner"><svg viewBox="0 0 24 24"><path d="M5 7h7l-7 8h7M14 4h5l-5 6h5"/></svg>${idle ? `<i>${idle}</i>` : ""}</button>
     <button data-a="farmers" aria-label="Alle Dorfbewohner auswählen"><img src="${icons.villager}" alt=""><i class="n">${wood}</i></button>
     <button class="${army ? "" : "dim"}" data-a="army" aria-label="Armee auswählen"><img src="${icons.spear}" alt="">${army ? `<i class="n">${army}</i>` : ""}</button>
+    ${myHero() ? `<button class="${S.me.powerIn ? "" : "ready"}" data-a="hero" aria-label="Zum Helden"><img src="${icons[`hero${myHero()!.tier + 1}`] ?? ""}" alt="">${S.me.powerIn ? `<i class="n">${S.me.powerIn}</i>` : ""}</button>` : ""}
     <button class="${boxMode ? "on" : ""}" data-a="group" aria-label="Gruppe mit Rahmen auswählen"><svg viewBox="0 0 24 24"><path stroke-dasharray="3.2 3" d="M4 4h16v16H4z"/><path d="M9 13.5a3 3 0 106 0 3 3 0 10-6 0"/></svg></button>
     <button data-a="tc" aria-label="Zum Rathaus"><img src="${icons.tc}" alt=""></button>
     <button class="${m.bell ? "on" : ""}" data-a="bell" aria-label="Alarmglocke: Dorfbewohner ins Rathaus"><svg viewBox="0 0 24 24"><path d="M6 17V11a6 6 0 0112 0v6l2 2H4zM10 21h4"/></svg></button>${w}`;
   if (q !== lastQuick) $("quick").innerHTML = lastQuick = q;
+  const sq = groups.map((l, n) => {
+    const us = l.map((id) => S.units.get(id)).filter((u): u is VUnit => mineU(u)), by = new Map<UnitType, number>();
+    if (!us.length) return "";
+    for (const u of us) by.set(u.t, (by.get(u.t) ?? 0) + 1);
+    const top = [...by].sort((x, y) => y[1] - x[1])[0][0], on = us.length === sel.size && us.every((u) => sel.has(u.id));
+    return `<button class="${on ? "on" : ""}" data-a="squad:${n}" aria-label="Gruppe ${n + 1}"><img src="${icons[top]}" alt=""><i class="n">${us.length}</i></button>`;
+  }).join("");
+  if (sq !== lastSquads) $("squads").innerHTML = lastSquads = sq;
   drawPanel();
   drawGoal();
 }
@@ -774,7 +911,10 @@ let goalHidden = false, soldiersMade = false;
 function drawGoal(): void {
   const el = $("goal");
   let t = "";
-  if (S.wonder) {
+  const sun = S.stats.findIndex((s) => s[10] > 0), rest = truce();
+  if (sun >= 0) t = `<span><b>Frieden auf Erden in ${S.stats[sun][10]} s</b>${S.ally(sun) ? "Beschützt Friederike!" : `Haltet Friederike von ${esc(S.players[sun].name)} auf!`}</span>${wreath(S.stats[sun][9])}<button data-a="dove">Hin</button>`;
+  else if (rest > 0) t = `<span><b>Weltfrieden</b>Noch ${rest} Sekunden</span>${wreath(Math.max(...S.stats.map((s) => s[9] ?? 0)))}`;
+  else if (S.wonder) {
     const alive = [...S.buildings.values()].some((b) => b.t === "wonder" && b.o === S.wonder!.o);
     const left = Math.max(0, Math.ceil(WONDER_SECONDS - (S.tick - S.wonder.tick) / TICK_RATE));
     if (!alive && S.you >= 0) S.wonder = null;
@@ -845,15 +985,15 @@ $("mapWrap").addEventListener("pointermove", (e) => { if (e.buttons) miniMove(e)
 // ---------- Bild für Bild ----------
 let prev = performance.now(), wearAt = 0, gateAt = 0, fogAt = 0, uiAt = 0, miniAt = 0, slow = 0, frames = 0, autoQ = true;
 function unitFrame(u: VUnit, now: number, dt: number): void {
-  const k = Math.min(1, (now - u.at) / 115);
+  const k = Math.min(1, (now - u.at) / S.lag);
   u.x = u.sx + (u.tx - u.sx) * k; u.y = u.sy + (u.ty - u.sy) * k;
   if (!scene.inView(u.x, u.y)) return;
   let dd = u.tdir - u.dir;
   dd = Math.atan2(Math.sin(dd), Math.cos(dd));
   u.dir += dd * Math.min(1, dt * 12);
-  const walking = u.anim === 1;
+  const walking = u.anim === 1, high = partying(u.o);
   u.walk += ((walking ? 1 : 0) - u.walk) * Math.min(1, dt * 10);
-  if (walking) u.phase += dt * S.mv * UNITS[u.t].speed * (u.t === "elephant" ? 1.9 : UNITS[u.t].mounted ? 3.1 : u.t === "ram" || u.t === "trader" ? 2.4 : 5.2);
+  if (walking) u.phase += dt * S.mv * UNITS[u.t].speed * (u.t === "elephant" || u.t === "heroBeast" || u.t === "heroGiant" ? 1.9 : UNITS[u.t].mounted ? 3.1 : u.t === "ram" || u.t === "trader" ? 2.4 : 5.2);
   // Laufbild: passender Ablauf und Position darin
   let clip = "idle", p = (now / 5200) % 1;
   const time = now / 1000 + u.id * 0.37;
@@ -873,9 +1013,186 @@ function unitFrame(u: VUnit, now: number, dt: number): void {
       else if (u.anim === 6 && !UNITS[u.t].projectile) { scene.burst(x, y, 3, [1, 0.85, 0.6], 0.8, 0.6); at("sword", x, y); }
     }
   }
+  scene.hero = u.tier >= 0 ? scene.heroModel(S.players[u.o].faction, u.tier) : "";
+  if (!demo && (u.tier >= 0 || u.fx)) aureole(u, now);
+  if (!demo && truce() > 0) lantern(u);
+  if (u.tier >= 0 && now < (cheers.get(u.id) ?? 0)) { clip = "cheer"; p = 1 - (cheers.get(u.id)! - now) / 1500; }
+  scene.spartan = u.t === "spear" && spartans(u.o) ? (u.id % 3 ? 1 : 2) : 0;
+  if (scene.spartan && u.anim > 8) { clip = ["front", "back", "cheer", "talk"][u.anim - 9]; p = u.anim === 11 ? (time / 1.9) % 1 : (time / 3.4) % 1; if (u.anim === 11) p = ((now / 1000) / 1.9 + (u.id % 5) * 0.02) % 1; }
+  if (high) {
+    const B = scene.party().beat, odd = u.id % 3;
+    if (u.anim === 7) { clip = u.t === "villager" ? ["build", "chop", "pick"][odd] : "attack"; p = B / 2 + odd * 0.17; u.dir += dt * (odd ? 0.7 : -1.1) * Math.sin(B * 0.4 + u.id); }
+    else if (u.anim === 6 && u.t === "villager") clip = "chop";
+    scene.guest = { c: NEON[(u.id + Math.floor(B / 8)) % 6], hop: u.anim === 7 ? 0.24 * Math.abs(Math.sin(B * Math.PI)) : walking ? 0.1 * Math.abs(Math.sin(B * Math.PI)) : 0, dancing: u.anim === 7, id: u.id, trip: u.anim === 8 ? (now / 4200 + u.id * 0.31) % 1 : -1 };
+  }
   const age = S.stats[u.o]?.[0] ?? 1;
   if (eyes.body(u, age, clip, p) || eyes.hides(u)) return;
-  scene.unit(u.t, age, u.id, u.x, u.y, u.dir, S.players[u.o].color, clip, p, Math.max(1, Math.ceil(u.hp / 34)));
+  scene.unit(u.t, age, u.id, u.x, u.y, u.dir, S.players[u.o].color, clip, p, Math.max(1, Math.ceil(u.hp / 34)), S.players[u.o].faction);
+  scene.guest = null; scene.spartan = 0; scene.hero = "";
+  if (u.burn) scene.flame(u.x, scene.height(u.x, u.y) + 0.35, u.y, 0.6, u.id, false);
+}
+
+// ---------- Sparta ----------
+// Leonidas mit den Griechen, nach dem ersten Aufstieg (startSparta in sim.ts)
+function spartans(o: number): boolean { return o >= 0 && S.stats[o]?.[8] === 1; }
+const ABS = ["Fühl mal. Granit.", "Ist das ein Achterpack?", "Öl oder Schweiß?", "Bei mir war Beintag. Einmal.", "Hemden sind für Perser", "Spann noch mal an!", "Dein Schatten hat auch Bauchmuskeln", "Nur schwarze Suppe, kein Zucker", "Im Winter oben ohne? Natürlich.", "Respekt, Bruder. Respekt."];
+let roarAt = -9e9, spokeAt = -9e9, cheering = false;
+function roar(v: number, speak = false): void {
+  const now = performance.now();
+  if (now - roarAt < 2200) return;
+  roarAt = now; warcry(v, speak && now - spokeAt > 5000);
+  if (speak && now - spokeAt > 5000) spokeAt = now;
+  for (const u of S.units.values()) if (bubbles.length < 7 && u.t === "spear" && spartans(u.o) && u.anim !== 12 && scene.inView(u.x, u.y, -0.2) && Math.random() < 0.4 && !bubbles.some((b) => b.id === u.id)) bubble(u.id, "Das ist Sparta!", 1700, "loud");
+}
+function agora(now: number): void {
+  let line = false;
+  for (const u of S.units.values()) {
+    if (u.t !== "spear" || !spartans(u.o) || !scene.inView(u.x, u.y, -0.2)) continue;
+    if (u.anim === 11 && [...S.units.values()].some((v) => v !== u && v.anim === 11 && Math.hypot(v.x - u.x, v.y - u.y) < 1.2)) line = true;
+    if (u.anim === 12 && now > talkAt && bubbles.length < 4 && !bubbles.some((b) => b.id === u.id)) { talkAt = now + 1500 + Math.random() * 1500; bubble(u.id, fresh(ABS), 2900); }
+    if (u.anim === 6 && Math.random() < 0.002) roar(0.7);
+  }
+  if (line && !cheering) roar(0.75, true);
+  cheering = line;
+}
+
+// ---------- Helden ----------
+/** Bis wann ein Held die Waffe hochreckt */
+const cheers = new Map<number, number>();
+const plates = new Map<number, HTMLElement>();
+const HUE: Record<Hero["power"], [number, number, number]> = { rally: [1, 0.55, 0.2], shield: [0.45, 0.7, 1], arrows: [1, 0.8, 0.4], quake: [0.8, 0.7, 0.55], heal: [0.5, 1, 0.55], fear: [0.65, 0.35, 0.9], peace: [1, 1, 1], chaos: [1, 0.3, 0.8], riches: [1, 0.82, 0.25], word: [0.4, 0.9, 1], gadget: [0.75, 0.75, 0.8], flurry: [0.7, 1, 1], plan: [1, 0.85, 0.45] };
+/** Schein um Helden, kleine Zeichen über allen, auf die eine Fähigkeit wirkt */
+function aureole(u: VUnit, now: number): void {
+  if (u.tier >= 0) {
+    const giant = u.t === "heroGiant" || u.t === "heroBeast", r = (giant ? 1.05 : UNITS[u.t].mounted ? 0.85 : 0.62) + 0.04 * Math.sin(now / 320);
+    scene.ring(u.x, u.y, r, "#ffc84a"); scene.light(u.x, u.y, 3.2, 0.4);
+    if (u.fx & 1 && Math.random() < 0.3) scene.burst(u.x, u.y, 1, HUE.rally, 0.8, 0.6);
+    return;
+  }
+  if (Math.random() > 0.12) return;
+  const c = u.fx & 8 ? HUE.word : u.fx & 32 ? HUE.chaos : u.fx & 16 ? HUE.peace : u.fx & 4 ? HUE.fear : u.fx & 2 ? HUE.shield : HUE.rally;
+  scene.puff(u.x + (Math.random() - 0.5) * 0.6, scene.height(u.x, u.y) + (u.fx & 40 ? 1.7 : 0.6), u.y + (Math.random() - 0.5) * 0.6, { vy: 0.7, grow: -0.05, max: 0.8, size: 0.13, r: c[0], g: c[1], b: c[2], a: 0.9 });
+}
+function powerShow(o: number, x: number, y: number, key: Hero["power"], tier: number, word: string): void {
+  const c = HUE[key], h = heroesOf(S.players[o].faction)[tier], u = [...S.units.values()].find((q) => q.o === o && q.tier >= 0);
+  if (u) { cheers.set(u.id, performance.now() + 1500); bubble(u.id, word || `${h.call}!`, word ? 3600 : 2000, "loud"); }
+  play("horn", loud(x, y)); if (key === "quake" || key === "gadget") at("boom", x, y); if (key === "riches") play("gift", loud(x, y)); if (key === "heal" || key === "peace") play("bell", loud(x, y));
+  // Welle vom Helden nach außen
+  for (let r = 1; r <= HERO_REACH; r += 1.4) for (let k = 0; k < 7 * r; k++) {
+    const a = (k / (7 * r)) * 6.283, px = x + Math.cos(a) * r * 0.5, py = y + Math.sin(a) * r * 0.5;
+    if (k % 2) scene.puff(px, scene.height(px, py) + 0.3, py, { vx: Math.cos(a) * r * 0.8, vz: Math.sin(a) * r * 0.8, vy: 0.4, max: 1.1, size: key === "quake" ? 0.34 : 0.2, grow: 0.25, r: c[0], g: c[1], b: c[2], a: 0.6, lit: key !== "quake" });
+  }
+  if (key === "riches") for (let k = 0; k < 14; k++) scene.burst(x + (Math.random() - 0.5) * 6, y + (Math.random() - 0.5) * 6, 5, HUE.riches, 1.2, 2.4);
+  if (key === "quake") navigator.vibrate?.(120);
+}
+/** Namensschilder über den Helden im Bild */
+function nameplates(): void {
+  const live = new Set<number>();
+  if (mode === "game" && !ended && !partying(S.you)) for (const u of S.units.values()) {
+    if (u.tier < 0 || !scene.inView(u.x, u.y, 0)) continue;
+    live.add(u.id);
+    let el = plates.get(u.id);
+    if (!el) { el = document.createElement("div"); el.className = "plate"; el.textContent = heroesOf(S.players[u.o].faction)[u.tier].name; el.style.color = tint(u.o); hud.prepend(el); plates.set(u.id, el); }
+    const p = scene.screen(u.x, u.t === "heroGiant" ? 4.6 : u.t === "heroBeast" ? 3.9 : UNITS[u.t].mounted ? 2.9 : 2.25, u.y);
+    el.style.transform = `translate(${p.x.toFixed(0)}px, ${p.y.toFixed(0)}px) translate(-50%, -100%)`;
+  }
+  for (const [id, el] of plates) if (!live.has(id)) { el.remove(); plates.delete(id); }
+}
+
+// ---------- Weltfrieden ----------
+const truce = (): number => S.stats[0]?.[11] ?? 0;
+/** Lichtwelle, die weit übers Land läuft */
+function peaceShow(x: number, y: number): void {
+  if (!seen(x, y)) return;
+  for (let r = 1; r <= 13; r += 1.5) for (let k = 0; k < 9 + r * 4; k++) {
+    const a = (k / (9 + r * 4)) * 6.283 + r, px = x + Math.cos(a) * r * 0.4, py = y + Math.sin(a) * r * 0.4;
+    scene.puff(px, scene.height(px, py) + 0.4, py, { vx: Math.cos(a) * r * 0.75, vz: Math.sin(a) * r * 0.75, vy: 0.5, max: 2.2, size: 0.2, grow: 0.12, r: 1, g: 0.93, b: 0.7, a: 0.6, lit: true });
+  }
+  scene.burst(x, y, 40, [1, 0.9, 0.55], 2.6, 1.4);
+}
+/** Im Frieden trägt jeder ein Licht */
+function lantern(u: VUnit): void {
+  if (UNITS[u.t].siege) return;
+  const y = scene.height(u.x, u.y), a = u.dir + 0.5, px = u.x + Math.cos(a) * 0.38, py = u.y + Math.sin(a) * 0.38;
+  scene.flame(px, y + (UNITS[u.t].mounted ? 1.7 : 1.05), py, 0.2, u.id, false);
+  if (u.id % 2) scene.light(u.x, u.y, 2.2, 0.34);
+}
+/** Vier Kerzen, so viele brennen */
+const wreath = (n: number) => `<span class="wreath" role="img" aria-label="${n} von ${PEACE.candles} Adventskerzen">${Array.from({ length: PEACE.candles }, (_, k) => `<i class="${k < n ? "lit" : ""}"></i>`).join("")}</span>`;
+
+// ---------- Sprechblasen ----------
+let bubbles: { el: HTMLElement; id: number; until: number }[] = [], talkAt = 0;
+const fresh = (l: string[]): string => { const t = l.filter((q) => !bubbles.some((b) => b.el.textContent === q)); return t[(Math.random() * t.length) | 0]; };
+function bubble(id: number, text: string, ms: number, cls = ""): void {
+  if (mode !== "game" || ended) return;
+  const el = document.createElement("div");
+  el.className = `talk ${cls}`; el.textContent = text; el.style.transform = "translate(-999px, 0)"; hud.append(el);
+  bubbles.push({ el, id, until: performance.now() + ms });
+}
+function chatter(now: number): void {
+  bubbles = bubbles.filter((b) => {
+    const u = S.units.get(b.id);
+    if (!u || now > b.until) { b.el.remove(); return false; }
+    const p = scene.screen(u.x, 2, u.y);
+    const w = b.el.offsetWidth / 2 + 6, x = Math.max(w, Math.min(canvas.clientWidth - w, p.x));
+    b.el.style.transform = `translate(${x.toFixed(0)}px, ${p.y.toFixed(0)}px) translate(-50%, -100%)`;
+    return true;
+  });
+}
+
+// ---------- Das Fest ----------
+// Wer Agamemnon heißt, erlebt es nach dem ersten Aufstieg (startRave in sim.ts)
+/** Spieler feiert gerade. Der Wert in den Eckdaten sind Zehntelsekunden seit Beginn, plus eins */
+function partying(o: number): boolean { return o >= 0 && (S.stats[o]?.[7] ?? 0) > 0; }
+const SOBER = new Set(["menu", "pause", "mute", "full", "quality", "help", "resign", "resign2", "none2", "shouts", "shout", "leave", "again"]);
+const NOPE = ["Die hören dich nicht. Die Musik ist zu laut.", "„Nur noch dieses eine Lied!“", "Arbeiten? Heute? Hier?", "Dein Befehl steht nicht auf der Gästeliste.", "Der Türsteher sagt: Heute leider nicht.", "Niemand weiß mehr, wer hier regiert.", "Das Dorf hat gerade andere Pläne."];
+const TALK = ["Welcher Tag ist heute?", "Nur noch ein Lied!", "Hat wer Kaugummi?", "Kein Foto!", "Ich liebe euch alle!", "Die Wand atmet", "Wer ist eigentlich Agamemnon?", "Ich höre Farben", "Wo ist die Garderobe?", "Die wirkt gar nicht. Oh. Doch.", "Montag komm ich nicht", "Trink mal Wasser!", "Das Rathaus vibriert so schön", "Brauchen wir das Dach noch?", "Ist das noch Dienstag?", "Hier riecht es nach Nebel", "Schwarz steht dir", "Afterhour im Lager!", "Mein Kiefer tanzt mit", "Ernte? Welche Ernte?"];
+let partied = false, shrugAt = 0, partyT = 0;
+function shrug(): void {
+  if (performance.now() - shrugAt < 900) return;
+  shrugAt = performance.now(); say(NOPE[(Math.random() * NOPE.length) | 0], ""); play("warn");
+}
+function sober(): void { hush(); partyT = 0; for (const b of bubbles) b.el.remove(); bubbles = []; hud.classList.remove("rave"); }
+function festival(now: number, dt: number): void {
+  let vol = 0, any = false;
+  for (let o = 0; o < S.players.length; o++) {
+    if (!partying(o)) continue;
+    any = true;
+    const R = scene.party(), mine = o === S.you;
+    // Erst geht das Licht aus, dann fällt der Bass
+    R.power = Math.max(0, Math.min(1, (S.stats[o][7] / 10 - 1.5) * 4));
+    for (const b of S.buildings.values()) {
+      if (b.o !== o || b.prog < 1 || eyes.open) continue;
+      if (b.t === "tc") { if (mine) vol = 1; else if (seen(b.x, b.y)) vol = Math.max(vol, loud(b.x, b.y)); if (scene.inView(b.x, b.y, 0.6)) R.venue(b.x, b.y, b.size); }
+      else if (b.size > 1 && b.t !== "farm" && b.t !== "gate" && scene.inView(b.x, b.y, 0.3)) R.annex(b.x, b.y, b.size, b.id);
+    }
+    vol *= R.power > 0 ? 1 : 0;
+  }
+  if (!any) { if (partyT) sober(); return; }
+  partyT += dt;
+  const beat = S.pause ? (techno(0), -1) : vol > 0 ? techno(vol * 1.5) : -1, R = scene.party();
+  if (beat >= 0) R.beat = beat; else if (!S.pause) R.beat += dt * 2.2;
+  // Sprechblasen
+  if (now > talkAt && !S.pause && !ended && mode === "game") {
+    talkAt = now + 700 + Math.random() * 900;
+    const l = [...S.units.values()].filter((u) => partying(u.o) && scene.inView(u.x, u.y, -0.25) && !bubbles.some((b) => b.id === u.id));
+    if (l.length && bubbles.length < 4) bubble(l[(Math.random() * l.length) | 0].id, fresh(TALK), 2900);
+  }
+}
+/** Anzeige während des eigenen Fests. Liefert true, wenn sie die normale Leiste ersetzt */
+function partyBars(): boolean {
+  const on = partying(S.you);
+  hud.classList.toggle("rave", on);
+  if (!on) return false;
+  let hp = 0, n = 0, guests = 0;
+  for (const b of S.buildings.values()) if (b.o === S.you && b.t !== "wall") { hp += b.hp; n++; }
+  for (const u of S.units.values()) if (mineU(u)) guests++;
+  const left = Math.max(0, RAVE_SECONDS - S.stats[S.you][7] / 10), whole = n ? Math.round(Math.min(100 * left / RAVE_SECONDS, hp / n)) : 0;
+  const r = `<span>Gäste ${guests}</span><span>Nüchtern 0</span><span>Dorf ${whole} % ganz</span>`;
+  if (r !== lastRes) $("res").innerHTML = lastRes = r;
+  const el = $("goal"), t = S.pause ? `Pause <button data-a="pause">Weiter</button>` : `<b class="club">Club Winterhain</b><small>Geöffnet, bis alles einstürzt</small>`;
+  if (el.dataset.h !== t) { el.dataset.h = t; el.innerHTML = t; hud.classList.add("with-goal"); }
+  return true;
 }
 
 // ---------- Mauern ----------
@@ -910,22 +1227,39 @@ function ramparts(): void {
     if (!straight || (b.tx + b.ty) % 7 === 0) out.push({ model: w + "post", gate: null, x: b.x, y: b.y, ry: 0, len: 1, b });
   }
   parts = out;
+  // Schattenkarte nur, wenn Gebäude dazukommen oder verschwinden, nicht bei jedem Baufortschritt
+  let key = S.buildings.size;
+  for (const id of S.buildings.keys()) key = (key * 31 + id) | 0;
+  if (key !== shadeKey) { shadeKey = key; scene.shade(S.buildings.values()); }
 }
+let shadeKey = 0;
 
 function frame(now: number): void {
   requestAnimationFrame(frame);
+  // Kampfansicht: 30 Bilder je Sekunde reichen
+  if (eyes.open && now - prev < 30) return;
   const raw = (now - prev) / 1000, dt = Math.min(0.1, raw);
   prev = now;
   step(now, dt);
   // Ruckelt es dauerhaft, Grafik stufenweise vereinfachen
   if (autoQ && (mode === "game" || eyes.open) && !document.hidden && raw < 0.5) {
     slow += raw; frames++;
-    if (frames >= 90) { if (slow / frames > 1 / 28 && scene.quality > 0) scene.setQuality(scene.quality - 1); slow = frames = 0; }
+    if (frames >= 90) { 
+      const fps = frames / slow;
+      if (eyes.open) {
+        // Schafft der Fernseher es auch in einfacher Grafik nicht, bestellt er die Kampfansicht ab. Eckdaten und Karte bleiben
+        if (fps < 14 && scene.quality === 0) { link?.send({ t: "eyes", on: false }); eyes.close(); }
+        else if (fps < 22 && scene.quality > 0) scene.setQuality(scene.quality - 1);
+      } else if (fps < 28 && scene.quality > 0) scene.setQuality(scene.quality - 1);
+      slow = frames = 0;
+    }
   }
 }
 function step(now: number, dt: number): void {
   if (!S.size || (mode === "tv" && !eyes.open && !(ended && !S.units.size && $("tv").hidden))) return; // Fernseher: nur Kämpfe und die leere Landschaft hinter dem Ergebnis
-  const cam = scene.target;
+  const cam = scene.target, hour = demo ? 316 : partying(S.you) || truce() ? 462 : S.tick / 10;
+  scene.dim = !demo && partying(S.you) ? 0.42 : 1;
+  scene.clock = Math.abs(scene.clock - hour) > 2 ? hour : scene.clock + (demo || S.pause ? 0 : dt);
   if (demo) { const st = S.starts[0], a = now / 14000; cam.x = st.x + Math.cos(a) * 3.5 + (canvas.clientWidth > 700 ? -4 : 0); cam.z = st.y + Math.sin(a) * 3.5 + (canvas.clientWidth > 700 ? 4 : canvas.clientHeight > canvas.clientWidth ? 5 : 0); if (canvas.clientWidth <= 700) cam.x += 5; }
   else if (!eyes.open && !ptrs.size) {
     if (Math.abs(glide.x) + Math.abs(glide.y) > 0.002) { cam.x += glide.x; cam.z += glide.y; const f = Math.pow(0.02, dt); glide.x *= f; glide.y *= f; }
@@ -948,27 +1282,29 @@ function step(now: number, dt: number): void {
 
   eyes.frame(now, dt);
   scene.beginFrame();
+  if (!demo) { festival(now, dt); agora(now); chatter(now); nameplates(); }
+  scene.doves(!demo && !eyes.open && (truce() > 0 || S.stats.some((s) => s[10] > 0)), dt);
   for (const u of S.units.values()) {
     unitFrame(u, now, dt);
     const on = sel.has(u.id);
-    if (on) scene.ring(u.x, u.y, UNITS[u.t].siege || u.t === "elephant" || u.t === "trader" ? 0.8 : UNITS[u.t].mounted ? 0.66 : u.t === "villager" ? 0.4 : 0.56, "#ffe2a8");
-    if (!demo && !eyes.open && (on || (u.hurt && now - u.hurt < 4000)) && u.hp < 100) scene.bar(u.x, u.t === "elephant" ? 2.9 : UNITS[u.t].mounted ? 2.1 : 1.65, u.y, 0.9, u.hp / 100, S.ally(u.o) ? 0 : 1);
+    if (on) scene.ring(u.x, u.y, u.t === "heroGiant" ? 1.2 : u.t === "heroBeast" ? 1.15 : UNITS[u.t].siege || u.t === "elephant" || u.t === "trader" ? 0.8 : UNITS[u.t].mounted ? 0.66 : u.t === "villager" ? 0.4 : 0.56, "#ffe2a8");
+    if (!demo && !eyes.open && (on || u.tier >= 0 || (u.hurt && now - u.hurt < 4000)) && u.hp < 100) scene.bar(u.x, u.t === "heroGiant" ? 4.3 : u.t === "heroBeast" ? 3.6 : u.t === "elephant" ? 2.9 : UNITS[u.t].mounted ? 2.1 : 1.65, u.y, 0.9, u.hp / 100, S.ally(u.o) ? 0 : 1);
   }
   for (const b of S.buildings.values()) {
-    if (b.t !== "wall" && b.t !== "gate" && scene.inView(b.x, b.y, 0.25)) scene.building(b.t, b.age, b.tx, b.ty, S.players[b.o].color, b.prog, b.id, b.lvl);
+    if (b.t !== "wall" && b.t !== "gate" && scene.inView(b.x, b.y, 0.25)) scene.building(b.t, b.age, b.tx, b.ty, S.players[b.o].color, b.prog, b.id, b.lvl, S.players[b.o].faction);
     if (b.id === selB) scene.ring(b.x, b.y, b.size * 0.74, b.o === S.you ? "#ffffff" : "#ff8a7a");
     if (!demo && !eyes.open && b.prog < 1) scene.bar(b.x, b.t === "wall" ? 1.4 : 2.6, b.y, b.t === "wall" ? 0.7 : 1.6, b.prog, 2);
-    else if (!demo && !eyes.open && b.hp < 100 && (b.id === selB || (b.hurt && now - b.hurt < 6000))) scene.bar(b.x, b.t === "tc" ? 4.6 : b.t === "wall" ? 2.1 : 2.8, b.y, b.t === "wall" ? 0.9 : 2, b.hp / 100, S.ally(b.o) ? 0 : 1);
+    else if (!demo && !eyes.open && !partying(b.o) && b.hp < 100 && (b.id === selB || (b.hurt && now - b.hurt < 6000))) scene.bar(b.x, b.t === "tc" ? 4.6 : b.t === "wall" ? 2.1 : 2.8, b.y, b.t === "wall" ? 0.9 : 2, b.hp / 100, S.ally(b.o) ? 0 : 1);
     if (b.prog >= 1 && Math.hypot(b.x - cam.x, b.y - cam.z) < scene.dist) {
       const y = scene.height(b.x, b.y);
       if (b.t === "house" && Math.random() < dt * 1.6) scene.smoke(b.x, y + 1.5, b.y);
       if (b.t === "tc" && Math.random() < dt * 2.2) scene.smoke(b.x, y + 2.8, b.y);
       if (b.t === "smithy" && Math.random() < dt * 3) scene.smoke(b.x - 0.3, y + 1.75, b.y - 0.3, true);
       if (b.t === "workshop" && Math.random() < dt * 1.6) scene.smoke(b.x, y + 1.7, b.y, true);
-      if (b.hp < 55 && b.t !== "farm" && Math.random() < dt * 9) scene.puff(b.x + (Math.random() - 0.5) * b.size * 0.6, y + 1.1, b.y + (Math.random() - 0.5) * b.size * 0.6, { vy: 1.3, max: 0.7, size: 0.32, grow: -0.2, r: 1, g: 0.5 + Math.random() * 0.3, b: 0.12, a: 0.9 });
+if (b.burn || (b.hp < 55 && b.t !== "farm")) scene.burning(b.x, b.y, b.size, TALL[b.t] || 0.4, b.id, b.burn ? 1 : (55 - b.hp) / 55, b.t !== "wall");
     }
   }
-  for (const p of parts) if (scene.inView(p.x, p.y, 0.1)) scene.rampart(p.gate && openGates.has(p.gate.id) ? p.model + "_open" : p.model, p.x, p.y, p.ry, p.len, S.players[p.b.o].color, p.b.prog);
+  for (const p of parts) if (scene.inView(p.x, p.y, 0.1)) scene.rampart(p.gate && openGates.has(p.gate.id) ? p.model + "_open" : p.model, p.x, p.y, p.ry, p.len, S.players[p.b.o].color, p.b.prog, S.players[p.b.o].faction);
   for (const g of S.gifts.values()) scene.present(g.x, g.y, g.id);
   const rb = S.own.get(selB);
   if (rb?.rally) { const [x, y] = rb.rally; scene.ring(x, y, 0.35 + Math.sin(scene.time * 5) * 0.06, "#ffd05a"); }
@@ -980,7 +1316,7 @@ function step(now: number, dt: number): void {
   } else if (placing) {
     const n = BUILDINGS[placing.t].size;
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) scene.tile(placing.x + i + 0.5, placing.y + j + 0.5, S.tileFree(placing.x + i, placing.y + j) || (placing.t === "gate" && gateSpot(placing.x + i, placing.y + j)) ? "#7be08a" : "#ff4a3d");
-    scene.building(placing.t, S.me.age, placing.x, placing.y, S.players[S.you].color, 1, 1, placing.t === "tower" ? S.me.towers : S.me.walls);
+    scene.building(placing.t, S.me.age, placing.x, placing.y, S.players[S.you].color, 1, 1, placing.t === "tower" ? S.me.towers : placing.t === "castle" ? S.me.castles : S.me.walls, fac());
   }
   iconJobs.shift()?.();
   scene.render(dt);
@@ -997,12 +1333,13 @@ canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); locatio
 void NODES;
 async function boot(): Promise<void> {
   // Schwächere Handys gleich eine Stufe niedriger starten
-  if (matchMedia("(pointer: coarse)").matches) scene.setQuality(1); else scene.resize();
+  if (phone) scene.setQuality(1); else scene.resize();
   try { hasServer = location.protocol.startsWith("http") && (await fetch("/health", { signal: AbortSignal.timeout(2500) })).ok; } catch { hasServer = false; }
   screen.innerHTML = `<div class="start"><h1>Winterreich</h1><p class="lead">Die Welt wird geladen</p><div class="load"><i id="bar"></i></div></div>`;
   try {
-    const phone = matchMedia("(pointer: coarse)").matches;
-    scene.setAssets(await loadAssets("world/", phone, Math.min(phone ? 2 : 8, scene.renderer.capabilities.getMaxAnisotropy()), (f) => { const b = document.getElementById("bar"); if (b) b.style.width = `${f * 100}%`; }));
+const part = [0, 0], bar = (k: number) => (f: number) => { part[k] = f; const b = document.getElementById("bar"); if (b) b.style.width = `${(part[0] + part[1]) * 50}%`; };
+    const [base] = await Promise.all([loadPack("world/", "models", phone, sharp(), bar(0)).then((p) => { scene.setAssets(p); return p; }), new Promise((ok) => setTimeout(ok, 0)).then(() => ensure(home, bar(1)))]);
+    void base;
   } catch (err) {
     console.error(err);
     screen.innerHTML = `<div class="start"><h1>Winterreich</h1><p class="lead">Die Spielwelt konnte nicht geladen werden. Prüfe die WLAN-Verbindung zum Host-Handy.</p><button class="cta" onclick="location.reload()">Neu laden</button></div>`;
@@ -1010,13 +1347,14 @@ async function boot(): Promise<void> {
   }
   backdrop();
   // Fernseher: einmal vorab zeichnen, sonst stockt es, wenn der erste Kampf beginnt
+  if (watching) scene.setQuality(Math.min(1, scene.quality));
   if (watching) step(performance.now(), 0.016);
-  if (hasServer && watching) joinRoom(room || roomCode(), true);
-  else if (hasServer && room && name) joinRoom(room);
+  if (hasServer && watching) joinRoom(true);
+  else if (hasServer && name && (params.has("party") || params.has("mit"))) joinRoom();
   else menu();
   requestAnimationFrame(frame);
 }
 void boot();
 
 // Für automatische Tests und Bildschirmfotos
-Object.assign(window, { wr: { S, scene, eyes, sel, select, act, tap, step, send, get link() { return link; }, get mode() { return mode; } } });
+Object.assign(window, { wr: { heroes: heroesOf, S, scene, eyes, ensure, extra: () => Promise.all([packs.get(SPARTA), ...[...packs].filter(([k]) => k >= HEROIC).map(([, q]) => q)]), sel, select, act, tap, step, send, get link() { return link; }, get mode() { return mode; } } });

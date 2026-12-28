@@ -2,7 +2,8 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { pointAt } from "../track";
-import { GRAIN, grain } from "./lite.js";
+import { FINISH, grain, NOISE } from "./lite.js";
+import { SHADE } from "./shade.js";
 
 const CELL = 5;
 const TILE = 24; // Felder je Bodenkachel
@@ -58,10 +59,10 @@ export function leafTree(seed, far = false) {
   return g;
 }
 
-function firTree() {
+function firTree(far = false) {
   const parts = [painted(new THREE.CylinderGeometry(0.14, 0.34, 3, 6).translate(0, 1.5, 0), "#4b382b")];
-  for (let i = 0; i < 6; i++) {
-    const r = 2.35 - i * 0.36, g = new THREE.ConeGeometry(r, 2.6, 9, 1), p = g.attributes.position;
+  for (let i = 0; i < 6; i += far ? 2 : 1) {
+    const r = 2.35 - i * 0.36, g = new THREE.ConeGeometry(r, far ? 4.2 : 2.6, far ? 6 : 9, 1, far), p = g.attributes.position;
     for (let k = 0; k < p.count; k++) if (p.getY(k) < 0) { // ausgefranste Zweige
       const a = Math.atan2(p.getX(k), p.getZ(k)), w = 0.86 + 0.2 * Math.sin(a * 4.5 + i * 2);
       p.setXYZ(k, p.getX(k) * w, p.getY(k) - 0.3 * w, p.getZ(k) * w);
@@ -101,8 +102,8 @@ function cabin() {
   return mergeGeometries(log);
 }
 
-/** Bodennetz mit eigener Färbung (GLSL füllt c); liefert Höhe und Abstand zur Strecke an jeder Stelle */
-export function buildLand({ scene, track, bounds, clock, shape, color, roughness = 1 }) {
+/** Bodennetz mit eigener Färbung (GLSL füllt c); bumpy = Stärke des Reliefs. Liefert Höhe und Abstand zur Strecke an jeder Stelle */
+export function buildLand({ scene, track, bounds, clock, shade, shape, color, roughness = 1, bumpy = 0.8 }) {
   const [minX, maxX, minZ, maxZ] = bounds, M = 240;
   const x0 = minX - M, z0 = minZ - M, nx = Math.ceil((maxX - minX + 2 * M) / CELL), nz = Math.ceil((maxZ - minZ + 2 * M) / CELL);
   const height = new Float32Array((nx + 1) * (nz + 1)), away = new Float32Array(height.length);
@@ -119,21 +120,14 @@ export function buildLand({ scene, track, bounds, clock, shape, color, roughness
   g.computeVertexNormals();
   const ground = new THREE.MeshStandardMaterial({ color: "#ffffff", roughness });
   ground.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, { grain, time: clock });
+    Object.assign(sh.uniforms, shade, { grain, time: clock });
     sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vW, vUp;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvW = position; vUp = normal;");
     sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>
-      varying vec3 vW, vUp; uniform float time;
-      float h2(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-      #ifdef LITE
-      ${GRAIN}
-      float n2(vec2 p){ return grainAt(p).r; }
-      float f2(vec2 p){ return grainAt(p).b; }
-      #else
-      float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(h2(i), h2(i+vec2(1,0)), f.x), mix(h2(i+vec2(0,1)), h2(i+vec2(1,1)), f.x), f.y); }
-      float f2(vec2 p){ return n2(p) * .5 + n2(p * 2.1 + 7.) * .3 + n2(p * 4.7 + 3.) * .2; }
-      #endif`)
-      .replace("#include <color_fragment>", `${color}
-        diffuseColor.rgb = c;`);
+      varying vec3 vW, vUp; uniform float time; ${NOISE} ${SHADE}`)
+      .replace("#include <color_fragment>", `vec4 clod = grainAt(vW.xz * 1.1);${color}
+        vec3 bump = relief(clod, ${bumpy.toFixed(2)}); // Relief und gebackene Schatten
+        diffuseColor.rgb = c * mix(vec3(1.), SHADOW, shadeAt(vW.xz, clod.g, length(vViewPosition)));`)
+      .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\nnormal = normalize(normal + mat3(viewMatrix) * bump);");
   };
   // In Kacheln zerlegt (gleiche Ecken, eigene Flächenliste), damit nur der sichtbare Teil gezeichnet wird
   for (let j0 = 0; j0 < nz; j0 += TILE) for (let i0 = 0; i0 < nx; i0 += TILE) {
@@ -147,6 +141,7 @@ export function buildLand({ scene, track, bounds, clock, shape, color, roughness
     part.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
     const land = new THREE.Mesh(part, ground);
     land.receiveShadow = true;
+    land.userData.land = true;
     land.renderOrder = 5;
     scene.add(land);
   }
@@ -161,15 +156,15 @@ export function buildLand({ scene, track, bounds, clock, shape, color, roughness
   return heightAt;
 }
 
-export function buildForest({ scene, track, rnd, clock, shadows, scatter, bounds, updates, theme }) {
+export function buildForest({ scene, track, rnd, clock, shade, shadows, scatter, bounds, theme }) {
   const [minX, maxX, minZ, maxZ] = bounds;
-  const heightAt = buildLand({ scene, track, bounds, clock, shape: FOREST, color: `
-        vec2 q = vW.xz; float patch1 = f2(q * .06), fine = f2(q * 1.3);
+  const heightAt = buildLand({ scene, track, bounds, clock, shade, shape: FOREST, color: `
+        vec2 q = vW.xz; float patch1 = fbm(q * .06), fine = clod.g;
         vec3 grass = mix(vec3(.10, .15, .035), vec3(.24, .25, .06), fine);
-        vec3 litter = mix(vec3(.26, .10, .025), vec3(.50, .25, .05), f2(q * 2.3 + 5.));
+        vec3 litter = mix(vec3(.26, .10, .025), vec3(.50, .25, .05), fbm(q * 2.3 + 5.));
         vec3 c = mix(grass, litter, smoothstep(.42, .62, patch1 + (fine - .5) * .3));
-        vec2 cell = floor(q * 3.2); float leaf = step(.86, h2(cell)) * smoothstep(.42, .3, length(fract(q * 3.2) - .5)) * smoothstep(.5, .1, fwidth(q.x) * 3.);
-        c = mix(c, mix(vec3(.75, .22, .03), vec3(.85, .55, .08), h2(cell + 3.)), leaf * .85);` });
+        vec2 cell = floor(q * 3.2); float leaf = step(.86, hash(cell)) * smoothstep(.42, .3, length(fract(q * 3.2) - .5)) * smoothstep(.5, .1, fwidth(q.x) * 3.);
+        c = mix(c, mix(vec3(.75, .22, .03), vec3(.85, .55, .08), hash(cell + 3.)), leaf * .85);` });
   const spot = (margin) => [minX - margin + rnd() * (maxX - minX + margin * 2), minZ - margin + rnd() * (maxZ - minZ + margin * 2)];
 
   // Hütten zuerst, damit Bäume Abstand halten
@@ -199,7 +194,7 @@ export function buildForest({ scene, track, rnd, clock, shadows, scatter, bounds
     else (rnd() < 0.5 ? leafA : leafB).push({ ...base, s: 1.05 + rnd() * 0.9, c: pick(autumn) });
   }
   const foliage = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: true });
-  scatter(scene, firTree(), foliage, firs, shadows);
+  scatter(scene, firTree(), foliage, firs, shadows, Infinity, firTree(true));
   scatter(scene, leafTree(0.4), foliage, leafA, shadows, Infinity, leafTree(0.4, true));
   scatter(scene, leafTree(2.1), foliage, leafB, shadows, Infinity, leafTree(2.1, true));
 
@@ -226,7 +221,7 @@ export function sunRays({ scene, track, rnd, clock, theme }) {
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: { time: clock, c: { value: new THREE.Color(theme.sunColor) } },
     vertexShader: `varying vec2 v; varying float d; void main(){ v = uv; vec4 m = modelViewMatrix * instanceMatrix * vec4(position, 1.); d = -m.z; gl_Position = projectionMatrix * m; }`,
     fragmentShader: `varying vec2 v; varying float d; uniform float time; uniform vec3 c;
-      void main(){ float x = 1. - abs(v.x * 2. - 1.); gl_FragColor = vec4(c * x * x * smoothstep(0., .3, v.y) * smoothstep(1., .55, v.y) * .16 * (.8 + .2 * sin(time * .7 + v.x * 9.)) * smoothstep(4., 22., d) * smoothstep(150., 60., d), 1.); }`,
+      void main(){ float x = 1. - abs(v.x * 2. - 1.); gl_FragColor = vec4(c * x * x * smoothstep(0., .3, v.y) * smoothstep(1., .55, v.y) * .07 * (.8 + .2 * sin(time * .7 + v.x * 9.)) * smoothstep(4., 22., d) * smoothstep(150., 60., d), 1.);${FINISH} }`,
   }), rays.length);
   const o = new THREE.Object3D(), up = new THREE.Vector3(0, 1, 0), tilt = new THREE.Quaternion().setFromUnitVectors(up, new THREE.Vector3(sun.x, Math.max(0.9, sun.y), sun.z).normalize());
   const across = new THREE.Quaternion().setFromAxisAngle(up, Math.atan2(sun.x, sun.z) + Math.PI / 2);
@@ -252,8 +247,8 @@ export function driftingFlakes(clock, { count, colors, size, fall, sway, round =
       void main(){ vec3 b = vec3(70., 30., 70.), q = position; float k = position.x * 7. + position.z; q.y -= time * fall * (.7 + .3 * sin(k)); q.xz += sway * vec2(sin(time * .9 + k), cos(time * .7 + k * 1.3));
         q = mod(q - cameraPosition + b * .5, b) - b * .5 + cameraPosition; vec4 m = viewMatrix * vec4(q, 1.); vC = aColor; vR = time * 2.5 + k; vA = smoothstep(35., 22., -m.z) * smoothstep(1.5, 4., -m.z);
         gl_Position = projectionMatrix * m; gl_PointSize = size * scale / max(-m.z, 1.); }`,
-    fragmentShader: round ? `varying vec3 vC; varying float vA; void main(){ float r = length(gl_PointCoord - .5) * 2.; if (r > 1.) discard; gl_FragColor = vec4(vC, vA * (.25 + .75 * smoothstep(.55, .95, r) + smoothstep(.3, .0, length(gl_PointCoord - vec2(.35)))));  }`
-      : `varying vec3 vC; varying float vA, vR; void main(){ vec2 p = gl_PointCoord - .5; p = mat2(cos(vR), -sin(vR), sin(vR), cos(vR)) * p; p.y *= 1.4 + sin(vR * 1.3) * .7; if (length(p) > .42) discard; gl_FragColor = vec4(vC, vA); }`,
+    fragmentShader: round ? `varying vec3 vC; varying float vA; void main(){ float r = length(gl_PointCoord - .5) * 2.; if (r > 1.) discard; gl_FragColor = vec4(vC, vA * (.25 + .75 * smoothstep(.55, .95, r) + smoothstep(.3, .0, length(gl_PointCoord - vec2(.35)))));${FINISH} }`
+      : `varying vec3 vC; varying float vA, vR; void main(){ vec2 p = gl_PointCoord - .5; p = mat2(cos(vR), -sin(vR), sin(vR), cos(vR)) * p; p.y *= 1.4 + sin(vR * 1.3) * .7; if (length(p) > .42) discard; gl_FragColor = vec4(vC, vA);${FINISH} }`,
   }));
   p.frustumCulled = false;
   return p;

@@ -1,0 +1,64 @@
+// src/games/fingerfarben/shared.ts — Was Server und Browser gemeinsam kennen
+/** Alle Geräte malen auf demselben gedachten Blatt, darum sieht das Bild überall gleich aus */
+export const W = 1600, H = 1200;
+
+export const COLORS = ["#e5322d", "#ff8a1f", "#ffd21f", "#9bd32c", "#23964a", "#1fb8b0", "#2f7de0", "#5b3fc4", "#f56bb0", "#8a5230", "#f4bd94", "#2b2b33"];
+/** Farbe wandert mit dem Strich durch den Regenbogen */
+export const RAINBOW = COLORS.length;
+export const SIZES = [26, 60, 120];
+export const TEXTURES = ["Glatt", "Wachsmalstift", "Glitzer", "Punkte", "Streifen", "Sterne", "Herzen", "Karo", "Wellen", "Fell", "Mauer", "Schuppen"];
+export const ERASER = TEXTURES.length;
+
+/** Blätter: Tablets auf demselben Blatt malen zusammen. Die Reihenfolge ist die der Auswahl. */
+export const SHEETS = ["leer", "leer-2", "bagger", "radlader", "kipper", "mischer", "kran", "walze", "traktor", "feuerwehr", "zug", "flugzeug", "rennwagen", "rennen", "polizei", "krankenwagen", "bus", "motorrad", "monstertruck", "muellauto", "gueterzug", "hubschrauber", "marienkaefer", "krake", "fisch", "schmetterling", "katze", "dino", "schildkroete", "pinguin", "eule", "roboter", "haus", "auto", "rakete", "boot", "blume", "eis", "schneemann", "formen"] as const;
+export type SheetId = (typeof SHEETS)[number];
+
+/** So viele Bewegungen gibt es beim Zauberstab. 0 = die typische des Bilds, der Rest passt auf alle. */
+export const VARIANTS = 6;
+
+/** Obergrenze für die Fläche eines Ausmalbilds */
+export const MAX_REGION = 60;
+/** Strich darf über alle Linien */
+export const FREE = -2;
+/** Nur unter den letzten Strichen lässt sich etwas zurücknehmen, ältere backt der Browser ins Bild ein */
+export const UNDO_WINDOW = 40;
+/** Zahlen (x und y einzeln gezählt) je Strich und je Blatt */
+export const MAX_STROKE = 20_000, MAX_SHEET = 400_000;
+
+export type Stroke = {
+  id: string;
+  tex: number;
+  color: number;
+  size: number;
+  /** Fläche des Ausmalbilds, in der der Strich bleibt; -1 = Hintergrund, FREE = überall */
+  region: number;
+  /** x, y, x, y … */
+  pts: number[];
+  done: boolean;
+};
+
+export type ServerMsg =
+  | { t: "sheet"; sheet: SheetId; strokes: Stroke[] }
+  | { t: "begin"; stroke: Stroke }
+  | { t: "more"; id: string; pts: number[] }
+  | { t: "end"; id: string }
+  | { t: "undo"; id: string }
+  | { t: "play"; on: boolean; variant: number }
+  | { t: "who"; count: Partial<Record<SheetId, number>> }
+  /** An ein Tablet, das allein malt: Fernseher schaut zu, bitte alles übertragen (oder damit aufhören) */
+  | { t: "mirror"; on: boolean }
+  | { t: "quit" };
+
+/** Was ein Tablet, das allein malt, an den Fernseher weiterreicht */
+export type MirrorMsg = Extract<ServerMsg, { t: "sheet" | "begin" | "more" | "end" | "undo" | "play" }>;
+
+export type ClientMsg =
+  | { t: "open"; sheet: SheetId }
+  | { t: "begin"; stroke: Stroke }
+  | { t: "more"; id: string; pts: number[] }
+  | { t: "end"; id: string }
+  | { t: "play"; on: boolean }
+  /** Malt allein. wand: gerade den Zauberstab benutzt */
+  | { t: "solo"; wand: boolean }
+  | { t: "mirror"; m: MirrorMsg }
+  | { t: "undo" } | { t: "clear" } | { t: "quit" };

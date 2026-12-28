@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <radialGradient id="felt" cx=".42" cy="0" r="1.1"><stop offset="0" stop-color="#23796a"/><stop offset=".5" stop-color="#14463d"/><stop offset="1" stop-color="#092722"/></radialGradient>
+    <radialGradient id="warm"><stop offset="0" stop-color="#f2b134" stop-opacity=".6"/><stop offset="1" stop-color="#f2b134" stop-opacity="0"/></radialGradient>
+    <radialGradient id="red"><stop offset="0" stop-color="#e4572e" stop-opacity=".6"/><stop offset="1" stop-color="#e4572e" stop-opacity="0"/></radialGradient>
+    <linearGradient id="a" x2=".7" y2="1"><stop offset="0" stop-color="#46ab95"/><stop offset="1" stop-color="#175347"/></linearGradient>
+    <linearGradient id="b" x2=".7" y2="1"><stop offset="0" stop-color="#f6c25a"/><stop offset="1" stop-color="#b96a1c"/></linearGradient>
+    <linearGradient id="c" x2=".7" y2="1"><stop offset="0" stop-color="#f0764f"/><stop offset="1" stop-color="#96301a"/></linearGradient>
+  </defs>
+  <rect width="1600" height="900" fill="url(#felt)"/>
+  <ellipse cx="1420" cy="120" rx="560" ry="400" fill="url(#warm)"/>
+  <ellipse cx="120" cy="800" rx="560" ry="420" fill="url(#red)"/>
+  <!-- Spielfigur -->
+  <g transform="translate(-40 330) rotate(-14 200 300) scale(14)" fill="url(#c)"><circle cx="15.5" cy="9" r="8"/><path d="M10 16h11c0 8 3 12 6 16H4c3-4 6-8 6-16Z"/><rect x="2" y="32" width="27" height="7" rx="3"/></g>
+  <!-- Würfel -->
+  <g transform="translate(1190 560) rotate(18 170 170)"><rect width="340" height="340" rx="66" fill="url(#a)"/><g fill="#0b2f29"><circle cx="88" cy="88" r="32"/><circle cx="252" cy="88" r="32"/><circle cx="170" cy="170" r="32"/><circle cx="88" cy="252" r="32"/><circle cx="252" cy="252" r="32"/></g></g>
+  <!-- Spielsteine -->
+  <g fill="none" stroke-width="52"><circle cx="1330" cy="90" r="150" stroke="url(#b)"/><circle cx="700" cy="860" r="130" stroke="url(#a)"/><circle cx="560" cy="70" r="92" stroke="url(#a)" stroke-width="38"/></g>
+</svg>

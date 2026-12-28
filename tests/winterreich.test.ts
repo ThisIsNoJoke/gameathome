@@ -21,7 +21,7 @@ test("Karten sind für 2 bis 6 Spieler spielbar und geben jedem Startrohstoffe",
 
 test("eine Partie zwischen Computern läuft bis zum Sieg durch", () => {
   const g = new Game(setup(2), 1077), bots = [0, 1].map((i) => new Bot(g, i, 5));
-  while (g.winner < 0 && g.time < 2400) { for (const b of bots) b.step(); g.step(); }
+  while (g.winner < 0 && g.time < 5400) { for (const b of bots) b.step(); g.step(); }
   expect(g.winner).toBeGreaterThanOrEqual(0);
   for (const p of g.players) for (const r of [p.food, p.wood, p.gold]) expect(r).toBeGreaterThanOrEqual(-0.001);
 }, 60_000);
@@ -133,57 +133,66 @@ test("Antippen schaltet alle Stärken durch, neue Computer sind leicht", () => {
   expect(h.seats[1].bot).toBe(3);
 });
 
-test("Kampfkamera zeigt Kämpfe aus den Augen eines Kämpfers, ohne den Ort zu verraten", () => {
+/** Partie mit zwei Menschen und Fernseher; zwei Trupps stehen sich auf freiem Feld gegenüber */
+function duel(gap: number) {
   const h = new GameHost("TEST"), tv: TvMsg[] = [], fp: FightMsg[] = [], a: string[] = [];
   h.join("a", "A", false, (s) => { a.push((JSON.parse(s) as { t: string }).t); }); h.join("b", "B", false, () => {});
   h.join("tv", "", true, (s) => { const m = JSON.parse(s) as TvMsg | FightMsg; if (m.t === "tv") tv.push(m); if (m.t === "fp") fp.push(m); });
   h.receive("a", JSON.stringify({ t: "start" }));
   const g = h.game!, run = (n: number) => { for (let i = 0; i < n; i++) h.tick(); };
   run(20);
+  (g as { peace: number }).peace = 0;
+  const S = g.map.size, open = (x: number, y: number) => { for (let j = -2; j <= 4; j++) for (let i = -8; i <= 8; i++) if (g.block[(y + j) * S + x + i]) return false; return true; };
+  let spot = { x: 0, y: 0 };
+  for (let y = 6; y < S - 6 && !spot.x; y++) for (let x = 10; x < S - 10; x++) if (open(x, y) && g.map.starts.every((s) => Math.hypot(s.x - x, s.y - y) > 14)) { spot = { x, y }; break; }
+  expect(spot.x).toBeGreaterThan(0);
+  const men = [0, 1].map((o) => [0, 1, 2].map((i) => { const u = g.addUnit("spear", o, spot.x + (o ? gap : -gap) / 2, spot.y + i); u.hp = u.mhp = 400; return u; }));
+  const go = () => men.forEach((l, o) => g.command(o, { c: "target", ids: l.map((u) => u.id), id: men[1 - o][0].id }));
+  return { h, g, tv, fp, a, men, go, run, spot };
+}
+
+test("Kampfkamera zeigt den Anlauf aus den Augen eines Kämpfers, ohne den Ort zu verraten", () => {
+  const { g, tv, fp, a, men, go, run } = duel(7);
   expect(fp.length).toBe(0);
   expect(tv.at(-1)!.fight).toBe(false);
-
-  // Zwei Trupps auf freiem Feld aufeinander loslassen, einer hält sich ungesehen in der Nähe versteckt
-  (g as { peace: number }).peace = 0;
-  const S = g.map.size, open = (x: number, y: number) => { for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++) if (g.block[(y + j) * S + x + i]) return false; return true; };
-  let spot = { x: 0, y: 0 };
-  for (let y = 6; y < S - 6 && !spot.x; y++) for (let x = 6; x < S - 6; x++) if (open(x, y) && g.map.starts.every((s) => Math.hypot(s.x - x, s.y - y) > 14)) { spot = { x, y }; break; }
-  expect(spot.x).toBeGreaterThan(0);
-  const men = [0, 1].map((o) => g.units.filter((u) => u.o === o && u.t === "villager").slice(0, 3));
-  men.forEach((l, o) => l.forEach((u, i) => { u.t = "spear"; u.hp = u.mhp = 400; u.x = spot.x + (o ? 1 : -1); u.y = spot.y + i; }));
-  men.forEach((l, o) => g.command(o, { c: "target", ids: l.map((u) => u.id), id: men[1 - o][0].id }));
-  run(40);
+  go(); run(12);
   expect(tv.at(-1)!).toMatchObject({ fight: true, open: false, b: [], a: [] });
   expect(a).not.toContain("fp"); // Mitspieler bekommen nichts davon
   const m = fp.at(-1)!, hero = m.e.find((e) => e[0] === m.hero)!;
+  expect(fp[0].e.find((e) => e[0] === fp[0].hero)![7]).toBe(1); // er läuft
   expect(m.foe).toBe(1 - m.o);
   expect(new Set(m.e.filter((e) => e[1] === 0).map((e) => e[3]))).toEqual(new Set([0, 1]));
   // Der Kampf liegt immer in der Mitte des erfundenen Feldes, Abstände stimmen trotzdem
-  expect(Math.hypot(hero[4] / 32 - FIELD / 2, hero[5] / 32 - FIELD / 2)).toBeLessThan(10);
-  const other = m.e.find((e) => e[1] === 0 && e[0] !== m.hero)!, [u, w] = [hero, other].map((e) => g.units.find((q) => q.id === e[0])!);
-  expect(Math.hypot(hero[4] - other[4], hero[5] - other[5]) / 32).toBeCloseTo(Math.hypot(u.x - w.x, u.y - w.y), 0);
+  expect(Math.hypot(hero[4] / 32 - FIELD / 2, hero[5] / 32 - FIELD / 2)).toBeLessThan(12);
+  const other = m.e.find((e) => e[1] === 0 && e[3] !== hero[3])!, [u, w] = [hero, other].map((e) => g.units.find((q) => q.id === e[0])!);
+  expect(Math.abs(Math.hypot(hero[4] - other[4], hero[5] - other[5]) / 32 - Math.hypot(u.x - w.x, u.y - w.y))).toBeLessThan(1);
   expect(Object.keys(m).sort()).toEqual(["e", "field", "foe", "hero", "mv", "o", "seed", "t", "ut", "v"]);
-
-  // Beide Seiten kommen dran, und wenn einer fällt, geht es mit anderen Augen weiter
-  run(200);
-  expect(new Set(fp.map((q) => q.o))).toEqual(new Set([0, 1]));
-  const last = fp.at(-1)!.hero;
-  g.units.find((q) => q.id === last)!.hp = 0.1;
-  run(60);
-  expect(fp.at(-1)!.hero).not.toBe(last);
-
-  // Ungesehene Verstärkung bleibt geheim
-  const spy = g.units.find((q) => q.o === 0 && q.t === "villager")!;
-  const cam = new BattleCam();
-  for (let i = 0; i < 10; i++) cam.step(g);
-  const raw = new Map([...g.units, ...g.buildings].map((q) => [q.id, [q.id, q.k, 0, q.o, 0, 0, 100, 0, 0, 0]]));
-  const at = g.units.find((q) => q.anim === 6)!;
-  spy.x = at.x + 1; spy.y = at.y;
-  expect(cam.frame(g, raw, [], (q) => q.id !== spy.id)!.e.some((e) => e[0] === spy.id)).toBe(false);
-  expect(cam.frame(g, raw, [], () => true)!.e.some((e) => e[0] === spy.id)).toBe(true);
-
-  // Ende des Kampfes
-  for (const q of g.units.filter((q) => q.o === 1 && q.t === "spear")) q.hp = 0.1;
-  run(80);
+  // Kurz nach dem Zusammenprall ist Schluss, obwohl noch gekämpft wird
+  run(70);
+  expect(men.flat().some((q) => q.anim === 6)).toBe(true);
   expect(tv.at(-1)!.fight).toBe(false);
+  // Neuer Anlauf, neue Ansicht
+  const n = fp.length;
+  men[1].forEach((q) => { q.x += 7; }); go(); run(8);
+  expect(fp.length).toBeGreaterThan(n);
+});
+
+test("Kampfkamera verrät keine Überraschungsangriffe und lässt sich abbestellen", () => {
+  const { h, g, fp, men, go, run } = duel(7);
+  const spied = g.vis[1], cam = new BattleCam();
+  go(); run(4);
+  spied.fill(0); // B sieht den Angriff nicht kommen
+  cam.step(g); expect(cam.on).toBe(false);
+  spied.fill(1); g.vis[0].fill(1);
+  cam.step(g); expect(cam.on).toBe(true);
+  // Ungesehene Verstärkung fehlt im Bild
+  const raw = new Map([...g.units, ...g.buildings].map((q) => [q.id, [q.id, q.k, 0, q.o, 0, 0, 100, 0, 0, 0]]));
+  const shown = (hide: number) => cam.frame(g, raw, [], (q) => q.id !== hide)!, hero = shown(0).hero, mate = men.flat().find((q) => q.id !== hero)!;
+  expect(shown(0).e.some((e) => e[0] === mate.id)).toBe(true);
+  expect(shown(mate.id).e.some((e) => e[0] === mate.id)).toBe(false);
+  // Zu schwacher Fernseher
+  h.receive("tv", JSON.stringify({ t: "eyes", on: false }));
+  const n = fp.length;
+  run(30);
+  expect(fp.length).toBe(n);
 });

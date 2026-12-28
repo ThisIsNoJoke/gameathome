@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#14463d" />
   <title>Spieleabend</title>
   <link rel="stylesheet" href="/start/start.css" />
 </head>
@@ -10,22 +11,20 @@
   <div class="table">
     <header>
       <h1>Spieleabend</h1>
-      <nav id="sessions" aria-label="Sessions"></nav>
-      <button class="quiet" id="new" type="button">Neue Session</button>
     </header>
-    <section class="ticket">
+    <section class="ticket glass">
       <h2>Scannen und mitspielen</h2>
       <div id="qr"></div>
       <p id="url"></p>
       <div id="ips"></div>
       <small id="hint"></small>
-      <a class="btn main" id="here">Auf diesem Gerät mitspielen</a>
+      <a class="btn main" id="here" href="/join">Auf diesem Gerät mitspielen</a>
     </section>
     <section class="vote">
       <h2 id="status" aria-live="polite"></h2>
       <div id="games"></div>
     </section>
-    <ul id="people"></ul>
+    <ul id="people" class="glass"></ul>
   </div>
   <div id="reveal" hidden></div>
   <div id="net" hidden>Verbindung weg, verbinde neu…</div>

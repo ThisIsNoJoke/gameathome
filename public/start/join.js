@@ -1,15 +1,16 @@
 // GEMEINSAM (Branch "basis"): Beitritt und Abstimmung am Handy
 import { connect, drawGames, el, gameUrl, pawn, publicBase, randomId, showReveal, store } from "./common.js";
 
-const code = location.pathname.split("/").pop().toUpperCase();
 const given = new URLSearchParams(location.search).get("p");
 // Der QR-Code ist für alle gleich, hier wird daraus der persönliche Link
 const pid = /^[a-zA-Z0-9_-]{8,24}$/.test(given ?? "") ? given : store.get("partyPid") ?? randomId();
 if (!given) store.set("partyPid", pid);
-history.replaceState(null, "", `/join/${code}?p=${pid}`);
+history.replaceState(null, "", `/join?p=${pid}`);
 
 let name = given && given !== store.get("partyPid") ? "" : store.get("partyName") ?? "";
 let state = null, link = null;
+/** Gerade erst mit Namen dazugekommen: Läuft schon ein Spiel, geht es ohne Umweg hinein */
+let arriving = false;
 
 function askName(value = "") {
   el("room").hidden = true;
@@ -21,6 +22,7 @@ el("hello").onsubmit = (e) => {
   e.preventDefault();
   name = el("name").value.trim().slice(0, 14);
   if (!name) return;
+  arriving = !state;
   if (pid === store.get("partyPid")) store.set("partyName", name);
   start();
 };
@@ -39,19 +41,19 @@ function start() {
   link?.stop();
   state = null;
   el("hello").hidden = true;
-  link = connect(() => ({ room: code, pid, name }), (m) => {
+  link = connect(() => ({ pid, name }), (m) => {
     if (m.t === "name") { link.stop(); askName(); return; }
     if (m.t !== "state") {
       link.stop();
       el("room").hidden = false;
-      el("title").textContent = m.t === "full" ? "Diese Session ist voll" : "Diese Session gibt es nicht mehr";
+      el("title").textContent = "Die Runde ist voll";
       return;
     }
     const before = state?.phase ?? null;
     state = m;
     const me = m.members[m.you];
     name = me.name;
-    if (m.phase === "playing" && before && before !== "playing") { location.href = gameUrl(m, { pid, name }); return; }
+    if (m.phase === "playing" && (before ? before !== "playing" : arriving)) { location.href = gameUrl(m, { pid, name }); return; }
     el("room").hidden = false;
     el("me").replaceChildren(pawn(me), ` ${me.name}`);
     el("title").textContent = m.phase === "playing" ? `Gerade läuft ${m.game.title}` : "Was spielen wir?";
@@ -63,6 +65,7 @@ function start() {
     if (m.phase === "playing") { el("back").href = gameUrl(m, { pid, name }); el("back").textContent = "Mitspielen"; }
     const here = m.members.filter((q) => q.on), alone = here.length < 2;
     el("go").hidden = !(m.phase === "playing" ? !me.again : m.phase === "vote" && here.every((q) => q.vote));
+    el("go").classList.toggle("main", m.phase !== "playing"); // im laufenden Spiel ist "Mitspielen" die Hauptsache
     el("go").textContent = m.phase === "playing" ? "Neues Spiel wählen" : alone ? "Allein starten" : "Sofort starten";
     el("go").onclick = () => link.send({ t: m.phase === "playing" ? "again" : "go" });
     if (m.phase === "playing" && me.again) el("status").textContent = `${here.filter((q) => q.again).length} von ${m.need} nötigen Stimmen für ein neues Spiel`;
@@ -73,7 +76,7 @@ el("rename").onclick = () => { link.stop(); askName(name); };
 el("copy").onclick = async () => {
   const info = await fetch("/api/info").then((r) => r.json()).catch(() => null);
   const t = document.createElement("textarea"); // navigator.clipboard braucht HTTPS
-  t.value = `${publicBase(info)}/join/${code}?p=${pid}`;
+  t.value = `${publicBase(info)}/join?p=${pid}`;
   document.body.append(t);
   t.select();
   const ok = document.execCommand("copy");

@@ -122,7 +122,8 @@ export class KartGame {
         fin: k.finishTick === null ? null : r2(k.finishTick / KART_TICK_RATE),
       })),
       taken: s.sparkBack.flatMap((back, i) => (back > s.tick ? [i] : [])),
-      traps: s.traps.map((t) => ({ id: t.id, x: r2(t.x), y: r2(t.y), z: r2(t.z) })),
+      traps: s.traps.map((t) => ({ id: t.id, x: r2(t.x), y: r2(t.y), z: r2(t.z), ...(t.oil ? { s: r2(t.oil.s), d: r2(t.oil.d) } : {}) })),
+      shots: s.shots.map((t) => ({ id: t.id, x: r2(t.x), y: r2(t.y), z: r2(t.z), h: r2(t.h), c: s.karts.get(t.owner)?.color })),
       events: s.events,
     });
   }
@@ -150,6 +151,9 @@ export class KartGame {
       lvl: driftLevel(k),
       v: Math.round(Math.abs(k.v)),
       boost: k.boost > 0,
+      air: k.air,
+      drift: k.drift !== 0,
+      ride: s.track.theme === "hof" ? "tractor" : "car", // Fahrgeräusch, passend zu THEMES in client/world.js
       fin: k.finishTick !== null,
       points: k.points,
       events: mine,
@@ -162,7 +166,7 @@ type Room = {
   game: KartGame;
   screens: Set<Conn>;
   pads: Map<string, Conn>;
-  /** Spieler ohne Verbindung und seit wann; ihr Schlitten fährt solange automatisch */
+  /** Spieler ohne Verbindung und seit wann; ihr Fahrzeug fährt solange automatisch */
   away: Map<string, number>;
   emptySince: number;
 };
