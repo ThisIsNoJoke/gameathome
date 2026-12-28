@@ -1,10 +1,14 @@
 // tests/zappelbude.test.ts
 import { afterEach, expect, setSystemTime, test } from "bun:test";
+import { X509Certificate, createPrivateKey } from "node:crypto";
 import type { Conn } from "../src/games/types";
 import { choreograph, judge, MAX_POINTS, MOVE, tapTempo, worth, type Gesture } from "../src/games/zappelbude/choreo";
 import { findBeat } from "../src/games/zappelbude/client/beat";
 import { Shake, Swipe, type Hit } from "../src/games/zappelbude/client/motion";
 import { RATE, render } from "../src/games/zappelbude/client/synth";
+import { selfSigned } from "../src/games/zappelbude/cert";
+import { VideoClock } from "../src/games/zappelbude/client/video";
+import { videoId } from "../src/games/zappelbude/youtube";
 import { MOVES, poseAt } from "../src/games/zappelbude/moves";
 import game, { MAX_PLAYERS, type State } from "../src/games/zappelbude/server";
 import { parseMelody, SONGS } from "../src/games/zappelbude/songs";
@@ -174,4 +178,64 @@ test("Plätze: neunter Mensch wartet, Rückkehrer behält Punkte, verschwundene 
   expect(again.s.players[again.s.you].on).toBe(true);
   game.close(tv.c);
   expect([again.s.phase, again.s.song]).toEqual(["lobby", "zuckerwatte"]);
+});
+
+test("Zertifikat ohne openssl: gültig, selbst unterschrieben, passender Schlüssel", () => {
+  for (let i = 0; i < 20; i++) {
+    const { key, cert } = selfSigned(397), x = new X509Certificate(cert);
+    expect(x.verify(x.publicKey)).toBe(true);
+    expect(x.checkPrivateKey(createPrivateKey(key))).toBe(true);
+    expect(x.subjectAltName).toBe("DNS:gameathome.local");
+    expect(x.ca).toBe(false);
+    expect(new Date(x.validTo).getTime()).toBeGreaterThan(Date.now() + 390 * 24 * 3600_000);
+  }
+});
+
+test("YouTube-Links: alle üblichen Formen, nichts Fremdes", () => {
+  const id = "abcDEF_-123";
+  for (const l of [id, `https://youtu.be/${id}?si=xyz`, `https://www.youtube.com/watch?v=${id}&t=10s`, `https://m.youtube.com/watch?app=desktop&v=${id}`, `https://music.youtube.com/watch?v=${id}`, `youtube.com/shorts/${id}`, `Tolles Lied https://youtu.be/${id}`]) expect(videoId(l)).toBe(id);
+  for (const l of ["", "hallo", "https://example.com/watch?v=" + id, `https://youtube.com.boese.de/watch?v=${id}`, "https://youtu.be/kurz", "https://www.youtube.com/playlist?list=PL1"]) expect(videoId(l)).toBeNull();
+});
+
+test("Videouhr: genau trotz seltener, verspäteter Meldungen; merkt Stillstand", () => {
+  const c = new VideoClock(), lag = [60, 5, 90, 20, 40, 110, 8, 70];
+  let zero: number | null = null, shown = 0;
+  for (let t = 0; t < 3000; t += 40) { const k = Math.floor(t / 250); if (t % 250 >= lag[k % 8]) shown = k * 0.25; zero = c.sample(10_000 + t, shown, true); }
+  expect(Math.abs(zero! - 10_000)).toBeLessThan(50);
+  for (let t = 3000; t < 4200; t += 40) zero = c.sample(10_000 + t, shown, true);
+  expect(zero).toBeNull();
+});
+
+test("YouTube: klopfen, merken, bei Werbung warten, danach am Video weitertanzen", () => {
+  let now = 1_800_000_000_000;
+  setSystemTime(now);
+  const a = device("ZAP4", "anna"), tv = device("ZAP4", "tv-1", true), id = "abcDEF_-123";
+  const go = (ms: number) => { now += ms; setSystemTime(now); };
+  let zero = 0;
+  const clock = () => tv.send({ t: "clock", playing: true, at: now, pos: (now - zero) / 1000, duration: 200 });
+  tv.send({ t: "audio", on: true });
+  a.send({ t: "yt", v: "javascript:x" }); expect(a.s.yt).toBeNull();
+  a.send({ t: "yt", v: id }); expect([a.s.song, a.s.yt!.id]).toEqual(["youtube", id]);
+  a.send({ t: "start" }); expect(a.s.phase).toBe("lobby"); // noch nicht geladen
+  tv.send({ t: "ytinfo", id, title: "Lied" });
+  a.send({ t: "start" }); expect(a.s.phase).toBe("tap");
+  a.send({ t: "tap", at: now }); expect(a.s.taps).toBe(0); // Video läuft noch nicht
+  zero = now; go(3000);
+  for (let i = 0; i < 16; i++) { clock(); a.send({ t: "tap", at: now }); go(500); }
+  expect([a.s.phase, a.s.run!.bpm, a.s.run!.bars.length]).toEqual(["play", 120, 64]);
+  expect(a.s.yt!.first).toBeCloseTo(1, 3);
+  const pos = (a.s.run!.startAt - zero) / 1000;
+  go(5000); clock(); tv.send({ t: "clock", playing: false, ended: false });
+  expect(a.s.run!.paused).toBe(now);
+  go(20_000); game.tick(); zero += 20_000; clock();
+  expect(a.s.run!.paused).toBeUndefined();
+  expect((a.s.run!.startAt - zero) / 1000).toBeCloseTo(pos, 3);
+  go(3500); game.tick(); expect(a.s.run!.paused).toBe(now); // Bühne schweigt
+  a.send({ t: "lobby" }); a.send({ t: "start" }); expect(a.s.phase).toBe("load"); // Takt ist gemerkt
+  zero = now; go(1500); clock();
+  expect(a.s.phase).toBe("play");
+  expect((((a.s.run!.startAt - zero) / 1000 - 1) % 2 + 2) % 2).toBeCloseTo(0, 3);
+  tv.send({ t: "clock", playing: false, ended: true }); expect(a.s.phase).toBe("result");
+  a.send({ t: "lobby" }); a.send({ t: "retap" }); tv.send({ t: "ytinfo", id, error: "gesperrt" }); a.send({ t: "start" });
+  expect([a.s.phase, a.s.error, a.s.yt!.bpm]).toEqual(["lobby", "gesperrt", null]);
 });

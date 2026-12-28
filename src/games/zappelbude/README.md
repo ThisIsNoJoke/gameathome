@@ -19,6 +19,7 @@ Wattilda, Rudi, Sepp, Locke und Juna. „Je nach Lied“ nimmt die passende Figu
 |---|---|
 | Zuckerwatte, Autoscooter, Karussellpolka, Geisterbahn | Eigene Lieder, werden auf der Bühne berechnet, ohne Internet |
 | Eigene Musikdatei | Datei auf dem Bühnengerät auswählen. Tempo und Takt werden dort erkannt, die Datei verlässt das Gerät nicht. Liegt der Takt daneben, verschiebt ihn ein Knopf |
+| YouTube-Video | Link an Bühne oder Handy einfügen. Das Video läuft sichtbar neben der Figur, bei Werbung wartet der Tanz. Beim ersten Mal klopft ihr den Takt, die Bühne merkt ihn sich je Video. **Braucht als einzige Quelle Internet** am Bühnengerät |
 | Musik von woanders | Musik läuft in irgendeiner App oder im Radio. Wer leitet, klopft 16 Schläge mit, dann beginnt der Tanz |
 
 **Warum keine Anbindung an Spotify?** Die [Entwicklerregeln](https://developer.spotify.com/policy) verbieten, mit der
@@ -28,12 +29,12 @@ Schnittstelle Spiele zu bauen. Mit „Musik von woanders“ läuft die Musik in 
 
 Browser geben Bewegungssensoren nur auf HTTPS-Seiten frei. „Bewegung einschalten“ am Handy startet deshalb einen zweiten Zugang
 auf Port 3443 (`HTTPS_PORT`) mit einem selbst erzeugten Zertifikat. Der Browser warnt davor einmal je Handy. Das Zertifikat liegt
-in `~/.gameathome/tls/` und braucht `openssl` (Termux: `pkg install openssl-tool`). Klappt es nicht, wischt man im Takt mit dem
+in `~/.gameathome/tls/`, zusätzliche Programme braucht es nicht. Klappt es nicht, wischt man im Takt mit dem
 Daumen, die Punkte sind dieselben.
 
 ## Aufbau
 
-- `moves.ts` Schritte und Haltungen, `choreo.ts` Tanz und Wertung, `songs.ts` Noten, `server.ts` Ablauf, `https.ts` zweiter Zugang
-- `client/stage.ts` Bühne, `client/phone.ts` Handy, `client/dancer.ts` Figuren, `client/synth.ts` Klang, `client/beat.ts` Takterkennung, `client/motion.ts` Gesten
+- `moves.ts` Schritte und Haltungen, `choreo.ts` Tanz und Wertung, `songs.ts` Noten, `server.ts` Ablauf, `https.ts` und `cert.ts` zweiter Zugang
+- `client/stage.ts` Bühne, `client/phone.ts` Handy, `client/dancer.ts` Figuren, `client/synth.ts` Klang, `client/beat.ts` Takterkennung, `client/video.ts` YouTube, `client/motion.ts` Gesten
 
 Neuer Schritt: in `moves.ts` Haltungen je Schlag eintragen, dazu `hits` (gewertete Schläge) und `axis` (Richtung). Mehr ist nicht nötig.
