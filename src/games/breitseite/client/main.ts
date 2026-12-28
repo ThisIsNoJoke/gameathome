@@ -334,7 +334,7 @@ class SeaView implements View<Snap> {
     // Ist ohnehin fast alles zu sehen, stört die kleine Karte nur
     this.chart.w = 0;
     if (own && this.scale > this.fit * 1.4) { const w = Math.min(132, area.w * 0.3); this.chart = { x: area.x + 10, y: area.y + 66, w, h: (w * this.m.h) / this.m.w }; this.map(g, this.chart.x, this.chart.y, w, b); }
-    this.news.forEach((n, k) => { n.left -= dt; g.globalAlpha = Math.max(0, Math.min(1, n.left)); tag(g, n.text, area.x + area.w / 2, own ? area.h - 18 - (this.news.length - 1 - k) * 22 : 66 + k * 32, own ? Math.min(15, area.w / 26) : 24, shade(n.color.startsWith("#") && n.color.length === 7 ? n.color : "#ffffff", 0.35)); });
+    this.news.forEach((n, k) => { n.left -= dt; g.globalAlpha = Math.max(0, Math.min(1, n.left)); tag(g, n.text, area.x + area.w / 2, own ? area.h - 18 - (this.news.length - 1 - k) * 22 : 66 + k * 32, own ? Math.min(15, (area.w * 1.7) / n.text.length) : 24, shade(n.color.startsWith("#") && n.color.length === 7 ? n.color : "#ffffff", 0.35)); });
     g.globalAlpha = 1; this.news = this.news.filter((n) => n.left > 0);
     const cy = area.y + area.h * 0.4, size = Math.min(84, area.w * 0.17);
     if (b.tm < 0) { tag(g, String(Math.max(1, Math.ceil(-b.tm))), area.x + area.w / 2, cy, size * (1 + (-b.tm % 1) * 0.4), "#ffd977", FONT); if (me) tag(g, `Du segelst für ${TEAM[this.team(l.you)].name}`, area.x + area.w / 2, cy - size, Math.max(15, size * 0.32), this.color(l.you), FONT); }
