@@ -415,10 +415,10 @@ export function startTv(room: string, pid: string): void {
   let storm = 0, chartAt = 0;
   function dragon(o: StateMsg["be"][number], p: StateMsg["be"][number], t: number, dt: number, now: number, sec: number): void {
     const x = mix(o[2], p[2], t), y = mix(o[3], p[3], t), air = Math.max(0, mix(o[7], p[7], t)), breath = p[6] === 3, q = track(beasts, p[0], x, y, p[4], p[6], dt, now, 1.6), up = smooth(air * 1.6);
-    const bite = p[6] === 1 ? Math.min(1, (now - q.since) / 700) : breath ? 0.12 + Math.sin(sec * 30) * 0.02 : 0, lift = air * 4.4 + (air > 0.5 ? Math.sin(sec * 5.5 - 0.8) * 0.18 : 0), S = 1.15;
+    const bite = p[6] === 1 ? Math.min(1, (now - q.since) / 700) : breath ? 0.5 * Math.min(1, (now - q.since) / 450) : 0, lift = air * 4.4 + (air > 0.5 ? Math.sin(sec * 5.5 - 0.8) * 0.18 : 0), S = 1.15;
     scene.beast("dragon", x, y, q.dir, up > 0.02 ? sec * (p[7] < 1 ? 9 : 5.5) : sec * 1.2 + q.phase, up, bite, q.flash * 0.6, S, lift);
     // Frost aus dem Maul: am Boden als Strahl, sonst als kalter Hauch
-    const cx = Math.cos(q.dir), cz = Math.sin(q.dir), mx = x + cx * 3.2 * S, mz = y + cz * 3.2 * S, my = scene.height(x, y) + 2.55 * S + lift, power = breath ? smooth((now - q.since) / 1000) : 0;
+    const cx = Math.cos(q.dir), cz = Math.sin(q.dir), bend = -0.55 * up - (bite > 0 ? 0.8 * Math.sin(bite * Math.PI) * (1 - 0.6 * up) : 0), ahead = (0.8 + 1.4 * Math.cos(bend) - 1.35 * Math.sin(bend)) * S, mx = x + cx * ahead, mz = y + cz * ahead, my = scene.height(x, y) + (2 + 1.4 * Math.sin(bend) + 1.35 * Math.cos(bend)) * S + lift, power = breath ? smooth((now - q.since) / 1000) : 0;
     for (let n = dt * (breath ? 20 + power * 90 : 5) * (scene.lite ? 0.5 : 1); n > 0; n--) if (Math.random() < n) { const v = breath ? 3 + power * 9 : 0.6, w = q.dir + (Math.random() - 0.5) * (breath ? 0.35 : 1); scene.puff(mx, my, mz, { vx: Math.cos(w) * v, vz: Math.sin(w) * v, vy: breath ? -2.6 * power : -0.2, max: breath ? 0.75 : 0.9, size: 0.16, grow: breath ? 1.1 : 0.25, r: 0.66, g: 0.88, b: 1, a: breath ? 0.6 : 0.3 }); }
   }
 

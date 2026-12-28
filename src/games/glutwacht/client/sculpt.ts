@@ -89,6 +89,21 @@ export function sculpt(list: Muscle[], o: Opts): Skin {
   return out;
 }
 
+/** Wo ein Strahl aus dem Inneren die Haut trifft: Punkt und Richtung nach außen */
+export function surface(s: Skin, from: number[], dir: number[]): { p: V3; n: V3 } {
+  const l = Math.hypot(...dir), d = dir.map((v) => v / l), hit: { off: number; i: number }[] = [];
+  for (let i = 0; i < s.pos.length; i += 3) {
+    const v = [s.pos[i] - from[0], s.pos[i + 1] - from[1], s.pos[i + 2] - from[2]], t = v[0] * d[0] + v[1] * d[1] + v[2] * d[2];
+    if (t <= 0 || s.nrm[i] * d[0] + s.nrm[i + 1] * d[1] + s.nrm[i + 2] * d[2] < 0.1) continue;
+    hit.push({ off: Math.hypot(v[0] - d[0] * t, v[1] - d[1] * t, v[2] - d[2] * t), i });
+  }
+  hit.sort((a, b) => a.off - b.off);
+  let far = 0, w = 0; const n: V3 = [0, 0, 0];
+  for (const { off, i } of hit.slice(0, 5)) { const k = 1 / (off + 1e-3), t = (s.pos[i] - from[0]) * d[0] + (s.pos[i + 1] - from[1]) * d[1] + (s.pos[i + 2] - from[2]) * d[2]; far += t * k; w += k; for (let q = 0; q < 3; q++) n[q] += s.nrm[i + q] * k; }
+  const m = Math.hypot(...n) || 1;
+  return { p: [0, 1, 2].map((q) => from[q] + (d[q] * far) / w) as V3, n: n.map((v) => v / m) as V3 };
+}
+
 /** Kachelbare Struktur: R Haarstriche in Längsrichtung, G Schuppen */
 export function hideTexture(): THREE.DataTexture {
   const S = 128, fur = new Float32Array(S * S).fill(0.5), d = new Uint8Array(S * S * 4);
