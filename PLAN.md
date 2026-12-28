@@ -64,6 +64,11 @@ Sobald es spielbar ist, `ready: true` in `src/games/turbo-kartel/server.ts` setz
 - [x] Regeln, Begriffe in 20 Kategorien, Malen am Handy, Galerie, Tests
 - [ ] Probespiel auf echten Handys
 
+## Fingerfarben
+
+- [x] Malen mit allen Fingern, Muster, Ausmalbilder, mehrere Tablets, Kindersicherung, Tests
+- [ ] Probemalen auf echten Tablets, vor allem Vollbild und Gesten auf dem iPad
+
 ## Zappelbude
 
 - [x] Tanzschritte, Wertung, vier eigene Lieder, eigene Musikdateien mit Takterkennung, Takt klopfen für Musik von woanders

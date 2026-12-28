@@ -17,7 +17,7 @@ Spielseiten sind nur offen, solange genau diese Partie läuft. Alte Links, Lesez
 Wer länger als 10 Minuten weg war, landet ebenfalls dort. Zum Entwickeln öffnet `bun run dev` jedes Spiel direkt.
 
 Glutwacht, Turbo Kartel, Zappelbude und Orb Rush brauchen einen gemeinsamen Bildschirm mit offener Startseite. Das kann auch das Server-Handy sein. Winterreich, Kistenkracher,
-Querschläger und Malen und Raten laufen auch nur mit Handys, ein Fernseher zeigt dann zusätzlich das Spielfeld.
+Querschläger, Malen und Raten und Fingerfarben laufen auch nur mit Handys, ein Fernseher zeigt dann zusätzlich das Spielfeld.
 
 **Handys kommen nicht drauf?** Hängt der Server in mehreren Netzen (z. B. WLAN und Hotspot), auf der Startseite das richtige antippen.
 Eine feste Adresse geht mit `ADVERTISE_HOST=192.168.1.5 bun run start`.
@@ -33,6 +33,7 @@ Eine feste Adresse geht mit `ADVERTISE_HOST=192.168.1.5 bun run start`.
 | [Querschläger](src/games/querschlaeger/README.md) | Panzer in zwei Teams, Geschosse prallen ab, 5 Karten | 1 bis 8 | nein | `/g/querschlaeger/` |
 | [Malen und Raten](src/games/malen-raten/README.md) | Einer malt, die anderen tippen das Wort | 2 bis 12 | nein | `/g/malen-raten/` |
 | [Zappelbude](src/games/zappelbude/README.md) | Tanzen mit dem Handy in der Hand, auch zu eigener Musik | 1 bis 8 | ja | `/g/zappelbude/` |
+| [Fingerfarben](src/games/fingerfarben/README.md) | Für Kinder: mit allen Fingern malen und ausmalen, auf mehreren Tablets, mit Kindersicherung | ab 1 | nein | `/g/fingerfarben/` |
 | Orb Rush | 60 Sekunden Orbs sammeln | ab 1 | ja | `/tv` und `/pad` |
 
 In Kistenkracher und Querschläger füllen Computer die freien Plätze. Wer zuerst im Raum ist, stellt Karte, Stärke und Regeln ein und startet.
