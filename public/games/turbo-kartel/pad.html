@@ -49,6 +49,17 @@
     #head { font-size: 26px; font-weight: 900; font-style: italic; margin: 0; }
     @media (max-height: 460px) { #lobby { gap: 8px; max-width: 720px; } body.ready #head { display: none; } #setup > div { margin-bottom: 8px !important; } #go { padding: 9px; } .row button, input { padding-block: 8px; } }
     @media (orientation: portrait) { #race { grid-template-columns: 1fr; grid-template-rows: 1fr 1.2fr; } #steer { order: 2; } }
+    /* Tablets: Bedienung in Daumengröße in den unteren Ecken statt über die ganze Fläche; oben groß der Rennstand */
+    @media (min-width: 700px) and (min-height: 500px) {
+      #race { grid-template-columns: minmax(0, 400px) minmax(0, 400px); grid-template-rows: min(100%, 440px); justify-content: space-between; align-content: end; gap: 20px; padding: 0 14px 14px; }
+      #steer { order: 0; }
+      #knob { width: 104px; height: 104px; margin: -52px; }
+      #item svg { width: min(88px, 60%); }
+      #cells i { width: 16px; height: 36px; }
+      header { font-size: 20px; }
+      #info { font-size: clamp(32px, 5vw, 54px); }
+      #toast { font-size: 30px; }
+    }
   </style>
 </head>
 <body>
