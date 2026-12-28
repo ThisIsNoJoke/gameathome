@@ -32,7 +32,7 @@ export function startPad(pid: string, name: string): void {
     const pick = <T extends string>(key: string, list: Record<T, { label: string }>, now: T) => `<div class="pick">${(Object.keys(list) as T[]).map((k) => `<button data-set="${key}" data-v="${k}" aria-pressed="${k === now}">${list[k].label}</button>`).join("")}</div>`;
     $("#ui").innerHTML = `<section class="wait"><header><h1>${over ? (hand!.over === "won" ? "Geschafft!" : "Erloschen") : "Glutwacht"}</h1></header>
       ${full ? `<p>Hier sind schon alle acht Plätze belegt. Schau am Fernseher zu.</p>` : `
-      ${!l.screens ? `<p class="alert">Es fehlt noch der gemeinsame Bildschirm. Öffnet am Fernseher oder Laptop:<b>${esc(tvUrl.replace(/^https?:\/\//, ""))}</b></p>` : over ? `<p>${hand!.over === "won" ? "Der Urbär ist besiegt." : "Die Kälte war stärker. Gleich noch mal?"}</p>` : `<p>Schaut auf den Fernseher. Ihr spielt alle zusammen gegen die Wildnis.</p>`}
+      ${!l.screens ? `<p class="alert">Es fehlt noch der gemeinsame Bildschirm. Öffnet am Fernseher oder Laptop:<b>${esc(tvUrl.replace(/^https?:\/\//, ""))}</b></p>` : over ? `<p>${hand!.over === "won" ? "Der Drache ist besiegt." : "Die Kälte war stärker. Gleich noch mal?"}</p>` : `<p>Schaut auf den Fernseher. Ihr spielt alle zusammen gegen die Wildnis.</p>`}
       <ul class="folk">${l.people.map((p, i) => `<li class="${p.on ? "" : "off"}" style="--c:${COLORS[p.color]}">${i === l.you ? `<button data-do="color" aria-label="Andere Farbe wählen"></button>` : "<i></i>"}${esc(p.name)}</li>`).join("")}</ul>
       ${l.boss ? `<h2>Karte</h2>${pick("size", SIZES, l.size)}<h2>Winter</h2>${pick("mood", MOODS, l.mood)}<button class="go" data-do="start" ${l.screens ? "" : "disabled"}>${over ? "Noch mal" : "Aufbrechen"}</button>`
       : `<p class="soft">${esc(l.people.find((p) => p.on)?.name ?? "Jemand")} startet das Spiel.</p>`}`}</section>`;
@@ -105,7 +105,7 @@ export function startPad(pid: string, name: string): void {
   function stick(el: HTMLElement): void {
     let id = -1, ox = 0, oy = 0;
     const ring = el.querySelector("i")!, knob = el.querySelector("b")!, R = 54;
-    const put = (x: number, y: number) => { const r = el.getBoundingClientRect(); ring.style.translate = `${ox - r.left}px ${oy - r.top}px`; knob.style.translate = `${x - r.left}px ${y - r.top}px`; };
+    const put = (x: number, y: number) => { const r = el.getBoundingClientRect(); ring.style.transform = `translate(${ox - r.left}px, ${oy - r.top}px)`; knob.style.transform = `translate(${x - r.left}px, ${y - r.top}px)`; };
     el.addEventListener("pointerdown", (e) => { if (id >= 0) return; id = e.pointerId; try { el.setPointerCapture(id); } catch { /* schon weg */ } ox = e.clientX; oy = e.clientY; el.classList.add("on"); put(ox, oy); });
     el.addEventListener("pointermove", (e) => {
       if (e.pointerId !== id) return;
@@ -117,7 +117,7 @@ export function startPad(pid: string, name: string): void {
       ctl.x = dead ? 0 : dx / R; ctl.y = dead ? 0 : dy / R;
       push();
     });
-    const end = (e: PointerEvent) => { if (e.pointerId !== id) return; id = -1; el.classList.remove("on"); ring.style.translate = knob.style.translate = ""; ctl.x = ctl.y = 0; push(true); };
+    const end = (e: PointerEvent) => { if (e.pointerId !== id) return; id = -1; el.classList.remove("on"); ring.style.transform = knob.style.transform = ""; ctl.x = ctl.y = 0; push(true); };
     el.addEventListener("pointerup", end); el.addEventListener("pointercancel", end);
   }
   function hold(el: HTMLElement, key: "a" | "b"): void {
