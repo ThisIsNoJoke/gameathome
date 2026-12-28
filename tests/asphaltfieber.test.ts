@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import type { Conn } from "../src/games/types";
 import game from "../src/games/asphaltfieber/server";
 import { assist, botInput } from "../src/games/asphaltfieber/bots";
-import { Drive } from "../src/games/asphaltfieber/client/drive";
+import { Drive, Feed } from "../src/games/asphaltfieber/client/drive";
 import { makeCar, putOn, stepCars } from "../src/games/asphaltfieber/physics";
 import { COUNTDOWN, Race, type Snap } from "../src/games/asphaltfieber/race";
 import { CURB, getTrack, place, project, TRACKS } from "../src/games/asphaltfieber/track";
@@ -129,8 +129,17 @@ test("Wer weg ist, wird vertreten, und der neue Start beginnt bei null", () => {
   const a = conn("anna1"), tv = conn("tv123", true); game.open(tv); game.open(a);
   game.message(a, JSON.stringify({ t: "set", key: "track", v: "kap-brise" })); game.message(a, JSON.stringify({ t: "set", key: "laps", v: "1" })); game.message(a, JSON.stringify({ t: "start" }));
   const start = got.tv123.find((m) => m.t === "start"); expect(start.track).toBe("kap-brise"); expect(start.seats).toHaveLength(6);
-  game.tick(); const s = got.anna1.at(-1) as Snap & { t: string }; expect(s.t).toBe("s"); expect(s.c).toHaveLength(6); expect(s.n / 60).toBeLessThan(COUNTDOWN);
+  game.tick(); const first = got.anna1.at(-1); expect(first.t).toBe("s"); const s = first.s as Snap; expect(s.c).toHaveLength(6); expect(s.n / 60).toBeLessThan(COUNTDOWN);
   expect(JSON.stringify(s).length).toBeLessThan(1200);
+  // Genau der Weg am Handy: aus dem ersten Stand und den Änderungen wird immer ein vollständiger Stand
+  for (const who of ["anna1", "tv123"]) got[who] = got[who].slice(-1);
+  for (let i = 0; i < 5; i++) game.tick();
+  for (const who of ["anna1", "tv123"]) {
+    const feed = new Feed(), all = got[who].map((m) => feed.take(m)), drive = new Drive(getTrack("kap-brise"), 0, 6, () => {});
+    expect(got[who].slice(1).every((m) => m.t === "d")).toBe(true);
+    for (const x of all) { expect(x!.c).toHaveLength(6); expect(x!.c.every((c) => c.length === 18 && c.every(Number.isFinite))).toBe(true); expect(Array.isArray(x!.ev)).toBe(true); drive.snap(x!); }
+  }
+  expect(new Feed().take({ t: "d", d: {} })).toBeNull();
   game.close(a); game.close(tv);
 });
 

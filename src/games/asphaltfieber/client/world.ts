@@ -72,7 +72,7 @@ export async function makeWorld(t: Track, light: Light, detail: Detail): Promise
         float dist = length(vW - cameraPosition), sharp = 1. - smoothstep(12., 70., dist);
         float tone = mix(.052, .098, a.z) * (.78 + .5 * big.r); tone *= .82 + .32 * mid.g;
         // Gummi auf der Ideallinie, zwei Spuren, beim Bremsen dunkler
-        float q = d - vR.z, lane = exp(-q * q / 2.2), two = exp(-pow(abs(q) - .82, 2.) / .09); float rub = lane * .34 + two * (.16 + .4 * vR.w) * (.6 + .8 * mid.b);
+        float q = d - vR.z, q2 = abs(q) - .82, lane = exp(-q * q / 2.2), two = exp(-q2 * q2 / .09); float rub = lane * .34 + two * (.16 + .4 * vR.w) * (.6 + .8 * mid.b);
         tone *= 1. - clamp(rub, 0., .72);
         // Fugen und Flicken
         float seam = band(abs(d + .4), -.01, .018, w); tone *= 1. - .45 * seam;
@@ -91,7 +91,7 @@ export async function makeWorld(t: Track, light: Light, detail: Detail): Promise
         vec3 V = normalize(cameraPosition - vW), N = normalize(vN + vec3((a.x - .5), 0., (a.y - .5)) * 1.1 * sharp * (1. - out1 * .6));
         float sh = shadeAt(vW.xz), nl = max(0., dot(N, uSunDir));
         vec3 H = normalize(V + uSunDir); float nh = max(0., dot(N, H)), r2 = rough * rough, dd = nh * nh * (r2 * r2 - 1.) + 1., spec = r2 * r2 / (3.1416 * dd * dd);
-        float fr = .035 + .55 * pow(1. - max(0., dot(normalize(vN), V)), 5.);
+        float fr = .035 + .55 * pow(1. - clamp(dot(normalize(vN), V), 0., 1.), 5.);
         vec3 lit = col * (uSun * nl * sh * .3183 * 1.7 + uAmb * mix(.62, 1., sh));
         lit += uSun * spec * fr * nl * sh * .32 * gloss; vec3 rd = reflect(-V, normalize(mix(vN, N, .35))); rd.y = abs(rd.y) + .04; lit += skyTex(normalize(rd), 5.) * fr * .42 * gloss * mix(.45, 1., sh);
         gl_FragColor = vec4(mix(lit, vAir, vFog), 1.); ${FINISH} }` });
@@ -145,7 +145,7 @@ export async function makeWorld(t: Track, light: Light, detail: Detail): Promise
     const g = new THREE.PlaneGeometry(5200, 5200); g.rotateX(-Math.PI / 2); g.translate(1500, -7, cz);
     add(g, mat({ uniforms: { uT: clock }, vertexShader: `${PARS} varying vec3 vW; void main(){ vW = position; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }`, fragmentShader: `${PARS} varying vec3 vW; uniform float uT;
       void main(){ vec3 V = cameraPosition - vW; float dist = length(V); V /= dist; vec2 p = vW.xz; vec3 a = texture2D(uNoise, p / 38. + uT * .012).rgb, b = texture2D(uNoise, p.yx / 17. - uT * .02).rgb; vec2 w = (a.rg + b.rg - 1.) * .16 / (1. + dist * .0015);
-        vec3 N = normalize(vec3(w.x, 1., w.y)); float f = .02 + .98 * pow(1. - max(0., dot(N, V)), 5.); vec3 r = reflect(-V, N); r.y = abs(r.y);
+        vec3 N = normalize(vec3(w.x, 1., w.y)); float f = .02 + .98 * pow(1. - clamp(dot(N, V), 0., 1.), 5.); vec3 r = reflect(-V, N); r.y = abs(r.y);
         vec3 c = mix(vec3(.012, .05, .06), skyTex(r, 3.), min(f, .85)); c += uSun * pow(max(0., dot(normalize(V + uSunDir), N)), 420.) * 2.5; c += vec3(.5) * smoothstep(.71, .8, a.b * .55 + b.g * .5) * .35;
         gl_FragColor = vec4(mix(c, airColor(-V), 1. - exp(-dist * uFog * .8)), 1.); ${FINISH} }` }), -1);
   }
@@ -217,7 +217,7 @@ export async function makeWorld(t: Track, light: Light, detail: Detail): Promise
   const solidMat = mat({ side: THREE.DoubleSide, uniforms: { uMap: { value: tex } }, vertexShader: `${PARS}${VERT} attribute vec3 aCol, aS; varying vec3 vC, vS; void main(){ vW = position; vN = normal; vC = aCol; vS = aS; air(vW); gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }`,
     fragmentShader: `${PARS} varying vec3 vW, vN, vAir, vC, vS; varying float vFog; uniform sampler2D uMap;
       void main(){ vec3 V = normalize(cameraPosition - vW), N = normalize(vN); if (dot(N, V) < 0.) N = -N; vec3 c = vC; if (vS.x >= 0.) c = texture2D(uMap, vS.xy).rgb * .82;
-        float no = texture2D(uNoise, vec2(vW.x + vW.z, vW.y * 3.) / 9.).r; c *= .8 + .4 * no; float sh = mix(shadeAt(vW.xz), 1., clamp((vW.y - 6.) * .1, 0., 1.)), nl = max(0., dot(N, uSunDir)), f = (.05 + .6 * pow(1. - max(0., dot(N, V)), 5.)) * vS.z + .22 * vS.z * step(vS.x, -.5);
+        float no = texture2D(uNoise, vec2(vW.x + vW.z, vW.y * 3.) / 9.).r; c *= .8 + .4 * no; float sh = mix(shadeAt(vW.xz), 1., clamp((vW.y - 6.) * .1, 0., 1.)), nl = max(0., dot(N, uSunDir)), f = (.05 + .6 * pow(1. - clamp(dot(N, V), 0., 1.), 5.)) * vS.z + .22 * vS.z * step(vS.x, -.5);
         vec3 l = c * (uSun * nl * sh * .54 + mix(uGround * 1.4, uAmb, N.y * .5 + .5)) + skyTex(reflect(-V, N) * vec3(1., 1., 1.) + vec3(0., .12, 0.), 5.) * f * .5; gl_FragColor = vec4(mix(l, vAir, vFog), 1.); ${FINISH} }` });
   for (const [a, b] of solidParts) { const g = solid.geometry(a, b), q = compact(g); g.dispose(); add(q, solidMat); }
   // Lampen: leuchtende Scheiben, gesteuert über lamps

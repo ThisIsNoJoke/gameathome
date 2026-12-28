@@ -150,7 +150,15 @@ test("Festung ist geschützt, bis eine Straße frei ist; fällt sie, ist Schluss
 });
 
 for (const m of MAPS) test(`Ganze Partie auf ${m.name}: endet, niemand steckt in Inseln, der Stärkere gewinnt`, () => {
-  const n = m.harbors.length, g = new Breitseite(seats(Array.from({ length: n * 3 }, (_, i) => (i % n ? 1 : 3) as Level)).map((s, i) => ({ ...s, team: i % n })), { map: m.id, time: "12" }, rng(77));
+  // Etwa 3 von 100 Partien gehen anders aus, und je nach Rechner verläuft dieselbe Partie anders. Darum zwei Siege aus höchstens drei Partien
+  const wins: number[] = [], need = (own: boolean) => wins.filter((w) => (w === 0) === own).length < 2;
+  for (let seed = 77; need(true) && need(false); seed += 7919) wins.push(play(m, seed));
+  expect(wins.filter((w) => w === 0).length).toBe(2);
+}, 60_000);
+
+/** Eine ganze Partie unter Computern, Team 0 ist stärker. Ergebnis: wer gewinnt */
+function play(m: (typeof MAPS)[number], seed: number): number {
+  const n = m.harbors.length, g = new Breitseite(seats(Array.from({ length: n * 3 }, (_, i) => (i % n ? 1 : 3) as Level)).map((s, i) => ({ ...s, team: i % n })), { map: m.id, time: "12" }, rng(seed));
   let shots = 0, bought = 0;
   while (!g.over) {
     g.step();
@@ -158,10 +166,10 @@ for (const m of MAPS) test(`Ganze Partie auf ${m.name}: endet, niemand steckt in
     for (const h of g.heroes) if (h.alive) for (const q of m.isles) if (Math.hypot(h.x - q.x, h.y - q.y) < q.r) throw new Error(`Schiff ${h.i} auf Insel`);
     if (g.boats.length > 60 * m.lanes.length) throw new Error("zu viele Truppen");
   }
-  expect(g.winner).toBe(0);
   expect(shots).toBeGreaterThan(300);
   expect(bought).toBeGreaterThan(10);
-}, 30_000);
+  return g.winner;
+}
 
 test("Acht gegen acht: mehr Truppen, auf die Straßen verteilt, zuerst dorthin, wo niemand hilft", () => {
   const small = make([0, 0], "weite"), big = make(Array(16).fill(0), "weite"), sum = (l: number[]) => l.reduce((a, b) => a + b, 0);

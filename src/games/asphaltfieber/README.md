@@ -44,7 +44,11 @@ Grafikstufen, jede baut auf der vorigen auf:
 - **ultra**: die echte Umgebung spiegelt sich im Lack (Würfel, je Bild eine Seite), Verschattung in Ecken, Bewegungsunschärfe je Bildpunkt,
   dichte Wiese, bis 2,5 Mio. Bildpunkte. Starke Handys beginnen hier, alle anderen bei „hoch“
 
-Wird es zu langsam, sinkt zuerst die Auflösung, dann die Stufe. Geht der Grafikspeicher aus, lädt die Seite eine Stufe tiefer neu. Das Menü im Rennen zeigt Bilder pro Sekunde und Bildpunkte.
+Wird es zu langsam, sinkt zuerst die Auflösung, dann die Stufe. Eine selbst gewählte Stufe bleibt, dort ändert sich nur die Auflösung.
+Geht der Grafikspeicher aus oder bleibt das Bild in einer Stufe schwarz, geht es eine Stufe tiefer weiter. Das Menü im Rennen zeigt
+Bilder pro Sekunde, Bildpunkte, Stufe und Grafikchip.
+
+Stände kommen über `src/kit/rooms.ts` erst vollständig, dann nur als Änderung. `Feed` in `client/drive.ts` setzt sie zusammen.
 
 ## Herkunft der Bilder und Modelle
 
