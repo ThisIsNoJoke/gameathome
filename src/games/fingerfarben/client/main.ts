@@ -1,5 +1,7 @@
 // src/games/fingerfarben/client/main.ts — Malen mit allen Fingern, Verbindung und Werkzeuge
-import { COLORS, ERASER, H, LIVELY, RAINBOW, SHEETS, SIZES, TEXTURES, W, type ClientMsg, type ServerMsg, type SheetId, type Stroke } from "../shared";
+import { COLORS, ERASER, H, RAINBOW, SHEETS, SIZES, TEXTURES, W, type ClientMsg, type ServerMsg, type SheetId, type Stroke } from "../shared";
+import type { Conn } from "../../types";
+import { Room } from "../room";
 import { Alive } from "./alive";
 import { hold, lock, locked, unlock } from "./lock";
 import { outline, Paper } from "./paper";
@@ -20,6 +22,7 @@ const ICON = {
   wand: svg(`<path d="m4 20 10-10M12 8l4 4M17 2v4M15 4h4M20 10v4M18 12h4M8 3v3M6.500 4.500h3"/>`),
   eraser: svg(`<path d="m4 15 9-9a2 2 0 0 1 3 0l4 4a2 2 0 0 1 0 3l-7 7H8zM9 10l7 7M8 20h13"/>`),
 };
+const hand = (x: number, y: number, s: number, palm: string) => `<g transform="translate(${x} ${y}) scale(${s})">${[[22, 46, "#ff8a1f"], [38, 26, "#ffd21f"], [58, 21, "#9bd32c"], [76, 32, "#2f7de0"], [86, 60, "#f56bb0"]].map(([cx, cy, c]) => `<circle cx="${cx}" cy="${cy}" r="9" fill="${c}"/>`).join("")}<path d="M36 70c0-16 10-25 22-25s20 9 20 22-10 21-22 21-20-6-20-18z" fill="${palm}"/></g>`;
 const store = { get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* privater Modus */ } } };
 const random = (n: number, abc = "abcdefghijkmnpqrstuvwxyz23456789") => Array.from({ length: n }, () => abc[Math.floor(Math.random() * abc.length)]).join("");
 
@@ -36,10 +39,11 @@ app.innerHTML = `
     <button data-sheets class="tool" aria-label="Bild aussuchen">${ICON.sheets}</button><button data-lock class="tool" aria-label="Für Erwachsene: gedrückt halten">${ICON.lock}</button></nav>
   <main id="board"><div id="sheet"></div></main>
   <nav id="kit" aria-label="Muster und Pinsel">${TEXTURES.map((t, i) => `<button data-tex="${i}" aria-label="${t}"></button>`).join("")}
-    ${SIZES.map((_, i) => `<button data-size="${i}" class="tool" aria-label="Pinsel ${i + 1}"><i style="--s:${[18, 38, 66][i]}%"></i></button>`).join("")}<button data-tex="${ERASER}" class="tool" aria-label="Radierer">${ICON.eraser}</button><button data-undo class="tool wide" aria-label="Rückgängig">${ICON.undo}</button><button data-play class="tool" aria-label="Lebendig machen" aria-pressed="false">${ICON.wand}</button></nav>
+    ${SIZES.map((_, i) => `<button data-size="${i}" class="tool" aria-label="Pinsel ${i + 1}"><i style="--s:${[18, 38, 66][i]}%"></i></button>`).join("")}<button data-tex="${ERASER}" class="tool" aria-label="Radierer">${ICON.eraser}</button><button data-undo class="tool" aria-label="Rückgängig">${ICON.undo}</button><button data-play class="tool" aria-label="Lebendig machen" aria-pressed="false">${ICON.wand}</button></nav>
   <div id="net" role="status" hidden>Keine Verbindung. Weitermalen geht trotzdem.</div>
   <section id="picker" hidden></section>
-  <section id="start" ${watch ? "hidden" : ""}><button id="go" aria-label="Malen"><svg viewBox="0 0 100 100" aria-hidden="true">${[[22, 46, 9, "#ff8a1f"], [38, 26, 9, "#ffd21f"], [58, 21, 9, "#9bd32c"], [76, 32, 9, "#2f7de0"], [86, 60, 9, "#f56bb0"]].map(([x, y, r, c]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${c}"/>`).join("")}<path d="M36 70c0-16 10-25 22-25s20 9 20 22-10 21-22 21-20-6-20-18z" fill="#e5322d"/></svg><b>Malen!</b></button>
+  <section id="start" ${watch ? "hidden" : ""}><div><button id="solo"><svg viewBox="0 0 100 100" aria-hidden="true">${hand(0, 0, 1, "#e5322d")}</svg><b>Allein</b></button>
+    <button id="team"><svg viewBox="0 0 100 100" aria-hidden="true">${hand(24, -4, 0.52, "#23964a")}${hand(-2, 44, 0.52, "#e5322d")}${hand(48, 44, 0.52, "#5b3fc4")}</svg><b>Zusammen</b></button></div>
     <button id="help">Für Eltern: Tablet richtig sperren</button></section>`;
 document.body.append(app);
 document.body.classList.toggle("tv", watch);
@@ -70,7 +74,7 @@ function press(b: HTMLElement): void {
   else if (d.tex) { tex = +d.tex; tools(); }
   else if (d.size) { size = +d.size; tools(); }
   else if ("undo" in d) { flush(); send({ t: "undo" }); } // erst das Strichende melden, sonst trifft es den vorletzten
-  else if ("play" in d) send({ t: "play", on: !alive.running });
+  else if ("play" in d) send({ t: "play", on: !playing });
   else if ("sheets" in d) pick();
   else if (d.sheet) { picker.hidden = true; if (d.sheet !== paper.sheet) turn(d.sheet as SheetId); }
 }
@@ -88,7 +92,10 @@ for (const box of [$("#inks"), $("#kit"), picker]) {
   });
 }
 
+/** Zauberstab an, auch wenn hier nichts zu sehen ist (leeres Blatt, kein 3D) */
+let playing = false;
 function play(on: boolean): void {
+  playing = on;
   if (on) {
     // Finger, die noch liegen, fertig malen, damit ihre Striche mitkommen
     for (const s of fingers.values()) { paper.draw(s); s.done = true; }
@@ -97,11 +104,11 @@ function play(on: boolean): void {
   } else alive.stop();
   $("[data-play]").setAttribute("aria-pressed", String(alive.running));
 }
-/** Neues Blatt aufgeschlagen: Figuren weg, Zauberstab nur, wo es welche gibt */
+/** Neues Blatt aufgeschlagen: Figuren weg */
 function fresh(): void {
+  playing = false;
   alive.clear();
   $("[data-play]").setAttribute("aria-pressed", "false");
-  document.body.classList.toggle("lively", LIVELY.includes(paper.sheet));
 }
 
 // ---------- Erwachsene ----------
@@ -114,8 +121,9 @@ const parents = () => locked() ? gate({
     setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
   }),
   free: unlock,
-  quit: () => { if (!send({ t: "quit" })) quit(); },
-}) : lock();
+  quit: () => { if (mode === "solo" || !send({ t: "quit" })) quit(); },
+  mode: () => { $("#start").hidden = false; },
+}, mode === "solo") : lock();
 function holdLock(b: HTMLElement, id: number): void {
   if (!locked()) return lock();
   b.classList.add("holding");
@@ -156,7 +164,28 @@ function pick(): void {
 let ws: WebSocket | null = null, synced = false;
 /** Eigene Striche, die der Server noch nicht ganz hat. sent = -1: noch gar nicht angekündigt */
 const mine = new Map<string, { s: Stroke; sent: number }>();
-const send = (m: ClientMsg): boolean => { if (ws?.readyState !== 1) return false; ws.send(JSON.stringify(m)); return true; };
+/** Allein: derselbe Raum wie auf dem Server, nur hier im Browser. Niemand malt dazwischen, und es geht auch ohne WLAN weiter. */
+let mode: "solo" | "team" | null = watch ? "team" : null, den: Room | null = null;
+const me: Conn = { pid: own, room: "SOLO", name: "", watch: false, send: (d) => receive(JSON.parse(d as string) as ServerMsg) };
+const keep = () => { if (den) { flush(); store.set("ff-solo", den.save()); } };
+function choose(next: "solo" | "team"): void {
+  $("#start").hidden = true;
+  lock();
+  if (mode === next) return;
+  if (mode === "solo") keep();
+  mode = next;
+  den = null;
+  count = {};
+  if (next === "solo") {
+    $("#net").hidden = true;
+    den = new Room("SOLO", Date.now, 150_000);
+    den.restore(me, store.get("ff-solo") ?? "");
+    den.join(me);
+    ws?.close(); // für die anderen vom Blatt gehen
+  }
+  turn(paper.sheet);
+}
+const send = (m: ClientMsg): boolean => { if (den) { den.receive(me, JSON.stringify(m)); return true; } if (ws?.readyState !== 1) return false; ws.send(JSON.stringify(m)); return true; };
 
 /** Blatt aufschlagen; bis der Server antwortet, sammeln sich eigene Striche in mine */
 function turn(sheet: SheetId): void {
@@ -168,7 +197,7 @@ function turn(sheet: SheetId): void {
   send({ t: "open", sheet });
 }
 function flush(): void {
-  if (!synced || ws?.readyState !== 1) return;
+  if (!synced || (!den && ws?.readyState !== 1)) return;
   for (const [id, m] of mine) {
     if (m.sent < 0) send({ t: "begin", stroke: { ...m.s, done: false } });
     else if (m.sent < m.s.pts.length) send({ t: "more", id, pts: m.s.pts.slice(m.sent) });
@@ -201,9 +230,10 @@ function receive(m: ServerMsg): void {
 function connect(): void {
   const name = (q.get("name") ?? "").slice(0, 14);
   const w = ws = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws/fingerfarben?${new URLSearchParams({ room, pid, name, ...(watch ? { watch: "1" } : {}) })}`);
-  w.onopen = () => { $("#net").hidden = true; if (!watch) send({ t: "open", sheet: paper.sheet }); };
-  w.onmessage = (e) => receive(JSON.parse(e.data as string) as ServerMsg);
-  w.onclose = () => { synced = false; $("#net").hidden = false; setTimeout(connect, 1500); };
+  w.onopen = () => { $("#net").hidden = true; if (!watch && mode === "team") send({ t: "open", sheet: paper.sheet }); };
+  // Allein zählt vom Server nur noch, dass Erwachsene alles beenden
+  w.onmessage = (e) => { const m = JSON.parse(e.data as string) as ServerMsg; if (!den || m.t === "quit") receive(m); };
+  w.onclose = () => { if (!den) { synced = false; $("#net").hidden = false; } setTimeout(connect, 1500); };
 }
 
 // ---------- Finger ----------
@@ -229,6 +259,7 @@ if (!watch) {
   board.addEventListener("pointerdown", (e) => {
     if (e.button > 0) return;
     if (alive.running) { send({ t: "play", on: false }); play(false); return; } // Tippen holt die Figuren zurück
+    if (playing) send({ t: "play", on: false });
     measure();
     try { board.setPointerCapture(e.pointerId); } catch { /* Finger schon wieder weg */ }
     begin(e.pointerId, ...place(e));
@@ -249,7 +280,11 @@ if (!watch) {
   board.addEventListener("lostpointercapture", up);
   // Erst wenn kein Finger mehr liegt: Der Wechsel ins Vollbild würde laufende Striche abreißen
   addEventListener("pointerup", () => { if (!fingers.size) hold(); });
-  $("#go").addEventListener("click", () => { $("#start").hidden = true; lock(); });
+  $("#solo").addEventListener("click", () => choose("solo"));
+  $("#team").addEventListener("click", () => choose("team"));
+  // Tablets werfen Seiten im Hintergrund weg, darum rechtzeitig merken
+  document.addEventListener("visibilitychange", () => { if (document.hidden) keep(); });
+  addEventListener("pagehide", keep);
   $("#help").addEventListener("click", () => guide());
 }
 let last = 0;

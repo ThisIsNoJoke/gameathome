@@ -40,7 +40,7 @@ export function unlock(): void {
 }
 
 addEventListener("popstate", () => { if (on && depth() === 0) trap(); });
-const stop = (e: Event) => { if (on && e.cancelable && !(e.target as Element | null)?.closest?.(".dialog, #picker")) e.preventDefault(); };
+const stop = (e: Event) => { if (on && e.cancelable && !(e.target as Element | null)?.closest?.(".dialog, #picker, #start")) e.preventDefault(); };
 // touchstart abfangen verhindert Wischen vom Rand, Doppeltipp-Zoom und die Lupe
 for (const k of ["touchstart", "touchmove"]) document.addEventListener(k, stop, { passive: false });
 for (const k of ["contextmenu", "selectstart", "dragstart", "gesturestart", "gesturechange", "dblclick"]) document.addEventListener(k, (e) => { if (on) e.preventDefault(); }, { passive: false });

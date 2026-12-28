@@ -14,7 +14,8 @@ const GUIDE = `
   <h3>Ohne Adressleiste</h3>
   <p>iPad: in Safari „Teilen“ → „Zum Home-Bildschirm“ und das Spiel von dort öffnen.</p>`;
 
-export type Actions = { clear(): void; save(): void; free(): void; quit(): void };
+export type Actions = { clear(): void; save(): void; free(): void; quit(): void; mode(): void };
+let solo = false;
 let open: HTMLElement | null = null, timer = 0;
 
 function close(): void { clearTimeout(timer); open?.remove(); open = null; }
@@ -43,7 +44,8 @@ function menu(a: Actions): void {
   const d = show(`<h2>Für Erwachsene</h2>
     <button data-do="save">Bild speichern</button><button data-do="clear">Dieses Blatt leeren</button>
     <button data-do="guide">Tablet richtig sperren</button><button data-do="free">Dieses Tablet entsperren</button>
-    <button data-do="quit">Auf allen Tablets beenden</button><button data-do="close" class="main">Weiter malen</button>`, 45);
+    <button data-do="mode">Allein oder zusammen malen</button>
+    <button data-do="quit">${solo ? "Malen beenden" : "Auf allen Tablets beenden"}</button><button data-do="close" class="main">Weiter malen</button>`, 45);
   let sure = "";
   d.onclick = (e) => {
     const b = (e.target as Element).closest("button"), what = b?.dataset.do;
@@ -55,7 +57,8 @@ function menu(a: Actions): void {
   };
 }
 
-export function gate(a: Actions): void {
+export function gate(a: Actions, alone: boolean): void {
+  solo = alone;
   const x = 6 + Math.floor(Math.random() * 4), y = 6 + Math.floor(Math.random() * 4), right = String(x * y);
   const d = show(`<h2>Für Erwachsene</h2><p class="sum">${x} × ${y} = <output>?</output></p>
     <div class="keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button>${n}</button>`).join("")}<button data-back class="wide">Zurück zum Malen</button><button>0</button></div>`, 15);
