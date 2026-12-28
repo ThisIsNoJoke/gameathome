@@ -1,6 +1,6 @@
 // src/games/fingerfarben/room.ts — Ein Raum mit allen Blättern. Merkt sich Striche, keine Pixel.
 import type { Conn } from "../types";
-import { COLORS, ERASER, FREE, H, MAX_REGION, MAX_SHEET, MAX_STROKE, RAINBOW, SHEETS, SIZES, UNDO_WINDOW, VARIANTS, W, type ServerMsg, type SheetId, type Stroke } from "./shared";
+import { COLORS, ERASER, FREE, H, MAX_REGION, MAX_SHEET, MAX_STROKE, RAINBOW, SHEETS, SIZES, UNDO_WINDOW, VARIANTS, W, type MirrorMsg, type ServerMsg, type SheetId, type Stroke } from "./shared";
 
 type Kept = Stroke & { pid: string; by: Conn };
 type Sheet = { strokes: Kept[]; numbers: number; playing: boolean; /** Letzte Bewegung, -1 = noch keine */ variant: number };
@@ -13,6 +13,32 @@ function points(v: unknown, max: number): number[] | null {
   if (!v.every((n) => typeof n === "number" && Number.isFinite(n))) return null;
   return v.map((n: number, i) => Math.round(Math.max(-100, Math.min((i % 2 ? H : W) + 100, n))));
 }
+/** Strich vom Client, geprüft */
+function parse(v: unknown): Stroke | null {
+  if (!v || typeof v !== "object") return null;
+  const q = v as Record<string, unknown>, pts = points(q.pts, MAX_STROKE);
+  if (!pts || !isId(q.id)) return null;
+  if (!int(q.tex, 0, ERASER) || !int(q.color, 0, RAINBOW) || !int(q.size, 0, SIZES.length - 1) || !int(q.region, FREE, MAX_REGION)) return null;
+  return { id: q.id, tex: q.tex, color: q.color, size: q.size, region: q.region, pts, done: q.done === true };
+}
+const isId = (v: unknown): v is string => typeof v === "string" && /^[a-z0-9]{4,12}-\d{1,9}$/.test(v);
+/** Was ein Tablet, das allein malt, dem Fernseher zeigen will, geprüft */
+function mirrored(v: unknown): MirrorMsg | null {
+  if (!v || typeof v !== "object") return null;
+  const m = v as Record<string, unknown>;
+  if (m.t === "play") return int(m.variant, 0, VARIANTS - 1) ? { t: "play", on: m.on === true, variant: m.variant } : null;
+  if (m.t === "begin") { const stroke = parse(m.stroke); return stroke && { t: "begin", stroke }; }
+  if (m.t === "sheet") {
+    if (!SHEETS.includes(m.sheet as SheetId) || !Array.isArray(m.strokes)) return null;
+    let room = MAX_SHEET;
+    const strokes = m.strokes.map(parse).filter((s): s is Stroke => !!s && (room -= s.pts.length) >= 0);
+    return { t: "sheet", sheet: m.sheet as SheetId, strokes };
+  }
+  if (!isId(m.id)) return null;
+  if (m.t === "end" || m.t === "undo") return { t: m.t, id: m.id };
+  const pts = m.t === "more" && points(m.pts, MAX_STROKE);
+  return pts ? { t: "more", id: m.id, pts } : null;
+}
 const wire = ({ id, tex, color, size, region, pts, done }: Stroke): Stroke => ({ id, tex, color, size, region, pts, done });
 
 export class Room {
@@ -20,17 +46,25 @@ export class Room {
   readonly conns = new Map<Conn, SheetId | null>();
   private readonly sheets = new Map<SheetId, Sheet>();
   emptyAt = 0;
+  /** Tablets, die allein malen. Ihre Bilder kennt der Server nicht. */
+  private readonly solos = new Set<Conn>();
+  /** Das davon, das zuletzt gezaubert hat, und das, das gerade überträgt */
+  private star: Conn | null = null;
+  private live: Conn | null = null;
 
   constructor(readonly code: string, private readonly now: () => number = Date.now, private readonly maxSheet = MAX_SHEET, private readonly random: () => number = Math.random) {}
 
   join(c: Conn): void {
     this.conns.set(c, null);
-    if (c.watch) this.show(c, this.busiest() ?? "leer");
+    if (!c.watch) return;
+    this.show(c, this.busiest() ?? "leer");
+    this.direct(true);
   }
 
   leave(c: Conn): void {
     this.finish(c);
     this.conns.delete(c);
+    this.solos.delete(c);
     if (!this.conns.size) this.emptyAt = this.now();
     this.who();
   }
@@ -40,8 +74,21 @@ export class Room {
     try { m = JSON.parse(typeof raw === "string" ? raw : new TextDecoder().decode(raw)) as Record<string, unknown> | null; } catch { return; }
     if (!m || typeof m !== "object" || c.watch || !this.conns.has(c)) return;
     if (m.t === "quit") return this.cast({ t: "quit" });
+    if (m.t === "solo") {
+      this.finish(c);
+      this.conns.set(c, null);
+      this.solos.add(c);
+      if (m.wand === true) this.star = c;
+      return this.who();
+    }
+    if (m.t === "mirror") {
+      const shown = c === this.live && mirrored(m.m);
+      if (shown) for (const tv of this.conns.keys()) if (tv.watch) tv.send(JSON.stringify(shown));
+      return;
+    }
     if (m.t === "open") {
       if (!SHEETS.includes(m.sheet as SheetId)) return;
+      this.solos.delete(c);
       this.finish(c);
       this.show(c, m.sheet as SheetId);
       return this.who();
@@ -110,17 +157,15 @@ export class Room {
   }
 
   private begin(c: Conn, key: SheetId, sheet: Sheet, v: unknown): void {
-    if (!v || typeof v !== "object") return;
-    const q = v as Record<string, unknown>, pts = points(q.pts, MAX_STROKE);
-    if (!pts || typeof q.id !== "string" || !/^[a-z0-9]{4,12}-\d{1,9}$/.test(q.id)) return;
-    if (!int(q.tex, 0, ERASER) || !int(q.color, 0, RAINBOW) || !int(q.size, 0, SIZES.length - 1) || !int(q.region, FREE, MAX_REGION)) return;
+    const q = parse(v);
+    if (!q) return;
     // Nach einem Funkloch schickt das Tablet angefangene Striche noch einmal ganz
     const old = sheet.strokes.findIndex((s) => s.id === q.id);
     if (old >= 0 && sheet.strokes[old].pid !== c.pid) return;
     if (sheet.strokes.filter((s) => s.by === c && !s.done).length >= MAX_FINGERS) return;
-    const s: Kept = { id: q.id, tex: q.tex, color: q.color, size: q.size, region: q.region, pts, done: false, pid: c.pid, by: c };
+    const s: Kept = { ...q, done: false, pid: c.pid, by: c };
     if (old >= 0) { sheet.numbers -= sheet.strokes[old].pts.length; sheet.strokes[old] = s; } else sheet.strokes.push(s);
-    sheet.numbers += pts.length;
+    sheet.numbers += s.pts.length;
     this.cast({ t: "begin", stroke: wire(s) }, key, c);
     this.trim(sheet);
   }
@@ -166,6 +211,20 @@ export class Room {
     // Der Fernseher zeigt das Blatt, an dem die meisten malen
     const most = this.busiest(), n = this.count();
     if (most) for (const [c, key] of this.conns) if (c.watch && (n[key!] ?? 0) < n[most]!) this.show(c, most);
+    this.direct();
+  }
+
+  /** Wer allein malt, ist auf dem Fernseher zu sehen, solange niemand zusammen malt. again: alles noch einmal schicken lassen */
+  private direct(again = false): void {
+    const tvs = [...this.conns.keys()].filter((c) => c.watch);
+    if (!this.star || !this.solos.has(this.star)) this.star = [...this.solos].at(-1) ?? null;
+    const next = tvs.length && !this.busiest() ? this.star : null;
+    if (next === this.live && !again) return;
+    if (this.live && this.live !== next) this.live.send(JSON.stringify({ t: "mirror", on: false } satisfies ServerMsg));
+    this.live = next;
+    if (!next) return;
+    for (const tv of tvs) this.conns.set(tv, null); // hört nicht mehr auf gemeinsame Blätter
+    next.send(JSON.stringify({ t: "mirror", on: true } satisfies ServerMsg));
   }
 
   private cast(m: ServerMsg, key?: SheetId, except?: Conn): void {

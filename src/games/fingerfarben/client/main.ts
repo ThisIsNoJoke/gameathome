@@ -125,6 +125,7 @@ let playing = false;
 let show = 0;
 function play(on: boolean, variant = 0): void {
   playing = on;
+  if (on && den) tell({ t: "solo", wand: true });
   if (on) {
     // Finger, die noch liegen, fertig malen, damit ihre Striche mitkommen
     for (const s of fingers.values()) { paper.draw(s); s.done = true; }
@@ -211,6 +212,10 @@ const mine = new Map<string, { s: Stroke; sent: number }>();
 /** Allein: derselbe Raum wie auf dem Server, nur hier im Browser. Niemand malt dazwischen, und es geht auch ohne WLAN weiter. */
 let mode: "solo" | "team" | null = watch ? "team" : null, den: Room | null = null;
 const me: Conn = { pid: own, room: "SOLO", name: "", watch: false, send: (d) => receive(JSON.parse(d as string) as ServerMsg) };
+/** Direkt an den Server, auch wenn allein gemalt wird */
+const tell = (m: ClientMsg): void => { if (ws?.readyState === 1) ws.send(JSON.stringify(m)); };
+/** Der Fernseher als stiller Zuschauer im eigenen Raum. Sitzt nur dort, wenn der Server darum bittet. */
+const screen: Conn = { pid: "screen", room: "SOLO", name: "", watch: true, send: (d) => { const m = JSON.parse(d as string) as ServerMsg; if (m.t !== "who" && m.t !== "quit" && m.t !== "mirror") tell({ t: "mirror", m }); } };
 const keep = () => { if (den) { flush(); store.set("ff-solo", den.save()); } };
 function choose(next: "solo" | "team"): void {
   $("#start").hidden = true;
@@ -251,6 +256,12 @@ function flush(): void {
 }
 function receive(m: ServerMsg): void {
   if (m.t === "quit") return quit();
+  if (m.t === "mirror") {
+    if (!den) return;
+    if (den.conns.has(screen)) den.leave(screen);
+    if (m.on) den.join(screen);
+    return;
+  }
   if (m.t === "who") { count = m.count; return badges(); }
   if (m.t === "sheet") {
     if (!watch && m.sheet !== paper.sheet) return; // schon weitergeblättert
@@ -274,10 +285,10 @@ function receive(m: ServerMsg): void {
 function connect(): void {
   const name = (q.get("name") ?? "").slice(0, 14);
   const w = ws = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws/fingerfarben?${new URLSearchParams({ room, pid, name, ...(watch ? { watch: "1" } : {}) })}`);
-  w.onopen = () => { $("#net").hidden = true; if (!watch && mode === "team") send({ t: "open", sheet: paper.sheet }); };
-  // Allein zählt vom Server nur noch, dass Erwachsene alles beenden
-  w.onmessage = (e) => { const m = JSON.parse(e.data as string) as ServerMsg; if (!den || m.t === "quit") receive(m); };
-  w.onclose = () => { if (!den) { synced = false; $("#net").hidden = false; } setTimeout(connect, 1500); };
+  w.onopen = () => { $("#net").hidden = true; if (!watch && mode === "team") send({ t: "open", sheet: paper.sheet }); if (den) tell({ t: "solo", wand: playing }); };
+  // Allein zählt vom Server nur noch, dass Erwachsene alles beenden oder der Fernseher zuschaut
+  w.onmessage = (e) => { const m = JSON.parse(e.data as string) as ServerMsg; if (!den || m.t === "quit" || m.t === "mirror") receive(m); };
+  w.onclose = () => { if (den?.conns.has(screen)) den.leave(screen); if (!den) { synced = false; $("#net").hidden = false; } setTimeout(connect, 1500); };
 }
 
 // ---------- Finger ----------

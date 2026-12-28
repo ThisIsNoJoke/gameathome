@@ -156,3 +156,28 @@ test("Zauberstab: erst die typische Bewegung, dann gewürfelt, nie zweimal gleic
   expect(seen.every((v, i) => !i || v !== seen[i - 1])).toBe(true);
   expect(a.of("play")).toEqual(b.of("play"));
 });
+
+test("Allein: Der Fernseher zeigt das Tablet, das zuletzt gezaubert hat, Gemeinsames geht vor", () => {
+  const { tablet } = table(), a = tablet("anna", null), b = tablet("bennu", null);
+  a.send({ t: "solo", wand: false });
+  b.send({ t: "solo", wand: true });
+  expect([...a.of("mirror"), ...b.of("mirror")]).toEqual([]); // kein Fernseher, keine Übertragung
+  const tv = tablet("tv-1", null, true);
+  expect(b.of("mirror")).toEqual([{ t: "mirror", on: true }]);
+  a.send({ t: "mirror", m: { t: "play", on: true, variant: 1 } });
+  expect(tv.of("play")).toEqual([]);
+  a.send({ t: "solo", wand: true });
+  expect([a.of("mirror").at(-1), b.of("mirror").at(-1)]).toEqual([{ t: "mirror", on: true }, { t: "mirror", on: false }]);
+  a.send({ t: "mirror", m: { t: "sheet", sheet: "bus", strokes: [stroke("aaaa-1"), { id: 1 }] } });
+  a.send({ t: "mirror", m: { t: "play", on: true, variant: 3 } });
+  expect(tv.sheet()).toMatchObject({ sheet: "bus", strokes: [{ id: "aaaa-1" }] });
+  expect(tv.of("play")).toEqual([{ t: "play", on: true, variant: 3 }]);
+  const before = tv.got.length;
+  for (const m of [null, 1, { t: "quit" }, { t: "sheet", sheet: "x", strokes: [] }, { t: "play", on: true, variant: 99 }, { t: "more", id: "aaaa-1", pts: ["x", 1] }, { t: "end", id: "<b>" }]) a.send({ t: "mirror", m });
+  expect(tv.got).toHaveLength(before);
+  const c = tablet("cleo", "fisch");
+  expect(tv.sheet().sheet).toBe("fisch");
+  expect(a.of("mirror").at(-1)).toEqual({ t: "mirror", on: false });
+  c.send({ t: "solo", wand: false }); // Cleo malt jetzt auch allein, Anna hat zuletzt gezaubert
+  expect(a.of("mirror").at(-1)).toEqual({ t: "mirror", on: true });
+});

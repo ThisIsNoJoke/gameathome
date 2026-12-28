@@ -45,7 +45,12 @@ export type ServerMsg =
   | { t: "undo"; id: string }
   | { t: "play"; on: boolean; variant: number }
   | { t: "who"; count: Partial<Record<SheetId, number>> }
+  /** An ein Tablet, das allein malt: Fernseher schaut zu, bitte alles übertragen (oder damit aufhören) */
+  | { t: "mirror"; on: boolean }
   | { t: "quit" };
+
+/** Was ein Tablet, das allein malt, an den Fernseher weiterreicht */
+export type MirrorMsg = Extract<ServerMsg, { t: "sheet" | "begin" | "more" | "end" | "undo" | "play" }>;
 
 export type ClientMsg =
   | { t: "open"; sheet: SheetId }
@@ -53,4 +58,7 @@ export type ClientMsg =
   | { t: "more"; id: string; pts: number[] }
   | { t: "end"; id: string }
   | { t: "play"; on: boolean }
+  /** Malt allein. wand: gerade den Zauberstab benutzt */
+  | { t: "solo"; wand: boolean }
+  | { t: "mirror"; m: MirrorMsg }
   | { t: "undo" } | { t: "clear" } | { t: "quit" };
