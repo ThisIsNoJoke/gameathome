@@ -9,7 +9,8 @@ Strecken, Figuren, Module und Musik sind Eigenentwicklungen und entstehen im Cod
 2. QR-Code mit dem Handy scannen, Pilot und Strecke wählen, START drücken (Handy oder TV).
 3. Gas gibt der Schlitten selbst. Links lenken, rechts DRIFT, BREMSE und Modul.
 
-- **Funken:** 5 Stück laden ein Modul auf (Turbo, Magnetfalle, Greifhaken, Schallwelle, Schild).
+- **Funken:** 5 Stück laden ein Modul auf (Turbo, Funkenbolzen, Dreierbolzen, Ölfleck, Magnetfalle, Greifhaken, Schallwelle, Schild).
+  Bolzen fliegen geradeaus, prallen bis zu dreimal von Leitplanken ab und räumen Magnetfallen weg. Ölflecken bleiben 25 Sekunden liegen.
 - **Drift:** in der Kurve halten, beim Loslassen gibt es Schub (drei Stufen, Farbe der Funken).
 - **Trick:** in der Luft DRIFT antippen, bei der Landung gibt es Schub.
 - Bots füllen auf 6 Fahrer auf, bis zu 10 Menschen. Ihre Stärke wählt man vor dem Rennen: Kinderleicht, Sehr leicht, Leicht (Vorgabe), Mittel, Schwer, Extrem (`BOT_SKILLS` in `engine.ts`).

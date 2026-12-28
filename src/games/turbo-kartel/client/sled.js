@@ -308,6 +308,42 @@ export function makeSled(k, shadows, kind = "sled") {
 }
 export const sledKey = (k) => `${k.color}|${k.pilot}|${k.name}`;
 
+const pool = (geometry, material, count) => {
+  const m = new THREE.InstancedMesh(geometry, material, count);
+  m.frustumCulled = false;
+  m.count = 0;
+  return m;
+};
+/** Alle Bolzen in einem Zeichenaufruf, Farbe je Fahrzeug */
+export function makeShots(count) {
+  const m = pool(mergeGeometries([
+    [new THREE.IcosahedronGeometry(0.42, 1).translate(0, 0, 0.3), 1.7], // heller Kern (überstrahlt), dahinter farbiger Schweif
+    [new THREE.ConeGeometry(0.72, 4.4, 8).rotateX(-Math.PI / 2).translate(0, 0, -2), 1],
+    [new THREE.IcosahedronGeometry(0.3, 1).translate(0, 0.62, 0), 1.7],
+    [new THREE.IcosahedronGeometry(0.3, 1).translate(0, -0.62, 0), 1.7],
+  ].map(([g, power]) => {
+    const o = g.index ? g.toNonIndexed() : g;
+    return o.setAttribute("color", new THREE.BufferAttribute(new Float32Array(o.attributes.position.count * 3).fill(power), 3));
+  })), new THREE.MeshBasicMaterial({ vertexColors: true }), count);
+  m.setColorAt(0, new THREE.Color("#ffffff"));
+  return m;
+}
+/** Ölflecken: dunkel, mit schillerndem Rand, damit man sie auf dunkler Straße sieht */
+export const makeOil = (count) => pool(new THREE.PlaneGeometry(7.4, 7.4).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+  vertexShader: "varying vec2 v; varying float n; void main() { v = uv * 2. - 1.; n = float(gl_InstanceID); gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.); }",
+  fragmentShader: `varying vec2 v; varying float n;
+    void main() {
+      float a = atan(v.y, v.x), r = length(v) / (.84 + .09 * sin(a * 3. + n) + .06 * sin(a * 7. - n * 2.));
+      if (r > 1.) discard;
+      vec3 film = .5 + .5 * cos(6.283 * (r * 1.7 + .12 * sin(a * 2.) + vec3(0., .33, .67)));
+      vec3 c = mix(vec3(.02, .015, .035), film * .5, smoothstep(.55, .85, r) * smoothstep(1., .9, r) * .75);
+      c += smoothstep(.2, .0, length(v - vec2(-.25, .3))) * .45;
+      gl_FragColor = vec4(c, .94 * smoothstep(1., .93, r));
+      #include <colorspace_fragment>
+    }`,
+}), count);
+
 export function makeTrap() {
   const g = new THREE.Group();
   g.add(mesh(new THREE.SphereGeometry(0.62, 18, 12), DARK, 0, 0.8, 0));

@@ -12,7 +12,7 @@ export const MAX_RACERS = PLAYER_COLORS.length;
 export const MIN_FIELD = 6; // mit Bots auffüllen
 export const LAPS = 3;
 export const PILOTS = ["pixel", "knolle", "qualle", "motte", "brocken"] as const;
-export const ITEMS = ["turbo", "falle", "haken", "welle", "schild"] as const;
+export const ITEMS = ["turbo", "bolzen", "dreier", "oel", "falle", "haken", "welle", "schild"] as const;
 export type Item = (typeof ITEMS)[number];
 
 type BotSkill = {
@@ -50,6 +50,13 @@ export const SPARKS_PER_ITEM = 5;
 const SPARK_RESPAWN = 6 * KART_TICK_RATE;
 const HOOK_RANGE = 130;
 const WAVE_RADIUS = 22;
+export const SHOT_SPEED = 78;
+const SHOT_LIFE = 2.6 * KART_TICK_RATE;
+const SHOT_RADIUS = 2.3;
+const SHOT_BOUNCES = 3;
+const SHOT_AIM = 0.1; // Zielhilfe: höchstens knapp 6 Grad
+const OIL_RADIUS = 3;
+const OIL_LIFE = 25 * KART_TICK_RATE;
 const DRIFT_LEVELS = [0.7, 1.5, 2.5]; // Sekunden bis Stufe 1..3
 const DRIFT_BOOST = [0, 0.6, 1.1, 1.8];
 const FINISH_GRACE = 30 * KART_TICK_RATE;
@@ -105,10 +112,12 @@ export type Kart = {
   botItemAt: number;
 };
 
-export type Trap = { id: number; owner: string; x: number; y: number; z: number; armed: number };
+export type Trap = { id: number; owner: string; x: number; y: number; z: number; armed: number; oil?: { s: number; d: number; until: number } };
+/** Bolzen: fliegt geradeaus, h = Flugrichtung */
+export type Shot = { id: number; owner: string; x: number; y: number; z: number; h: number; seg: number; bounces: number; until: number };
 
 export type KartEvent = {
-  t: "boost" | "spark" | "item" | "hit" | "block" | "wave" | "hook" | "fall" | "land" | "bump" | "lap" | "finish" | "trap" | "trick" | "strike";
+  t: "boost" | "spark" | "item" | "hit" | "block" | "wave" | "hook" | "fall" | "land" | "bump" | "lap" | "finish" | "trap" | "trick" | "strike" | "shot" | "oil";
   id: string;
   /** Zusatzwert: Boost-Stufe, Modulname, Ziel-ID, bei "strike" der Name des Getroffenen ... */
   v?: string | number;
@@ -126,6 +135,7 @@ export type KartState = {
   karts: Map<string, Kart>;
   sparkBack: number[]; // Tick, ab dem Funke i wieder da ist
   traps: Trap[];
+  shots: Shot[];
   nextTrapId: number;
   events: KartEvent[];
   rng: () => number;
@@ -144,6 +154,7 @@ export function createKartState(rng: () => number = Math.random): KartState {
     karts: new Map(),
     sparkBack: TRACKS[0].sparks.map(() => 0),
     traps: [],
+    shots: [],
     nextTrapId: 1,
     events: [],
     rng,
@@ -230,6 +241,7 @@ export function selectTrack(state: KartState, index: number): void {
   state.track = TRACKS[index];
   state.sparkBack = state.track.sparks.map(() => 0);
   state.traps = [];
+  state.shots = [];
   if (state.phase === "finished") {
     for (const k of state.karts.values()) if (k.bot) state.karts.delete(k.id);
     state.phase = "lobby";
@@ -253,6 +265,7 @@ export function startRace(state: KartState): boolean {
   state.raceTick = 0;
   state.round++;
   state.traps = [];
+  state.shots = [];
   state.sparkBack = state.track.sparks.map(() => 0);
 
   // Starke Bots vorn, danach Menschen nach Punkten aufsteigend: spannende Aufholjagd. Leichte Bots stehen hinten.
@@ -278,7 +291,7 @@ export function setInput(state: KartState, id: string, input: KartInput): void {
 }
 
 /** Treffer; Schild und Schonzeit fangen ihn ab. by = wer ihn ausgelöst hat */
-function hit(state: KartState, k: Kart, by: string): boolean {
+function hit(state: KartState, k: Kart, by: string, how?: string): boolean {
   if (k.safe > 0 || k.falling > 0) return false;
   if (k.shield > 0) {
     k.shield = 0;
@@ -292,7 +305,7 @@ function hit(state: KartState, k: Kart, by: string): boolean {
   k.drift = 0;
   k.driftTime = 0;
   k.v *= 0.35;
-  state.events.push({ t: "hit", id: k.id });
+  state.events.push(how ? { t: "hit", id: k.id, v: how } : { t: "hit", id: k.id });
   if (by !== k.id) state.events.push({ t: "strike", id: by, v: k.name });
   return true;
 }
@@ -307,14 +320,69 @@ function rollItem(state: KartState, k: Kart): Item {
   const back = (k.place - 1) / Math.max(1, state.karts.size - 1);
   const weights: Record<Item, number> = {
     turbo: 1 + back * 2,
-    falle: 2.2 - back * 1.8,
+    bolzen: k.place === 1 ? 0.4 : 1.8,
+    dreier: k.place === 1 ? 0 : 0.5 + back,
+    oel: 1.9 - back * 1.3,
+    falle: 1.2 - back,
     haken: k.place === 1 ? 0 : 0.6 + back * 2,
     welle: 1,
     schild: 1.8 - back,
   };
-  if (k.bot && BOT_SKILLS[state.botLevel].items !== "all") weights.falle = weights.haken = weights.welle = 0;
+  if (k.bot && BOT_SKILLS[state.botLevel].items !== "all") weights.bolzen = weights.dreier = weights.oel = weights.falle = weights.haken = weights.welle = 0;
   let r = state.rng() * ITEMS.reduce((a, i) => a + weights[i], 0);
   return ITEMS.find((i) => (r -= weights[i]) <= 0) ?? "turbo";
+}
+
+/** Wer genau voraus fährt: kleinster Winkel zur Fahrtrichtung, null = niemand im Schussfeld */
+function inSights(state: KartState, k: Kart, angle: number, range: number): number | null {
+  let best: number | null = null;
+  for (const o of state.karts.values()) {
+    if (o === k || o.falling > 0 || o.finishTick !== null || Math.abs(o.y - k.y) > 6) continue;
+    const off = wrapAngle(Math.atan2(o.x - k.x, o.z - k.z) - k.h);
+    if (Math.hypot(o.x - k.x, o.z - k.z) < range && Math.abs(off) < angle && (best === null || Math.abs(off) < Math.abs(best))) best = off;
+  }
+  return best;
+}
+
+function shoot(state: KartState, k: Kart, spread: number[]): void {
+  const h = k.h + (inSights(state, k, SHOT_AIM, 60) ?? 0);
+  for (const a of spread) state.shots.push({ id: state.nextTrapId++, owner: k.id, x: k.x, y: k.y + 0.9, z: k.z, h: h + a, seg: k.seg, bounces: SHOT_BOUNCES, until: state.tick + SHOT_LIFE });
+  if (state.shots.length > 24) state.shots.splice(0, state.shots.length - 24);
+  state.events.push({ t: "shot", id: k.id, v: spread.length });
+}
+
+/** false = Bolzen ist verbraucht */
+function stepShot(state: KartState, shot: Shot): boolean {
+  if (state.tick > shot.until) return false;
+  const t = state.track, steps = 4, move = SHOT_SPEED / KART_TICK_RATE / steps;
+  for (let i = 0; i < steps; i++) {
+    shot.x += Math.sin(shot.h) * move;
+    shot.z += Math.cos(shot.h) * move;
+    const p = project(t, shot.x, shot.z, shot.seg);
+    shot.seg = p.i;
+    if (Math.abs(p.d) > t.edge) {
+      if (inRange(t.open, p.s) || shot.bounces-- <= 0) return false;
+      const wall = pointAt(t, p.s, Math.sign(p.d) * (t.edge - 0.1));
+      shot.x = wall.x;
+      shot.z = wall.z;
+      shot.h = wall.h - wrapAngle(shot.h - wall.h); // Leitplanke: Einfalls- gleich Ausfallswinkel
+    }
+    shot.y = pointAt(t, p.s, p.d).y + 0.9;
+    for (const k of state.karts.values()) {
+      if (k.id === shot.owner || k.falling > 0 || k.finishTick !== null || Math.abs(k.y + 0.9 - shot.y) > 2.5 || Math.hypot(k.x - shot.x, k.z - shot.z) > SHOT_RADIUS) continue;
+      if (hit(state, k, shot.owner)) {
+        k.kx += Math.sin(shot.h) * 7;
+        k.kz += Math.cos(shot.h) * 7;
+      }
+      return false;
+    }
+    const mine = state.traps.find((m) => !m.oil && Math.abs(m.y - shot.y) < 3 && Math.hypot(m.x - shot.x, m.z - shot.z) < SHOT_RADIUS);
+    if (mine) { // räumt Magnetfallen weg
+      mine.armed = Infinity;
+      return false;
+    }
+  }
+  return true;
 }
 
 function useItem(state: KartState, k: Kart): void {
@@ -322,7 +390,16 @@ function useItem(state: KartState, k: Kart): void {
   if (!item || k.spin > 0 || k.falling > 0) return;
   if (item === "turbo") giveBoost(state, k, 2.2, 3);
   else if (item === "schild") k.shield = 7;
-  else if (item === "falle") {
+  else if (item === "bolzen") shoot(state, k, [0]);
+  else if (item === "dreier") shoot(state, k, [-0.09, 0, 0.09]);
+  else if (item === "oel") {
+    const s = (k.s - 6 + state.track.length) % state.track.length;
+    if (k.air || inRange(state.track.gaps, s)) return; // in der Luft behalten
+    const p = pointAt(state.track, s, k.d);
+    state.traps.push({ id: state.nextTrapId++, owner: k.id, x: p.x, y: p.y, z: p.z, armed: state.tick + 8, oil: { s, d: k.d, until: state.tick + OIL_LIFE } });
+    if (state.traps.length > 24) state.traps.shift();
+    state.events.push({ t: "oil", id: k.id });
+  } else if (item === "falle") {
     const p = pointAt(state.track, k.s - 4.5, k.d);
     state.traps.push({ id: state.nextTrapId++, owner: k.id, x: p.x, y: p.y, z: p.z, armed: state.tick + 12 });
     if (state.traps.length > 24) state.traps.shift();
@@ -366,7 +443,7 @@ function botInput(state: KartState, k: Kart): KartInput {
   for (const trap of state.traps) {
     if (Math.hypot(trap.x - k.x, trap.z - k.z) < 26) {
       const p = project(t, trap.x, trap.z, (k.seg + 4) % t.x.length);
-      if (Math.abs(p.d - lane) < 3) lane = p.d > 0 ? p.d - 4.5 : p.d + 4.5;
+      if (Math.abs(p.d - lane) < (trap.oil ? 4 : 3)) lane = p.d > 0 ? p.d - 5 : p.d + 5;
     }
   }
   const aim = pointAt(t, k.s + look, lane);
@@ -380,7 +457,8 @@ function botInput(state: KartState, k: Kart): KartInput {
     if (k.botItemAt === 0) k.botItemAt = state.tick + Math.floor((40 + state.rng() * 150) * skill.wait);
     if (state.tick >= k.botItemAt) {
       const close = [...state.karts.values()].some((o) => o !== k && Math.hypot(o.x - k.x, o.z - k.z) < WAVE_RADIUS * 0.7);
-      item = (k.item !== "welle" || close) && state.tick % 2 === 0;
+      const aimed = (k.item !== "bolzen" && k.item !== "dreier") || inSights(state, k, k.item === "dreier" ? 0.16 : 0.08, 55) !== null;
+      item = aimed && (k.item !== "welle" || close) && state.tick % 2 === 0;
     }
   } else k.botItemAt = 0;
   return { steer, drift, brake: false, item };
@@ -537,6 +615,10 @@ function stepKart(state: KartState, k: Kart, input: KartInput, rubber: number): 
       }
     }
     for (const trap of state.traps) {
+      if (trap.oil) { // bleibt liegen, bis er versickert
+        if (trap.armed <= state.tick && !k.air && k.safe === 0 && Math.abs(trap.y - k.y) < 3 && Math.hypot(trap.x - k.x, trap.z - k.z) < OIL_RADIUS) hit(state, k, trap.owner, "oel");
+        continue;
+      }
       if (trap.armed > state.tick || Math.hypot(trap.x - k.x, trap.z - k.z) > 2.6 || Math.abs(trap.y - k.y) > 3) continue;
       trap.armed = Infinity; // verbraucht
       hit(state, k, trap.owner);
@@ -627,7 +709,8 @@ export function stepKartEngine(state: KartState): void {
     for (let i = 0; i < SUBSTEPS; i++) stepKart(state, k, input, rubber);
   }
   collide(state);
-  state.traps = state.traps.filter((t) => t.armed !== Infinity);
+  state.shots = state.shots.filter((x) => stepShot(state, x));
+  state.traps = state.traps.filter((t) => t.armed !== Infinity && !(t.oil && t.oil.until < state.tick));
   const order = rank(state);
 
   if (state.phase !== "playing") return;

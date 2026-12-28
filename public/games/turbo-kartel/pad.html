@@ -197,7 +197,7 @@
         if (e.t === "strike") toast(`${e.v} erwischt!`);
         if (e.t === "hit") buzz([90, 40, 90]);
         else if (e.t === "strike") buzz([25, 30, 25, 30, 60]);
-        else if (e.t === "boost") buzz(45);
+        else if (e.t === "boost" || e.t === "shot") buzz(45);
         else if (e.t === "spark") buzz(12);
         else if (e.t === "bump" || e.t === "land") buzz(30);
         else if (e.t === "fall" || e.t === "hook") buzz(140);

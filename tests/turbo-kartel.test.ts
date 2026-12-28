@@ -230,3 +230,56 @@ test("Wer trifft, erfährt wen; eigene Fallen zählen nicht", () => {
   expect(lay("p1", me)).toEqual([]);
   expect(me.spin).toBeGreaterThan(0);
 });
+
+test("Bolzen treffen geradeaus, prallen ab und verschwinden; Öl bleibt liegen und lässt rutschen", () => {
+  const s = race(0);
+  while (s.phase === "countdown") stepKartEngine(s);
+  const me = s.karts.get("p1")!;
+  const bot = [...s.karts.values()].find((k) => k.bot)!;
+  const at = (k: typeof me, along: number, d: number) => {
+    const p = pointAt(s.track, along, d);
+    Object.assign(k, { x: p.x, y: p.y, z: p.z, h: p.h, s: along, d, dist: along, v: 0, spin: 0, safe: 0, shield: 0, air: false });
+    k.seg = Math.floor(along / s.track.step) % s.track.x.length;
+  };
+  const use = (item: typeof me.item) => {
+    me.item = item;
+    me.itemHeld = false;
+    setInput(s, "p1", { steer: 0, drift: false, brake: false, item: true });
+    stepKartEngine(s);
+  };
+  const others = [...s.karts.values()].filter((k) => k !== me && k !== bot);
+  others.forEach((k, i) => at(k, s.track.length * 0.5 + i * 8, 0));
+
+  at(me, 20, 0);
+  at(bot, 50, 0);
+  use("bolzen");
+  expect(s.shots.length).toBe(1);
+  const seen: string[] = [];
+  for (let i = 0; i < 25; i++) { stepKartEngine(s); seen.push(...s.events.filter((e) => e.id === bot.id || e.t === "strike").map((e) => e.t)); }
+  expect(seen).toContain("hit");
+  expect(seen).toContain("strike");
+  expect(s.shots.length).toBe(0);
+
+  at(me, 20, 0);
+  at(bot, s.track.length * 0.7, 0);
+  use("dreier");
+  expect(s.shots.length).toBe(3);
+  const turned = new Set<number>();
+  for (let i = 0; i < 90; i++) {
+    stepKartEngine(s);
+    for (const x of s.shots) { turned.add(x.bounces); expect(Number.isFinite(x.x + x.y + x.z + x.h)).toBe(true); }
+  }
+  expect(turned.size).toBeGreaterThan(1);
+  expect(s.shots.length).toBe(0);
+
+  s.traps = [];
+  at(me, 40, 0);
+  use("oel");
+  const oil = s.traps[0];
+  expect(oil.oil).toBeDefined();
+  for (let i = 0; i < 12; i++) stepKartEngine(s);
+  at(bot, oil.oil!.s, oil.oil!.d);
+  stepKartEngine(s);
+  expect(s.events.some((e) => e.t === "hit" && e.id === bot.id && e.v === "oel")).toBe(true);
+  expect(s.traps).toContain(oil);
+});

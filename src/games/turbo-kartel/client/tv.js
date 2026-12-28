@@ -9,8 +9,9 @@ import { Effects } from "./fx.js";
 import { gridFor, Hud } from "./hud.js";
 import { ITEM_NAMES } from "../../../../public/games/turbo-kartel/icons.js";
 import { useLite } from "./lite.js";
-import { makeShadows, makeSled, makeTrap, setReflections, sledKey } from "./sled.js";
+import { makeOil, makeShadows, makeShots, makeSled, makeTrap, setReflections, sledKey } from "./sled.js";
 import { pointAt, TRACKS as tracks, wrapAngle } from "../track";
+import { SHOT_SPEED } from "../engine";
 import { buildWorld } from "./world.js";
 
 const el = (id) => document.getElementById(id);
@@ -112,9 +113,10 @@ function resize() {
 addEventListener("resize", resize);
 
 // --- Welt ------------------------------------------------------------------
-let trackIndex = 0, track = null, world = null, fx = null, shadows = null;
+let trackIndex = 0, track = null, world = null, fx = null, shadows = null, shotPool = null, oilPool = null;
 let warm = false; // Neues in der Szene: vorab übersetzen und hochladen
 const sleds = new Map(), traps = new Map();
+let bolts = new Map(); // fliegende Bolzen, zwischen zwei Paketen berechnet
 
 function loadTrack(i) {
   trackIndex = i;
@@ -128,7 +130,10 @@ function loadTrack(i) {
   setReflections(world.envTarget.texture);
   fx = new Effects(world.scene);
   shadows = makeShadows(16);
-  world.scene.add(shadows);
+  shotPool = makeShots(24);
+  oilPool = makeOil(24);
+  bolts.clear();
+  world.scene.add(shadows, shotPool, oilPool);
   renderer.toneMappingExposure = world.theme.exposure;
   applyDetail();
   hud.setTrack(track);
@@ -217,6 +222,13 @@ function sample(t) {
   if (i > 0 && i === buffer.length - 1) i--;
   const a = buffer[i], b = buffer[i + 1] ?? a;
   const u = b === a ? 0 : Math.max(0, Math.min(3, (t - a.t) / (b.t - a.t)));
+  const flying = new Map(), gap = (b.t - a.t) || 1 / 30;
+  for (const x of b.shots ?? []) {
+    const p = a.shots?.find((o) => o.id === x.id), w = 1 - u;
+    flying.set(x.id, p ? { ...x, x: x.x + (p.x - x.x) * w, y: x.y + (p.y - x.y) * w, z: x.z + (p.z - x.z) * w } : { ...x, x: x.x - Math.sin(x.h) * SHOT_SPEED * gap * w, z: x.z - Math.cos(x.h) * SHOT_SPEED * gap * w });
+  }
+  if (fx && inPlay()) for (const [id, o] of bolts) if (!flying.has(id)) fx.burst(o, o.c ?? "#ffd166", 22, 11, { life: 0.45, size: 0.4 });
+  bolts = flying;
   return b.karts.map((k) => {
     const p = a.byId.get(k.id);
     if (!p || Math.hypot(p.x - k.x, p.z - k.z) > 9) return k;
@@ -226,6 +238,41 @@ function sample(t) {
     return { ...k, x: m("x"), y: m("y"), z: m("z"), v: m("v"), spin: m("spin"), steer: m("steer"), s: p.s + ds * u, h: p.h + wrapAngle(k.h - p.h) * u };
   });
 }
+
+const inPlay = () => state?.phase === "playing";
+const pose = new THREE.Object3D(), tint = new THREE.Color();
+pose.rotation.order = "YXZ";
+/** Bolzen und Ölflecken: je ein Zeichenaufruf für alle */
+function drawWeapons(now, dt) {
+  let n = 0;
+  for (const o of bolts.values()) {
+    if (n >= 24) break;
+    pose.position.set(o.x, o.y, o.z);
+    pose.rotation.set(0, o.h, now * 14);
+    pose.scale.setScalar(1);
+    pose.updateMatrix();
+    shotPool.setMatrixAt(n, pose.matrix);
+    shotPool.setColorAt(n++, tint.set(o.c ?? "#ffd166").lerp(WHITE, 0.12));
+    if (Math.random() < dt * 60) fx.emit(o.x, o.y, o.z, 0, 0.6, 0, o.c ?? "#ffd166", 0.4, 0.9);
+  }
+  shotPool.count = n;
+  shotPool.visible = n > 0;
+  if (n) shotPool.instanceMatrix.needsUpdate = shotPool.instanceColor.needsUpdate = true;
+  n = 0;
+  for (const o of state.traps) {
+    if (o.s === undefined || n >= 24) continue;
+    const g = pointAt(track, o.s);
+    pose.position.set(o.x, o.y + 0.07, o.z);
+    pose.rotation.set(-Math.atan(g.slope), g.h, -Math.atan(g.bank));
+    pose.scale.setScalar(1);
+    pose.updateMatrix();
+    oilPool.setMatrixAt(n++, pose.matrix);
+  }
+  oilPool.count = n;
+  oilPool.visible = n > 0;
+  if (n) oilPool.instanceMatrix.needsUpdate = true;
+}
+const WHITE = new THREE.Color("#ffffff");
 
 // --- Schlitten -------------------------------------------------------------------
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -320,6 +367,7 @@ function handleEvent(e, time) {
     case "boost": if (view >= 0) views[view].kick = 1; break;
     case "hit": fx.burst(p, "#ff5c7a", 40, 13); fx.burst(p, "#ffd166", 25, 9); break;
     case "block": fx.shockwave(p, s.k.color, 4); fx.burst(p, s.k.color, 25, 10); break;
+    case "shot": fx.burst(V(p.x + Math.sin(s.k.h) * 2.4, p.y, p.z + Math.cos(s.k.h) * 2.4), "#ffe2a8", 12, 7, { life: 0.25, size: 0.45 }); break;
     case "wave": fx.shockwave(p, "#a78bfa"); fx.shockwave(p, s.k.color, 15); break;
     case "land": fx.burst(p, "#dfe8ff", 16, 7, { up: 0.15, size: 0.6, gravity: 3 }); break;
     case "bump": fx.burst(p, "#ffe2a8", 10, 8, { life: 0.35, size: 0.25 }); break;
@@ -331,7 +379,7 @@ function handleEvent(e, time) {
   if (e.t === "hit" || e.t === "bump" || e.t === "land") views[view].shake = Math.max(views[view].shake, e.t === "hit" ? 1 : 0.35);
   if (e.t === "lap") hud.note(view, e.v === state.laps ? "Letzte Runde!" : `Runde ${e.v}`);
   if (e.t === "finish") hud.note(view, `${s.k.place}. Platz!`);
-  if (e.t === "hit") hud.note(view, "Erwischt!", "#ff5c7a");
+  if (e.t === "hit") hud.note(view, e.v === "oel" ? "Ausgerutscht!" : "Erwischt!", "#ff5c7a");
   if (e.t === "block") hud.note(view, "Abgewehrt!", "#8ff7cf");
   if (e.t === "trick") hud.note(view, "Trick!", "#5eead4");
   if (e.t === "item") hud.note(view, ITEM_NAMES[e.v], "#ffffff");
@@ -482,7 +530,8 @@ function frame(stamp = performance.now()) {
     if (b) fx.beam(k.id, a.root.position.clone().setY(a.root.position.y + 0.6), b.root.position.clone().setY(b.root.position.y + 0.6), now);
   }
   const live = new Set(state.traps.map((x) => x.id));
-  for (const x of state.traps) if (!traps.has(x.id)) {
+  drawWeapons(now, dt);
+  for (const x of state.traps) if (x.s === undefined && !traps.has(x.id)) {
     const m = makeTrap();
     m.position.set(x.x, x.y, x.z);
     if (QUALITY[quality].lite) useLite(m, true);
