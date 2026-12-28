@@ -176,6 +176,9 @@ class SeaView implements View<Snap> {
   }
 
   draw(g: G, area: Area, a: Snap, b: Snap, t: number, dt: number): void {
+    // Offene Werft: Das Spiel rückt in den freien Teil daneben, sonst läge das eigene Schiff darunter
+    const full = area, dock = document.body.classList.contains("shopping") ? document.querySelector<HTMLElement>("#shop")!.offsetWidth : 0;
+    if (dock && area.w - dock >= 240) area = { ...area, x: area.x + dock, w: area.w - dock };
     this.clock += dt;
     const { m } = this, l = this.lobby, me = b.p[l.you], ratio = Math.min(2, devicePixelRatio || 1);
     // Orte zwischen zwei Ständen
@@ -191,7 +194,7 @@ class SeaView implements View<Snap> {
     const own = l.you >= 0 && !!me, top = own ? 0 : 40, foot = own ? 0 : this.fleetSize(area, b).h;
     let s = Math.min(area.w / m.w, (area.h - top - foot) / m.h), ox = area.x + (area.w - m.w * s) / 2, oy = area.y + top + (area.h - top - foot - m.h * s) / 2;
     if (own) {
-      this.base = Math.max(17, Math.min(42, Math.sqrt(area.w * area.h) / 18.5)); this.fit = Math.min(this.base, area.w / m.w, area.h / m.h);
+      this.base = Math.max(17, Math.min(42, Math.sqrt(full.w * full.h) / 18.5)); this.fit = Math.min(this.base, full.w / m.w, full.h / m.h);
       // Wer ausgeschieden ist, sieht das ganze Meer
       const want = this.gone(this.team(l.you), b) ? this.fit : Math.max(this.fit, this.base * this.zoom);
       this.scale = this.scale ? this.scale + (want - this.scale) * (1 - Math.exp(-dt * 10)) : want;
@@ -206,7 +209,7 @@ class SeaView implements View<Snap> {
     const px = Math.min(26, Math.ceil((own ? this.base : s) * ratio)); // Zoomen malt den Hintergrund nicht neu
     if (this.size !== px) { this.ground = null; this.size = px; }
     this.ground ??= layer(Math.round((m.w + EDGE * 2) * px), Math.round((m.h + EDGE * 2) * px), (q) => { q.scale(px, px); q.translate(EDGE, EDGE); sea(q, m); });
-    const x0 = -ox / s - 3, y0 = (area.y - oy) / s - 3, x1 = (area.w - ox) / s + 3, y1 = (area.y + area.h - oy) / s + 3, inside = (p: Pos) => p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1;
+    const x0 = (area.x - ox) / s - 3, y0 = (area.y - oy) / s - 3, x1 = (area.x + area.w - ox) / s + 3, y1 = (area.y + area.h - oy) / s + 3, inside = (p: Pos) => p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1;
 
     this.shake = Math.max(0, this.shake - dt * 2.2);
     const q = this.shake * this.shake * 0.25;
@@ -333,7 +336,7 @@ class SeaView implements View<Snap> {
   }
 
   private hud(g: G, area: Area, b: Snap, own: boolean, dt: number): void {
-    const l = this.lobby, me = b.p[l.you], left = own ? 132 : 24, right = own ? 60 : 64, mid = area.x + (left + area.w - right) / 2, half = Math.min(own ? 170 : 420, (area.w - left - right) / 2) - 34, big = own ? 1 : 1.5;
+    const l = this.lobby, me = b.p[l.you], docked = area.x > 0, left = docked ? 12 : own ? 132 : 24, right = docked ? 12 : own ? 60 : 64, mid = area.x + (left + area.w - right) / 2, half = Math.min(own ? 170 : 420, (area.w - left - right) / 2) - 34, big = own ? 1 : 1.5;
     const secs = Math.max(0, Math.ceil(b.tm)), tall = 14 * big, y = 10;
     const n = this.m.harbors.length, clock = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
     const life = (k: number, x: number, w: number, flip: boolean) => {
@@ -350,7 +353,7 @@ class SeaView implements View<Snap> {
     }
     // Ist ohnehin fast alles zu sehen, stört die kleine Karte nur
     this.chart.w = 0;
-    if (own && this.scale > this.fit * 1.4) { const w = Math.min(132, area.w * 0.3); this.chart = { x: area.x + 10, y: area.y + 66, w, h: (w * this.m.h) / this.m.w }; this.map(g, this.chart.x, this.chart.y, w, b); }
+    if (own && !docked && this.scale > this.fit * 1.4) { const w = Math.min(132, area.w * 0.3); this.chart = { x: area.x + 10, y: area.y + 66, w, h: (w * this.m.h) / this.m.w }; this.map(g, this.chart.x, this.chart.y, w, b); }
     this.news.forEach((n, k) => { n.left -= dt; g.globalAlpha = Math.max(0, Math.min(1, n.left)); tag(g, n.text, area.x + area.w / 2, own ? area.h - 18 - (this.news.length - 1 - k) * 22 : 66 + k * 32, own ? Math.min(15, (area.w * 1.7) / n.text.length) : 24, shade(n.color.startsWith("#") && n.color.length === 7 ? n.color : "#ffffff", 0.35)); });
     g.globalAlpha = 1; this.news = this.news.filter((n) => n.left > 0);
     const cy = area.y + area.h * 0.4, size = Math.min(84, area.w * 0.17);

@@ -24,8 +24,8 @@ p { margin: 0; }
 .lobby { width: min(100%, 1060px); }
 .lobby header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 6px 20px; }
 .cols { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) auto; gap: 24px; align-items: start; }
-.seats { display: grid; gap: 10px; }
-.seats ul { display: grid; gap: 6px; }
+.seats { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.seats ul { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .seats li, .result li { display: flex; align-items: center; gap: 9px; min-height: 48px; padding: 4px 5px 4px 12px; border-radius: var(--round); background: var(--row); }
 .seats li.me { box-shadow: inset 0 0 0 2px var(--accent); }
 .seats li.off { opacity: .5; }
@@ -34,8 +34,8 @@ p { margin: 0; }
 .dot, .seats li button.dot { flex: none; width: 20px; height: 20px; min-width: 20px; min-height: 20px; padding: 0; border-radius: 50%; position: relative; }
 .seats li button.dot { width: 28px; height: 28px; box-shadow: 0 0 0 3px var(--card), 0 0 0 5px var(--accent); margin: 0 4px 0 -2px; }
 .seats li button.dot::after { content: ""; position: absolute; inset: -9px; }
-.teams { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
-.team { display: grid; gap: 8px; min-width: 0; }
+.teams { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.team { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
 .team h2 { color: var(--team); border-bottom: 3px solid var(--team); padding-bottom: 5px; }
 .add { width: 100%; background: transparent; box-shadow: inset 0 0 0 2px var(--btn); }
 .add.mine { background: var(--team); color: #14141a; box-shadow: none; }
@@ -93,9 +93,22 @@ dialog a { min-height: 40px; display: grid; place-items: center; }
   .round.small { right: 18px; bottom: 128px; width: 74px; height: 74px; font-size: 13px; }
   #left i, .stick i, #left b, .stick b { opacity: .7; }
 }
+/* Teamlisten brauchen Platz für ihre Knöpfe: sehr breit alles nebeneinander, sonst QR-Code unter den Listen, schmal alles untereinander */
+.lobby:has(.teams) { width: min(100%, 1280px); }
+.cols:has(.teams) { grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr) auto; }
+.team li { gap: 6px; }
+.team li button:not(.dot) { min-width: 36px; padding: 4px 8px; }
+@media (max-width: 1339px) {
+  .cols:has(.teams) { grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr); }
+  .cols:has(.teams) .opts { grid-area: 1 / 2 / span 2; }
+}
+@media (max-width: 1000px) {
+  .cols:has(.teams) { grid-template-columns: minmax(0, 1fr); }
+  .cols:has(.teams) .opts { grid-area: auto; }
+  .cols:has(.teams) .qr { display: none; }
+}
 @media (max-width: 860px) {
   .cols { grid-template-columns: 1fr 1fr; }
-  .cols:has(.teams) { grid-template-columns: 1fr; }
   .qr { display: none; }
 }
 @media (max-width: 600px) {

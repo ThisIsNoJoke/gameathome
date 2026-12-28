@@ -24,7 +24,7 @@ body:not(.playing) #zoom, body:not(.sailing) #zoom, .shopping #zoom { display: n
 #shopBtn.hint { animation: nudge 1.1s infinite alternate ease-in-out; }
 @keyframes nudge { to { box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 45%, transparent); } }
 body:not(.playing) #shopBtn, body:not(.playing) #shop { display: none; }
-#shop { position: fixed; z-index: 3; inset: 0 auto 0 0; width: min(100%, 520px); display: flex; flex-direction: column; background: var(--back); touch-action: pan-y; }
+#shop { overflow: hidden; position: fixed; z-index: 3; inset: 0 auto 0 0; width: min(100%, 520px); display: flex; flex-direction: column; background: var(--back); touch-action: pan-y; }
 #shop header { display: flex; align-items: center; gap: 14px; padding: max(10px, env(safe-area-inset-top)) 14px 8px max(26px, env(safe-area-inset-left)); }
 #shop header h2 { font-size: 24px; color: var(--accent); }
 #shop header .gold { flex: 1; font-size: 20px; }
@@ -70,7 +70,7 @@ body:not(.playing) #shopBtn, body:not(.playing) #shop { display: none; }
 .ship small { padding-right: 30px; }
 .ship .price { justify-self: start; }
 /* Info-Fenster */
-#shop .info { z-index: 1; position: absolute; inset: auto 0 0 0; max-height: 78%; overflow-y: auto; overscroll-behavior: contain; padding: 6px 14px 0 max(26px, env(safe-area-inset-left)); background: var(--card); border-radius: 14px 14px 0 0; box-shadow: 0 0 0 100vh rgba(4, 18, 26, .6); }
+#shop .info { z-index: 1; position: absolute; inset: auto 0 0 0; max-height: 78%; overflow-y: auto; overscroll-behavior: contain; padding: 6px 14px 0 max(26px, env(safe-area-inset-left)); background: var(--card); border-radius: 14px 14px 0 0; box-shadow: 0 0 0 200vmax rgba(4, 18, 26, .6); }
 #shop .info[hidden] { display: none; }
 #shop .info header { padding: 0; justify-content: space-between; font-size: 20px; }
 #shop .info header b { display: flex; align-items: center; gap: 9px; }
