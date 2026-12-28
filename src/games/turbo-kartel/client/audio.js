@@ -1,11 +1,13 @@
 // Alle Klänge werden live synthetisiert (keine Audiodateien, läuft offline)
+import { rumble } from "../../../../public/games/turbo-kartel/pad-sound.js";
 const SCALES = [[0, 3, 5, 7, 10], [0, 2, 3, 7, 8], [0, 2, 4, 7, 9]];
 const ROOTS = [[45, 41, 48, 43], [40, 43, 38, 36], [43, 47, 40, 45]];
-/** Grundton im Stand, Anstieg bis Höchsttempo, Klangfarbe, Tuckern (0 bis 1), Helligkeit */
+/** Fahrgeräusch wie im Auto: hauptsächlich tiefes Rollen, der Motor brummt nur weich darunter.
+ *  base/step = Grundton im Stand und Anstieg in Hz, hum = Anteil Motor, roll = Anteil Rollen, tone = Helligkeit, knock = Tuckern */
 const MOTORS = {
-  sled: { base: 62, step: 70, wave: "triangle", knock: 0.12, tone: 420 },
-  car: { base: 52, step: 88, wave: "sawtooth", knock: 0.3, tone: 330 },
-  tractor: { base: 40, step: 42, wave: "sawtooth", knock: 0.75, tone: 300 },
+  sled: { base: 50, step: 26, hum: 0.07, roll: 0.75, tone: 210, knock: 0.05 },
+  car: { base: 44, step: 34, hum: 0.09, roll: 1, tone: 190, knock: 0.12 },
+  tractor: { base: 34, step: 18, hum: 0.14, roll: 0.9, tone: 170, knock: 0.5 },
 };
 /** Funken: warme Töne einer Fünftonleiter, einer je gesammeltem Funken */
 const SPARK = [262, 294, 330, 392, 440];
@@ -110,37 +112,39 @@ export class Sound {
 
   get running() { return this.ctx?.state === "running"; }
 
-  /** Dezenter Motor je Mensch: tiefer Grundton, dazu Fahrtwind; Traktoren tuckern. Etwa zehnmal pro Sekunde aufrufen. */
+  /** Fahrgeräusch je Mensch; etwa zehnmal pro Sekunde aufrufen */
   engine(id, speed, { boost, air, kind, active, count }) {
     if (!this.running) return;
-    const c = this.ctx, { base, step, wave, knock, tone } = MOTORS[kind];
+    const c = this.ctx, { base, step, hum, roll, tone, knock } = MOTORS[kind];
     let e = this.engines.get(id);
     if (e && e.kind !== kind) { this.stopEngine(id); e = null; }
     if (!e) {
       if (!active) return;
-      const main = c.createOscillator(), sub = c.createOscillator(), beat = c.createOscillator(), depth = c.createGain();
-      const f = c.createBiquadFilter(), pulse = c.createGain(), g = c.createGain(), wind = c.createBufferSource(), wf = c.createBiquadFilter(), wg = c.createGain();
-      main.type = wave; sub.type = "sine"; beat.type = "sine"; f.type = "lowpass"; f.Q.value = 1.2;
-      depth.gain.value = knock; pulse.gain.value = 1 - knock * 0.5; g.gain.value = 0; wg.gain.value = 0;
+      const main = c.createOscillator(), over = c.createOscillator(), beat = c.createOscillator(), road = c.createBufferSource();
+      const depth = c.createGain(), pulse = c.createGain(), soft = c.createGain(), g = c.createGain(), f = c.createBiquadFilter(), rg = c.createGain();
+      main.type = "triangle"; over.type = beat.type = "sine"; soft.gain.value = 0.5;
+      depth.gain.value = knock * 0.5; pulse.gain.value = 1 - knock * 0.5; g.gain.value = rg.gain.value = 0;
       main.detune.value = (this.engines.size % 5) * 14; // mehrere Fahrer klingen leicht verschieden
-      main.connect(f); sub.connect(f); f.connect(pulse).connect(g).connect(this.master);
+      main.connect(pulse); over.connect(soft).connect(pulse); pulse.connect(g).connect(this.master);
       beat.connect(depth).connect(pulse.gain);
-      wind.buffer = this.noise; wind.loop = true; wf.type = "bandpass"; wf.Q.value = 0.6;
-      wind.connect(wf).connect(wg).connect(this.master);
-      const all = [main, sub, beat, wind];
+      road.buffer = (this.rumble ??= rumble(c)); road.loop = true; road.playbackRate.value = 0.94 + (this.engines.size % 4) * 0.04;
+      f.type = "lowpass"; f.Q.value = 0.3;
+      road.connect(f).connect(rg).connect(this.master);
+      const all = [main, over, beat, road];
       for (const n of all) n.start();
-      e = { kind, all, main, sub, beat, f, g, wf, wg };
+      e = { kind, all, main, over, beat, g, f, rg };
       this.engines.set(id, e);
     }
     const t = c.currentTime, load = Math.min(1.4, speed / 38), share = 1 / Math.sqrt(count);
-    const p = base + load * step + (boost ? step * 0.3 : 0) + (air ? step * 0.25 : 0); // in der Luft dreht er hoch
-    e.main.frequency.setTargetAtTime(p, t, 0.12);
-    e.sub.frequency.setTargetAtTime(p / 2, t, 0.12);
-    e.beat.frequency.setTargetAtTime(p / 6, t, 0.12);
-    e.f.frequency.setTargetAtTime(tone * (0.6 + load) + (boost ? 350 : 0), t, 0.12);
-    e.g.gain.setTargetAtTime(active ? (0.06 + load * 0.03) * share : 0, t, 0.15);
-    e.wf.frequency.setTargetAtTime(250 + load * 500, t, 0.2);
-    e.wg.gain.setTargetAtTime(active ? load * load * (boost ? 0.06 : 0.025) * share : 0, t, 0.2);
+    const p = base + load * step + (boost ? 7 : 0);
+    // lange Übergänge: nichts springt, alles schwillt
+    e.main.frequency.setTargetAtTime(p, t, 0.3);
+    e.over.frequency.setTargetAtTime(p * 2, t, 0.3);
+    e.beat.frequency.setTargetAtTime(p / 6, t, 0.3);
+    e.g.gain.setTargetAtTime(active ? hum * (0.8 + load * 0.4) * share : 0, t, 0.3);
+    e.f.frequency.setTargetAtTime(tone * (0.7 + load * 1.1) * (boost ? 1.6 : 1), t, 0.3);
+    // in der Luft rollt nichts
+    e.rg.gain.setTargetAtTime(active ? roll * (0.18 + load * 0.5) * (air ? 0.35 : 1) * share : 0, t, air ? 0.08 : 0.25);
   }
 
   stopEngine(id) {
@@ -148,7 +152,7 @@ export class Sound {
     if (!e) return;
     for (const n of e.all) n.stop();
     e.g.disconnect();
-    e.wg.disconnect();
+    e.rg.disconnect();
     this.engines.delete(id);
   }
 
