@@ -204,9 +204,16 @@ function labelSprite(name, color) {
   return s;
 }
 
+/** Schatten aller Fahrzeuge in einem Zeichenaufruf */
+export function makeShadows(count) {
+  const m = new THREE.InstancedMesh(new THREE.PlaneGeometry(4, 5.2).rotateX(-Math.PI / 2).translate(0, 0.04, 0), SHADOW, count);
+  m.frustumCulled = false;
+  m.count = 0;
+  return m;
+}
 const SHADOW = new THREE.ShaderMaterial({
   transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
-  vertexShader: `varying vec2 v; void main(){ v = uv * 2. - 1.; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
+  vertexShader: `varying vec2 v; void main(){ v = uv * 2. - 1.; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.); }`,
   fragmentShader: `varying vec2 v; void main(){ gl_FragColor = vec4(0., 0., .02, .55 * smoothstep(1., .25, length(v))); }`,
 });
 const SHIELD = (color) => new THREE.ShaderMaterial({
@@ -261,15 +268,22 @@ export function makeSled(k, shadows, kind = "sled") {
   pilot.position.set(0, tractor ? 1.08 : car ? 0.72 : 0.86, tractor ? -0.55 : car ? -0.36 : -0.35);
   pilot.scale.setScalar(car ? 0.8 : 1.05);
   body.add(pilot);
-  const near = body.children.filter((o) => !flames.includes(o)), far = farCopy(body);
-  far.visible = false;
+  // Drei Fassungen: near mit allen Materialien, mid = Rumpf aus einem Stück plus drehende Räder, far = alles aus einem Stück
+  for (const w of wheels) { const one = farCopy(w.spin); w.spin.clear(); w.spin.add(one); }
+  const axles = wheels.map((w) => w.steer), near = body.children.filter((o) => !flames.includes(o) && !axles.includes(o)), far = farCopy(body);
+  for (const a of axles) body.remove(a);
+  const mid = axles.length ? farCopy(body) : far;
+  if (axles.length) body.add(...axles);
+  far.visible = mid.visible = false;
   body.add(far);
+  if (mid !== far) body.add(mid);
+  let detail = "near";
   body.traverse((o) => (o.castShadow = shadows && !o.material?.transparent));
 
   const shield = mesh(new THREE.SphereGeometry(2.35, 32, 20), SHIELD(k.color), 0, 0.7, 0);
   shield.visible = false;
   body.add(shield);
-  const under = mesh(new THREE.PlaneGeometry(4, 5.2).rotateX(-Math.PI / 2), SHADOW, 0, 0.04, 0);
+  const under = new THREE.Object3D();
   under.rotation.order = "YXZ";
   const label = labelSprite(k.name, k.color);
   root.add(label);
@@ -277,15 +291,18 @@ export function makeSled(k, shadows, kind = "sled") {
   return {
     root, body, pilot, wheels, car, flames, shield, under, label,
     key: sledKey(k),
-    setFar(on) {
-      if (far.visible === on) return;
-      far.visible = on;
-      for (const o of near) o.visible = !on;
+    /** "near", "mid" oder "far" */
+    setDetail(want) {
+      if (want === detail) return;
+      detail = want;
+      for (const o of near) o.visible = want === "near";
+      for (const o of axles) o.visible = want !== "far";
+      mid.visible = want === "mid";
+      far.visible = want === "far" || (mid === far && want === "mid");
     },
     dispose() {
       root.traverse((o) => { if (o.isMesh) o.geometry.dispose(); if (o.isSprite) { o.material.map.dispose(); o.material.dispose(); } });
       root.removeFromParent();
-      under.removeFromParent();
     },
   };
 }

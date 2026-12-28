@@ -42,4 +42,6 @@ Controller am Laptop testen: `pad.html?room=ABCD`, Pfeiltasten, Leertaste (Drift
 Strecken: Dämmerinseln, Neonhafen, Polarlicht-Pass, Herbstwald, Glutschlucht, Perlengrund, Aschekrater, Muhwiesen (alle fahren Traktor, Kulisse in `client/farm.js`, Fahrzeug in `client/tractor.js`).
 Tempo der Grafik: Stufen und Pixel-Obergrenze stehen in `QUALITY` (`tv.js`). `scatter` und `buildLand` zerlegen die Kulisse in
 Kacheln, damit nur Sichtbares gezeichnet wird. Fernes nutzt einfachere Formen (`lite`, `setFar`).
+Splitscreen: `thinness` (`tv.js`) rückt den Nebel näher und zeichnet dahinter nichts, Fahrzeuge bestehen aus wenigen Teilen
+(`setDetail` in `sled.js`), Positionen werden einmal je Bild berechnet. Freie Felder zeigen Karte und Rangliste.
 Neue Strecke: Eintrag in `TRACKS` in `track.ts`, Farben in `THEMES` in `client/world.js`, Kulisse in `client/scenery.js`. Die Tests prüfen Kurvenradien, Überschneidungen und ob Bots ins Ziel kommen.

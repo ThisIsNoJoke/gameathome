@@ -58,10 +58,10 @@ export function leafTree(seed, far = false) {
   return g;
 }
 
-function firTree() {
+function firTree(far = false) {
   const parts = [painted(new THREE.CylinderGeometry(0.14, 0.34, 3, 6).translate(0, 1.5, 0), "#4b382b")];
-  for (let i = 0; i < 6; i++) {
-    const r = 2.35 - i * 0.36, g = new THREE.ConeGeometry(r, 2.6, 9, 1), p = g.attributes.position;
+  for (let i = 0; i < 6; i += far ? 2 : 1) {
+    const r = 2.35 - i * 0.36, g = new THREE.ConeGeometry(r, far ? 4.2 : 2.6, far ? 6 : 9, 1, far), p = g.attributes.position;
     for (let k = 0; k < p.count; k++) if (p.getY(k) < 0) { // ausgefranste Zweige
       const a = Math.atan2(p.getX(k), p.getZ(k)), w = 0.86 + 0.2 * Math.sin(a * 4.5 + i * 2);
       p.setXYZ(k, p.getX(k) * w, p.getY(k) - 0.3 * w, p.getZ(k) * w);
@@ -147,6 +147,7 @@ export function buildLand({ scene, track, bounds, clock, shape, color, roughness
     part.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
     const land = new THREE.Mesh(part, ground);
     land.receiveShadow = true;
+    land.userData.land = true;
     land.renderOrder = 5;
     scene.add(land);
   }
@@ -199,7 +200,7 @@ export function buildForest({ scene, track, rnd, clock, shadows, scatter, bounds
     else (rnd() < 0.5 ? leafA : leafB).push({ ...base, s: 1.05 + rnd() * 0.9, c: pick(autumn) });
   }
   const foliage = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: true });
-  scatter(scene, firTree(), foliage, firs, shadows);
+  scatter(scene, firTree(), foliage, firs, shadows, Infinity, firTree(true));
   scatter(scene, leafTree(0.4), foliage, leafA, shadows, Infinity, leafTree(0.4, true));
   scatter(scene, leafTree(2.1), foliage, leafB, shadows, Infinity, leafTree(2.1, true));
 

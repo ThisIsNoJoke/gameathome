@@ -9,7 +9,7 @@ import { Effects } from "./fx.js";
 import { gridFor, Hud } from "./hud.js";
 import { ITEM_NAMES } from "../../../../public/games/turbo-kartel/icons.js";
 import { useLite } from "./lite.js";
-import { makeSled, makeTrap, setReflections, sledKey } from "./sled.js";
+import { makeShadows, makeSled, makeTrap, setReflections, sledKey } from "./sled.js";
 import { pointAt, TRACKS as tracks, wrapAngle } from "../track";
 import { buildWorld } from "./world.js";
 
@@ -76,10 +76,14 @@ function applyQuality() {
   if (world) applyDetail(); else loadTrack(trackIndex);
 }
 
+/** Kulisse ausdünnen: mehr Ansichten zeichnen jeweils weniger, damit die Summe bezahlbar bleibt. thin kommt aus der Messung dazu. */
+let thin = 0;
+const thinness = () => Math.min(3, thin + (views.length > 4 ? 2 : views.length > 2 ? (QUALITY[quality].lite ? 2 : 1) : views.length > 1 && QUALITY[quality].lite ? 1 : 0));
+
 /** Ohne Neubau der Welt, damit das Umschalten im Rennen nicht hängt */
 function applyDetail() {
   const { lite } = QUALITY[quality];
-  world.setDetail(QUALITY[quality], views.length > 2);
+  world.setDetail(QUALITY[quality], thinness());
   world.setLite(lite);
   fx.setLimit(lite ? 1000 : Infinity);
   document.body.classList.toggle("lite", lite);
@@ -108,7 +112,7 @@ function resize() {
 addEventListener("resize", resize);
 
 // --- Welt ------------------------------------------------------------------
-let trackIndex = 0, track = null, world = null, fx = null;
+let trackIndex = 0, track = null, world = null, fx = null, shadows = null;
 let warm = false; // Neues in der Szene: vorab übersetzen und hochladen
 const sleds = new Map(), traps = new Map();
 
@@ -123,6 +127,8 @@ function loadTrack(i) {
   world.environment(renderer);
   setReflections(world.envTarget.texture);
   fx = new Effects(world.scene);
+  shadows = makeShadows(16);
+  world.scene.add(shadows);
   renderer.toneMappingExposure = world.theme.exposure;
   applyDetail();
   hud.setTrack(track);
@@ -232,7 +238,7 @@ function updateSled(k, index, count, time, dt) {
     s = makeSled(k, true, world.theme.tractor ? "tractor" : world.theme.country ? "car" : "sled");
     Object.assign(s, { lean: 0, yaw: 0, pitch: 0, roll: 0, flame: 0.3, trickAt: -9, phase: Math.random() * 6 });
     if (QUALITY[quality].lite) useLite(s.root, true);
-    world.scene.add(s.root, s.under);
+    world.scene.add(s.root);
     warm = true;
     sleds.set(k.id, s);
   }
@@ -267,14 +273,18 @@ function updateSled(k, index, count, time, dt) {
   for (const f of s.flames) {
     f.scale.set(...(s.car ? [0.45, 0.45] : k.boost > 0 ? [1.35, 1.35] : [1, 1]), s.flame * (0.85 + Math.random() * 0.3));
   }
+  const burning = s.flame > 0.02;
+  for (const f of s.flames) f.visible = burning;
   s.shield.visible = k.shield > 0 && (k.shield > 1.2 || Math.sin(time * 26) > -0.2);
   s.shield.material.uniforms.time.value = time;
-  s.under.visible = !k.fall && !(k.air && track.gaps.some(([a, b]) => k.s > a && k.s < b));
+  const grounded = !k.fall && !(k.air && track.gaps.some(([a, b]) => k.s > a && k.s < b));
   const right = [-Math.cos(g.h), Math.sin(g.h)], d = (k.x - g.x) * right[0] + (k.z - g.z) * right[1];
   k.d = d;
   s.under.position.set(k.x, g.y + g.bank * d + 0.06, k.z);
   s.under.rotation.set(-Math.atan(g.slope), k.h, -Math.atan(g.bank));
-  s.under.scale.setScalar(Math.max(0.35, 1 - Math.max(0, height) * 0.12));
+  s.under.scale.setScalar(grounded ? Math.max(0.35, 1 - Math.max(0, height) * 0.12) : 0);
+  s.under.updateMatrix();
+  shadows.setMatrixAt(index, s.under.matrix);
 
   // Partikel
   const fwd = [Math.sin(k.h + s.yaw), Math.cos(k.h + s.yaw)], side = [-fwd[1], fwd[0]];
@@ -339,12 +349,14 @@ function arrangeViews(karts) {
   else {
     want = people.map((k) => ["chase", k.id]);
     [cols, rows] = gridFor(want.length);
-    for (let i = 1; want.length < cols * rows; i++) want.push(["watch", `P${i}`]);
+    for (let i = 1; want.length < cols * rows; i++) want.push(["board", `B${i}`]); // freie Felder: Karte und Rangliste statt einer weiteren 3D-Ansicht
   }
   if (want.length === 1) cols = rows = 1;
+  const before = views.length;
   views = want.map(([mode, id]) => views.find((v) => v.mode === mode && v.id === id) ?? makeView(mode, id));
   hud.layout(views, cols, rows);
-  world.setDetail(QUALITY[quality], views.length > 2);
+  if (views.length !== before) thin = 0;
+  world.setDetail(QUALITY[quality], thinness());
   world.setShadows(QUALITY[quality].shadows && views.length <= 2); // je Ansicht ein eigener Schattendurchlauf
 }
 
@@ -366,8 +378,7 @@ function moveCamera(v, time, dt, aspect) {
     }
     cam.fov = 58;
   } else {
-    const id = v.mode === "watch" ? state.karts.find((k) => k.place === Number(v.id.slice(1)))?.id : v.id;
-    const k = sleds.get(id)?.k;
+    const k = sleds.get(v.id)?.k;
     if (!k) return;
     v.shown = k;
     if (v.mode === "winner") {
@@ -375,14 +386,6 @@ function moveCamera(v, time, dt, aspect) {
       cam.position.set(k.x + Math.sin(a) * 9, k.y + 3.2, k.z + Math.cos(a) * 9);
       cam.lookAt(k.x, k.y + 1.4, k.z);
       cam.setViewOffset(100, 100, -18, 0, 100, 100);
-      cam.fov = 55;
-    } else if (v.mode === "watch") {
-      const p = pointAt(track, k.s + 16, Math.sin(time * 0.25) * 7);
-      p.y += 5.5;
-      if (!v.pos || v.pos.distanceTo(V(p.x, p.y, p.z)) > 60) v.pos = V(p.x, p.y, p.z);
-      v.pos.lerp(V(p.x, p.y, p.z), 1 - Math.exp(-3 * dt));
-      cam.position.copy(v.pos);
-      cam.lookAt(k.x, k.y + 1, k.z);
       cam.fov = 55;
     } else {
       if (v.yaw === null || Math.hypot(cam.position.x - k.x, cam.position.z - k.z) > 30) { v.yaw = k.h; v.y = k.y; v.slope = pointAt(track, k.s).slope; }
@@ -414,7 +417,10 @@ function drawViews(target) {
   const pr = renderer.getPixelRatio();
   renderer.setRenderTarget(target);
   renderer.autoClear = true;
+  world.settle();
+  const split = views.length > 2, close = split || QUALITY[quality].lite ? 28 : 45, tags = split ? 45 : 75;
   views.forEach((v, i) => {
+    if (v.mode === "board") return;
     const vw = Math.floor(w / cols), vh = Math.floor(h / rows), x = (i % cols) * vw, y = full - (Math.floor(i / cols) + 1) * vh;
     if (target) {
       target.viewport.set(x, y, vw, vh);
@@ -429,9 +435,10 @@ function drawViews(target) {
     const chase = v.mode === "chase";
     for (const [id, s] of sleds) {
       // Schlitten direkt vor der Linse ausblenden
-      s.root.visible = !s.blink && (!chase || id === v.id || s.root.position.distanceTo(v.cam.position) > 5.4);
-      s.setFar(s.root.position.distanceTo(v.cam.position) > (views.length > 2 || QUALITY[quality].lite ? 28 : 45));
-      s.label.visible = chase ? id !== v.id && s.k && Math.hypot(s.k.x - v.cam.position.x, s.k.z - v.cam.position.z) < 75 : state.phase === "lobby";
+      const away = s.root.position.distanceTo(v.cam.position);
+      s.root.visible = !s.blink && (!chase || id === v.id || away > 5.4);
+      s.setDetail(away > close ? "far" : split ? "mid" : "near");
+      s.label.visible = chase ? id !== v.id && s.k && Math.hypot(s.k.x - v.cam.position.x, s.k.z - v.cam.position.z) < tags : state.phase === "lobby";
     }
     const focus = v.mode === "orbit" || !v.shown ? pointAt(track, 5) : v.shown;
     world.focusSun(V(focus.x + Math.sin(focus.h) * 14, focus.y, focus.z + Math.cos(focus.h) * 14));
@@ -466,6 +473,8 @@ function frame(stamp = performance.now()) {
   for (const [id, s] of sleds) if (!state.byId.has(id)) { s.dispose(); sleds.delete(id); fx.dropTrail(id); sound.stopEngine(id); }
   arrangeViews(karts);
   karts.forEach((k, i) => updateSled(k, i, karts.length, now, dt));
+  shadows.count = karts.length;
+  shadows.instanceMatrix.needsUpdate = true;
   while (pending.length && pending[0].at <= t) handleEvent(pending.shift(), now);
 
   for (const k of karts) {
@@ -497,6 +506,7 @@ function frame(stamp = performance.now()) {
   if (drawMap) mapAt = now;
   const aspect = innerWidth / cols / (innerHeight / rows), people = karts.filter((k) => !k.bot);
   views.forEach((v, i) => {
+    if (v.mode === "board") return;
     moveCamera(v, now, dt, aspect);
     if (v.mode === "orbit" || v.mode === "winner") return;
     const k = v.shown;
@@ -507,6 +517,7 @@ function frame(stamp = performance.now()) {
   });
   if (drawHud) for (const k of people) sound.engine(k.id, Math.abs(k.v), { boost: k.boost > 0, air: k.air, kind: world.theme.tractor ? "tractor" : world.theme.country ? "car" : "sled", active: inRace && k.fin === null, count: people.length });
   if (drawMap) hud.map(karts);
+  if (drawHud) hud.board(karts);
 
   if (warm && !(inRace && state.phase === "playing")) preload();
   if (composer) composer.render(dt);
@@ -529,6 +540,7 @@ function preload() {
     if (o.userData.lite) swap.push(o);
   });
   renderer.shadowMap.autoUpdate = false;
+  world.settle();
   renderer.setRenderTarget(composer ? composer.renderTarget1 : null);
   renderer.setViewport(0, 0, 2, 2);
   renderer.setScissor(0, 0, 2, 2);
@@ -583,9 +595,11 @@ function measure(raw, now) {
   bad = 0;
   if (sinceRaise < 5) ceiling = share / 1.15; // das war zu viel, in diesem Rennen nicht noch einmal
   if (own > 0.02 || (before && mean > before.mean * 0.93)) {
-    // Weniger Bildpunkte helfen nicht: Es bremst der Prozessor. Schärfe zurück, dafür gleichmäßige 30 Bilder.
+    // Weniger Bildpunkte helfen nicht: Es bremsen Prozessor oder Formen. Schärfe zurück, erst Kulisse ausdünnen, dann ruhige 30 Bilder.
     if (before) share = before.share;
-    halfRate = true;
+    before = null;
+    if (thinness() < 3) thin++;
+    else halfRate = true;
     applyShare();
   } else if (share > MIN_SHARE) {
     before = { mean, share };
