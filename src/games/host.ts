@@ -1,6 +1,6 @@
 // src/games/host.ts — GEMEINSAM (Branch "basis"). Verbindet HTTP und WebSockets mit den Spielen.
 import type { Server, ServerWebSocket } from "bun";
-import { handlePartyRequest, page, party } from "../party/server";
+import { backHome, handlePartyRequest, page, party } from "../party/server";
 import { GAMES } from "./registry";
 import type { Conn, GameModule } from "./types";
 
@@ -25,7 +25,8 @@ export async function handleGameRequest<T>(req: Request, url: URL, srv: Server<T
   const handled = await handlePartyRequest(req, url);
   if (handled) return handled;
   if (path === "/") return file("./public/start/index.html");
-  if (/^\/join\/[A-Za-z0-9]{4}$/.test(path)) return file("./public/start/join.html");
+  // Mit Code: Links aus der Zeit, als es mehrere Sessions gab
+  if (/^\/join(\/[A-Za-z0-9]{4})?\/?$/.test(path)) return file("./public/start/join.html");
   if (path === "/party.js") return file("./public/start/party.js");
   const asset = /^\/start\/([a-z0-9-]+(?:\/[a-z0-9-]+)?\.[a-z0-9]+)$/.exec(path);
   if (asset) return file(`./public/start/${asset[1]}`);
@@ -50,7 +51,7 @@ export async function handleGameRequest<T>(req: Request, url: URL, srv: Server<T
     if (!g[2]) return Response.redirect(`${path}/${url.search}`, 302);
     const rel = g[2].slice(1) || "index.html";
     if (rel.includes("..") || !/^[a-zA-Z0-9._/-]+$/.test(rel)) return new Response("Nicht gefunden", { status: 404 });
-    return file(`./public/games/${g[1]}/${rel}`);
+    return (rel.endsWith(".html") && backHome(req, url, g[1])) || file(`./public/games/${g[1]}/${rel}`);
   }
   return null;
 }

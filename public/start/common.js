@@ -1,4 +1,6 @@
 // GEMEINSAM (Branch "basis"): von Startseite und Beitrittsseite benutzt
+import { refract } from "./glass.js";
+
 export const el = (id) => document.getElementById(id);
 export function make(tag, props = {}, ...children) {
   const n = Object.assign(document.createElement(tag), props);
@@ -35,6 +37,7 @@ export function drawGames(box, state, onPick) {
       c.dataset.id = g.id;
       if (onPick) { c.type = "button"; c.onclick = () => onPick(g.id); }
       box.append(c);
+      refract(c.querySelector(".txt"));
     }
     c.querySelector("p").textContent = g.playable ? g.tagline : "Braucht einen gemeinsamen Bildschirm: Startseite auf Fernseher oder Laptop öffnen";
     c.classList.toggle("closed", !g.playable);
@@ -61,7 +64,7 @@ export function gameUrl(state, { screen, pid, name }) {
   const u = new URL(screen ? state.game.screen : state.game.player, location.origin);
   u.searchParams.set("room", state.room);
   if (name) u.searchParams.set("name", name);
-  u.searchParams.set("party", state.code);
+  u.searchParams.set("party", "1");
   if (!screen) u.searchParams.set("partyPid", pid);
   return u.toString();
 }
@@ -71,7 +74,7 @@ export function connect(query, onState) {
   const open = () => {
     clearTimeout(timer);
     if (stopped) return;
-    ws = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws/party?${new URLSearchParams(query())}`);
+    ws = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws/party?${new URLSearchParams({ room: "HAUS", ...query() })}`);
     ws.onopen = () => (el("net").hidden = true);
     ws.onmessage = (e) => {
       const m = JSON.parse(e.data);

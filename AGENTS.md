@@ -54,7 +54,7 @@ public/games/<id>/app.js        gebaut, nie von Hand ändern
 
 ```sh
 bun install
-bun run dev                        # Server mit Neustart bei Änderungen, http://localhost:3000
+bun run dev                        # Server mit Neustart bei Änderungen, http://localhost:3000, Spiele direkt unter /g/<id>/
 bun run build:client <id>          # nach jeder Änderung unter client/
 bun run check                      # Typen, Tests, Clients: vor jedem Push
 ```
