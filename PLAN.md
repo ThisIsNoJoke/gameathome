@@ -47,6 +47,12 @@ Sobald es spielbar ist, `ready: true` in `src/games/turbo-kartel/server.ts` setz
 - [x] Automatische Tests, simulierte Partie mit zwei Handys und Fernseher
 - [ ] Probespiel auf echten Handys, danach Balancing in `defs.ts`
 
+## Glutwacht
+
+- [x] Koop-Survival auf Karten nach Art von Winterreich: Nebel, Tag und Nacht, Kälte, Hunger, Tiere, Bauen, Endgegner
+- [x] 3D-Bild am Fernseher, Handys als Controller, Wiederverbinden, Tests mit simulierten Partien
+- [ ] Probespiel mit echten Handys und Fernseher, danach Balancing in `src/games/glutwacht/defs.ts`
+
 ## Kistenkracher und Querschläger
 
 - [x] Spielregeln, Computergegner in drei Stärken, Touch-Steuerung, Ton, Tests
