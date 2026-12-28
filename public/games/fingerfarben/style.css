@@ -17,12 +17,8 @@ nav button[aria-pressed=true]::after { content: ""; position: absolute; inset: 0
 [data-color="12"] { background: conic-gradient(#e5322d, #ffd21f, #23964a, #1fb8b0, #2f7de0, #f56bb0, #e5322d); }
 [data-color="13"] { background: radial-gradient(circle at 30% 32%, #e5322d 19%, #0000 20%), radial-gradient(circle at 70% 32%, #2f7de0 19%, #0000 20%), radial-gradient(circle at 30% 70%, #23964a 19%, #0000 20%), radial-gradient(circle at 70% 70%, #ff8a1f 19%, #0000 20%), #fffdf7; }
 #app nav .tool { background: #dfe6e4; border-radius: 24%; }
-nav .wide { grid-column: span 2; }
-body.lively nav .wide { grid-column: auto; }
-body:not(.lively) [data-play] { display: none; }
 #app nav [data-play] { background: #ffd21f; }
 svg { width: 62%; height: 62%; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-nav .wide svg { width: auto; height: 62%; }
 .tool i { width: var(--s); aspect-ratio: 1; border-radius: 50%; background: #22262b; }
 .free { display: none; }
 body:not(.locked) .free { display: block; }
@@ -46,8 +42,9 @@ body:not(.locked) .shut { display: none; }
 #picker canvas { width: 100%; height: 100%; display: block; }
 #picker span { position: absolute; right: 10px; bottom: 6px; color: #e5322d; font-size: 20px; letter-spacing: 2px; }
 #start { display: grid; place-content: center; justify-items: center; gap: 28px; }
-#go { background: #fffdf7; border-radius: 36px; width: min(320px, 70vw, 60vh); padding: 20px 20px 26px; display: grid; justify-items: center; font-size: 42px; }
-#go svg { width: 82%; height: auto; stroke: none; }
+#start > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 28px; }
+#solo, #team { background: #fffdf7; border-radius: 36px; width: min(300px, 42vw, 58vh); padding: 18px 12px 24px; display: grid; justify-items: center; font-size: clamp(22px, 4vmin, 38px); }
+#start svg { width: 82%; height: auto; stroke: none; }
 #help { background: none; color: #fff; font-size: 18px; text-decoration: underline; text-underline-offset: 4px; padding: 12px; }
 
 .dialog { display: grid; place-items: center; padding: 16px; z-index: 9; }

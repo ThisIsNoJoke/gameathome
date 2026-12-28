@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { ACTORS } from "../src/games/fingerfarben/client/figures";
 import { PICTURES } from "../src/games/fingerfarben/client/pictures";
 import { Room } from "../src/games/fingerfarben/room";
 import { MAX_REGION, SHEETS, UNDO_WINDOW, type ServerMsg, type Stroke } from "../src/games/fingerfarben/shared";
@@ -108,11 +109,34 @@ test("Lebendig machen gilt f체r alle auf dem Blatt, auch Nachz체gler; Zur체ck h�
   expect(tablet("dora", "fisch").got.filter((m) => m.t !== "who").map((m) => m.t)).toEqual(["sheet", "play"]);
   b.send({ t: "undo" });
   expect(a.of("play").at(-1)).toEqual({ t: "play", on: false });
-  c.send({ t: "play", on: true }); // leeres Blatt hat keine Figuren
-  expect(c.of("play")).toEqual([]);
   const solo = table(), x = solo.tablet("anna", "fisch");
   x.send({ t: "play", on: true });
   solo.room.leave(x.c);
   expect(solo.tablet("bennu", "fisch").of("play")).toEqual([]);
   expect(room.conns.size).toBe(4);
+});
+
+test("Allein: Bilder 체berstehen Speichern und Laden, Kaputtes wird 체bergangen", () => {
+  const a = table(), x = a.tablet("anna", "fisch");
+  for (const id of ["aaaa-1", "aaaa-2"]) { x.send({ t: "begin", stroke: stroke(id) }); x.send({ t: "end", id }); }
+  const text = a.room.save(), b = table(), c: Conn = { pid: "anna", room: "TEST", name: "", watch: false, send: () => {} };
+  for (const bad of ["", "{", "null", "[[\"quatsch\",[]]]", "[[\"fisch\",[null,{\"id\":1}]]]"]) b.room.restore(c, bad);
+  b.room.restore(c, text);
+  const y = b.tablet("anna", "fisch");
+  expect(y.sheet().strokes).toMatchObject([{ id: "aaaa-1", done: true }, { id: "aaaa-2", done: true }]);
+  y.send({ t: "undo" });
+  expect(y.of("undo")).toEqual([{ t: "undo", id: "aaaa-2" }]);
+});
+
+test("Jede Figur verweist auf Formen, die es gibt, und jedes Ausmalbild wird lebendig", () => {
+  for (const id of SHEETS) {
+    const p = PICTURES[id];
+    if (!p.areas.length) continue;
+    expect(ACTORS[id]?.length).toBeGreaterThan(0);
+    for (const part of ACTORS[id]!.flatMap((a) => a.parts)) {
+      for (const i of [...part.areas, ...(part.solid ?? []), ...(part.cut ?? [])]) expect(p.areas[i]).toBeString();
+      for (const i of part.ink ?? []) expect(p.ink?.[i]).toBeString();
+      for (const i of part.black ?? []) expect(p.black?.[i]).toBeString();
+    }
+  }
 });

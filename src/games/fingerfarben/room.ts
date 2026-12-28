@@ -1,6 +1,6 @@
 // src/games/fingerfarben/room.ts — Ein Raum mit allen Blättern. Merkt sich Striche, keine Pixel.
 import type { Conn } from "../types";
-import { COLORS, ERASER, H, LIVELY, MAX_REGION, MAX_SHEET, MAX_STROKE, RAINBOW, SHEETS, SIZES, UNDO_WINDOW, W, type ServerMsg, type SheetId, type Stroke } from "./shared";
+import { COLORS, ERASER, H, MAX_REGION, MAX_SHEET, MAX_STROKE, RAINBOW, SHEETS, SIZES, UNDO_WINDOW, W, type ServerMsg, type SheetId, type Stroke } from "./shared";
 
 type Kept = Stroke & { pid: string; by: Conn };
 type Sheet = { strokes: Kept[]; numbers: number; playing: boolean };
@@ -81,9 +81,24 @@ export class Room {
 
   private play(key: SheetId, on: boolean): void {
     const sheet = this.sheet(key);
-    if (sheet.playing === on || !LIVELY.includes(key)) return;
+    if (sheet.playing === on) return;
     sheet.playing = on;
     this.cast({ t: "play", on }, key);
+  }
+
+  /** Für das Malen allein: Dort läuft dieser Raum im Browser und merkt sich die Bilder auf dem Tablet */
+  save(): string {
+    return JSON.stringify([...this.sheets].filter(([, s]) => s.strokes.length).map(([key, s]) => [key, s.strokes.map(wire)]));
+  }
+  restore(c: Conn, text: string): void {
+    let all: unknown;
+    try { all = JSON.parse(text); } catch { return; }
+    if (!Array.isArray(all)) return;
+    for (const [key, strokes] of all as [SheetId, unknown[]][]) {
+      if (!SHEETS.includes(key) || !Array.isArray(strokes)) continue;
+      const sheet = this.sheet(key);
+      for (const v of strokes) { this.begin(c, key, sheet, v); for (const s of sheet.strokes.slice(-1)) s.done = true; }
+    }
   }
 
   private begin(c: Conn, key: SheetId, sheet: Sheet, v: unknown): void {
