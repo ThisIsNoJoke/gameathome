@@ -1,6 +1,6 @@
 // src/kit/client.ts — GEMEINSAM. Browser-Seite kleiner Echtzeitspiele: Verbindung, Aufstellung, Touch-Steuerung, Ton, Zeichenschleife.
 // Ein Spiel liefert eine View (zeichnen, Eingabe, Ergebnis), der Rest passiert hier.
-import { patch } from "./delta";
+import { patch, unframe } from "./delta";
 import { Playback } from "./playback";
 import type { LobbyMsg } from "./rooms";
 import css from "./client.css" with { type: "text" };
@@ -15,8 +15,8 @@ export type Result = { title: string; text: string; rows: { name: string; color:
 export interface View<S> {
   /** Neue Partie, auch beim Wiedereinstieg */
   start(intro: any, lobby: LobbyMsg): void;
-  /** Jeder neue Stand, sobald er gezeigt wird: hier Ereignisse auswerten. Stände nie verändern, sie teilen sich Teile */
-  snap(s: S, lobby: LobbyMsg): void;
+  /** Jeder neue Stand, sobald er gezeigt wird, n: sein Takt (im schlechten Netz fehlen welche). Hier Ereignisse auswerten. Stände nie verändern, sie teilen sich Teile */
+  snap(s: S, lobby: LobbyMsg, n: number): void;
   /** t: Stelle zwischen den Ständen a und b */
   draw(g: CanvasRenderingContext2D, area: Area, a: S, b: S, t: number, dt: number): void;
   input(c: Ctl): object;
@@ -28,7 +28,7 @@ export interface View<S> {
   /** Aufschrift der beiden Knöpfe */
   buttons?(s: S): { a: string; b: string; bOn: boolean };
 }
-export type Setup<S> = { id: string; title: string; how: string[]; right: "buttons" | "stick"; view: View<S>; preview?(option: string, value: string): HTMLCanvasElement | null };
+export type Setup<S> = { id: string; title: string; how: string[]; right: "buttons" | "stick"; view: View<S>; /** Gegenstück zu wire in den Regeln */ patch?(a: S, d: Uint8Array): S; /** Eigene Zeile im Menü, ein Tipp schaltet weiter. Merken muss sich das Spiel den Wert selbst */ option?: { label(): string; next(): void }; preview?(option: string, value: string): HTMLCanvasElement | null };
 
 export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const store = {
@@ -78,21 +78,24 @@ export function runGame<S extends { over: boolean }>(setup: Setup<S>): void {
   const own = q.get("pid") ?? q.get("partyPid") ?? store.get("kit-pid") ?? random(14, "abcdefghijkmnpqrstuvwxyz23456789");
   if (!q.has("pid") && !q.has("partyPid")) store.set("kit-pid", own);
   const pid = watch ? "tv" + random(10, "abcdefghijkmnpqrstuvwxyz") : own;
-  let name = (q.get("name") ?? store.get("kit-name") ?? "").slice(0, 14), room = (q.get("room") ?? "").toUpperCase();
-  let ws: WebSocket | null = null, lobby: LobbyMsg | null = null, b: S | null = null, raw: S | null = null, play = new Playback<S>(50), joinUrl = "", ended = false;
+  let name = (q.get("name") ?? store.get("kit-name") ?? "").slice(0, 14);
+  let ws: WebSocket | null = null, lobby: LobbyMsg | null = null, b: S | null = null, raw: S | null = null, play = new Playback<S>(50), joinUrl = "", ended = false, got = 0;
   const send = (m: object) => { if (ws?.readyState === 1) ws.send(JSON.stringify(m)); };
 
   // ---------- Verbindung ----------
   function connect(): void {
-    ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/${setup.id}?${new URLSearchParams({ room, pid, name, ...(watch ? { watch: "1" } : {}) })}`);
+    ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/${setup.id}?${new URLSearchParams({ pid, name, ...(watch ? { watch: "1" } : {}) })}`);
+    ws.binaryType = "arraybuffer";
     ws.onopen = () => { $("#net").hidden = true; };
     ws.onmessage = (e) => {
-      const m = JSON.parse(e.data as string);
+      const text = typeof e.data === "string", m = text ? JSON.parse(e.data) : { t: "d", ...unframe(e.data as ArrayBuffer) };
       if (m.t === "lobby") { const was = lobby?.running; lobby = m as LobbyMsg; if (!lobby.running) { b = raw = null; if (was) menu.close(); } show(); }
-      else if (m.t === "start") { b = raw = null; play = new Playback<S>(m.ms); ended = false; setup.view.start(m, lobby!); show(); }
+      else if (m.t === "start") { b = raw = null; got = 0; play = new Playback<S>(m.ms); ended = false; setup.view.start(m, lobby!); show(); }
       else if (m.t === "s" || (m.t === "d" && raw)) {
-        const now = performance.now(), s = (raw = m.t === "s" ? (m.s as S) : patch(raw!, m.d));
-        play.push(m.n, s, now); meter.got(now);
+        const now = performance.now(), s = (raw = m.t === "s" ? (m.s as S) : text ? patch(raw!, m.d) : setup.patch!(raw!, m.d));
+        got = m.n;
+        if (lobby && lobby.you < 0 && got % 3 === 0) send({ t: "got", got }); // wer mitspielt, bestätigt mit jeder Eingabe
+        play.push(m.n, s, now); meter.got(now, text ? e.data.length : e.data.byteLength);
         setup.view.fresh?.(m.n, s, now);
         if (play.waiting > 40) play.advance(now, reached); // Seite im Hintergrund: Es wird nicht gezeichnet, die Schlange darf nicht wachsen
       }
@@ -101,17 +104,17 @@ export function runGame<S extends { over: boolean }>(setup: Setup<S>): void {
     ws.onclose = () => { $("#net").hidden = false; setTimeout(connect, 1000); };
   }
   /** Der Abspielkopf hat diesen Stand erreicht */
-  function reached(s: S): void {
+  function reached(s: S, n: number): void {
     b = s;
-    setup.view.snap(s, lobby!);
+    setup.view.snap(s, lobby!, n);
     if (s.over !== ended) { ended = s.over; setTimeout(show, 1200); }
     if (setup.view.buttons && setup.right === "buttons") label(setup.view.buttons(s));
   }
   // ---------- Messanzeige: woran hakt es, Netz oder Gerät? ----------
   const meter = {
-    on: store.get("kit-meter") === "1", pings: [] as number[], gaps: [] as number[], frames: [] as number[], last: 0, shown: 0, asked: 0,
+    on: store.get("kit-meter") === "1", pings: [] as number[], gaps: [] as number[], frames: [] as number[], sizes: [] as number[], last: 0, shown: 0, asked: 0,
     keep(list: number[], v: number, most: number) { list.push(v); if (list.length > most) list.shift(); },
-    got(now: number) { if (this.last) this.keep(this.gaps, now - this.last, 200); this.last = now; },
+    got(now: number, size: number) { if (this.last) { this.keep(this.gaps, now - this.last, 200); this.keep(this.sizes, size, 200); } this.last = now; },
     pong(ms: number) { this.keep(this.pings, ms, 10); },
     frame(now: number, ms: number) {
       if (!this.on) return;
@@ -119,20 +122,18 @@ export function runGame<S extends { over: boolean }>(setup: Setup<S>): void {
       if (now - this.asked > 1000) { this.asked = now; send({ t: "ping", at: performance.now() }); }
       if (now - this.shown < 500 || !this.frames.length) return;
       this.shown = now;
-      const mid = (l: number[]) => Math.round([...l].sort((x, y) => x - y)[l.length >> 1] ?? 0);
-      $("#meter").textContent = `Ping ${mid(this.pings)} ms · längste Lücke ${Math.round(Math.max(0, ...this.gaps))} ms · Puffer ${Math.round(play.delay)} ms · ${Math.round(1000 / (this.frames.reduce((x, y) => x + y, 0) / this.frames.length))} Bilder/s`;
+      const sum = (l: number[]) => l.reduce((x, y) => x + y, 0), mid = (l: number[]) => Math.round([...l].sort((x, y) => x - y)[l.length >> 1] ?? 0);
+      $("#meter").textContent = `Ping ${mid(this.pings)} ms · längste Lücke ${Math.round(Math.max(0, ...this.gaps))} ms · Puffer ${Math.round(play.delay)} ms · ${Math.round(sum(this.sizes) / Math.max(1, sum(this.gaps)))} KB/s · ${Math.round(1000 / (sum(this.frames) / this.frames.length))} Bilder/s`;
     },
   };
-  function enter(code: string): void {
-    room = code;
+  function enter(): void {
     const u = new URL(location.href);
-    u.searchParams.set("room", room);
     if (name) { u.searchParams.set("name", name); store.set("kit-name", name); }
     history.replaceState(null, "", u);
     ui.innerHTML = `<section class="card"><p>Verbinde …</p></section>`;
     void fetch("/api/info").then((r) => r.json()).then((i: { advertisedHost?: string }) => {
       const local = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(location.hostname);
-      joinUrl = `${location.protocol}//${local && i.advertisedHost ? i.advertisedHost : location.host}/g/${setup.id}/?room=${room}`;
+      joinUrl = `${location.protocol}//${local && i.advertisedHost ? i.advertisedHost : location.host}/join`;
       if (lobby) show();
     }).catch(() => {});
     connect();
@@ -143,10 +144,8 @@ export function runGame<S extends { over: boolean }>(setup: Setup<S>): void {
   function door(): void {
     ui.innerHTML = `<section class="card door"><h1>${esc(setup.title)}</h1>
       <label>Dein Name<input id="name" maxlength="14" autocomplete="nickname" value="${esc(name)}"></label>
-      <button class="go" data-do="${room ? "join" : "new"}">${room ? `Raum ${esc(room)} betreten` : "Neue Runde"}</button>
-      ${room ? "" : `<form id="code"><label>Raumcode<input name="c" maxlength="4" autocapitalize="characters" autocomplete="off"></label><button>Beitreten</button></form>`}
+      <button class="go" data-do="join">Mitspielen</button>
       <a href="/">Zur Startseite</a></section>`;
-    $("#code")?.addEventListener("submit", (e) => { e.preventDefault(); const c = String(new FormData(e.target as HTMLFormElement).get("c")).toUpperCase(); if (/^[A-Z0-9]{4}$/.test(c)) { readName(); enter(c); } });
   }
   const readName = () => { name = ($<HTMLInputElement>("#name")?.value ?? name).trim().slice(0, 14); };
 
@@ -165,7 +164,7 @@ export function runGame<S extends { over: boolean }>(setup: Setup<S>): void {
     const rows = (team: number) => l.seats.map((s, i) => (!l.teams || s.team === team ? seatRow(l, i) : "")).join("");
     if (!qr && joinUrl && "qrcode" in window) { const c = (window as any).qrcode(0, "M"); c.addData(joinUrl); c.make(); qr = c.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); }
     const scroll = ui.scrollTop, how = !!ui.querySelector("details[open]");
-    ui.innerHTML = `<section class="card lobby"><header><h1>${esc(setup.title)}</h1><span class="code">Raum <b>${esc(l.code)}</b></span></header>
+    ui.innerHTML = `<section class="card lobby"><header><h1>${esc(setup.title)}</h1></header>
       <div class="cols">
         <div class="seats">${l.teams
           ? `<div class="teams">${Array.from({ length: l.sides }, (_, t) => `<div class="team" style="--team:${TEAM[t].color}"><h2>${TEAM[t].name}</h2><ul>${rows(t)}</ul>${me && me.team !== t ? `<button class="add mine" data-do="team" data-team="${t}">Hierher wechseln</button>` : ""}${add(t)}</div>`).join("")}</div>`
@@ -198,6 +197,7 @@ export function runGame<S extends { over: boolean }>(setup: Setup<S>): void {
   function openMenu(): void {
     menu.innerHTML = `<h2>Menü</h2><button data-do="mute">Ton ${muted ? "einschalten" : "ausschalten"}</button>
       <button data-do="meter">Netz-Anzeige ${meter.on ? "ausblenden" : "einblenden"}</button>
+      ${setup.option ? `<button data-do="option">${esc(setup.option.label())}</button>` : ""}
       ${document.fullscreenEnabled ? `<button data-do="full">Vollbild</button>` : ""}
       ${lobby?.boss ? `<button data-do="lobby">Partie abbrechen</button>` : ""}<a href="/">Spiel verlassen</a><button data-do="close" class="go">Weiterspielen</button>`;
     menu.showModal();
@@ -208,8 +208,9 @@ export function runGame<S extends { over: boolean }>(setup: Setup<S>): void {
     if (!el) return;
     const d = el.dataset, i = Number(d.i), team = Number(d.team);
     if (el.id === "menuBtn") return openMenu();
-    if (d.do === "new" || d.do === "join") { readName(); return enter(d.do === "join" ? room : random(4, "ABCDEFGHJKLMNPQRSTUVWXYZ23456789")); }
+    if (d.do === "join") { readName(); return enter(); }
     if (d.do === "mute") { muted = !muted; store.set("kit-mute", muted ? "1" : "0"); return openMenu2(); }
+    if (d.do === "option") { setup.option?.next(); return openMenu2(); }
     if (d.do === "meter") { meter.on = !meter.on; store.set("kit-meter", meter.on ? "1" : "0"); $("#meter").hidden = !meter.on; return menu.close(); }
     if (d.do === "full") { void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}); return menu.close(); }
     if (d.do === "close") return menu.close();
@@ -276,7 +277,7 @@ export function runGame<S extends { over: boolean }>(setup: Setup<S>): void {
     const edge = c.aEdge || c.bEdge, sentAt = performance.now(), msg = { t: "in", ...setup.view.input(c) }, m = JSON.stringify(msg);
     if (!edge && (m === last || now - lastAt < SEND_MS) && now - lastAt < 150) return;
     last = m; lastAt = now; ctl.aEdge = ctl.bEdge = false;
-    if (ws?.readyState === 1) { ws.send(JSON.stringify({ ...msg, q: ++order })); setup.view.sent?.(order, msg, sentAt); }
+    if (ws?.readyState === 1) { ws.send(JSON.stringify({ ...msg, q: ++order, got })); setup.view.sent?.(order, msg, sentAt); }
   }
 
   // ---------- Zeichenschleife ----------
@@ -299,7 +300,7 @@ export function runGame<S extends { over: boolean }>(setup: Setup<S>): void {
   $("#meter").hidden = !meter.on;
   requestAnimationFrame(loop);
   (window as any).kit = { ctl, send, get lobby() { return lobby; }, get snap() { return b; } };
-  if (/^[A-Z0-9]{4}$/.test(room) && (watch || name)) enter(room); else { if (!/^[A-Z0-9]{4}$/.test(room)) room = ""; watch ? enter(random(4, "ABCDEFGHJKLMNPQRSTUVWXYZ23456789")) : door(); }
+  if (watch || name) enter(); else door();
 }
 
 // ---------- Zeichenhilfen ----------

@@ -27,11 +27,6 @@ export function stage(): void {
     <div id="net" hidden>Verbindung weg, ich versuche es weiter …</div>`;
   const $ = <T extends HTMLElement>(q: string) => document.querySelector<T>(q)!;
   const canvas = $<HTMLCanvasElement>("#view"), g = canvas.getContext("2d")!;
-  let room = (query.get("room") ?? "").toUpperCase();
-  if (!/^[A-Z0-9]{4}$/.test(room)) {
-    room = random(4, "ABCDEFGHJKLMNPQRSTUVWXYZ23456789");
-    const u = new URL(location.href); u.searchParams.set("room", room); u.searchParams.set("watch", "1"); history.replaceState(null, "", u);
-  }
   let st: State | null = null, joinUrl = "", net: Net, note = "";
 
   // ---------- Musik ----------
@@ -156,7 +151,7 @@ export function stage(): void {
       $("#crew").innerHTML = s.players.map((p) => `<li class="${p.on ? "" : "off"}" style="--c:${COLORS[p.color]}">${esc(p.name)}</li>`).join("");
       $("#msg").textContent = note || s.error || (s.song === "youtube" && s.yt?.error) || (s.song === "youtube" && !s.yt?.title ? "Das Video wird geladen …" : "") || (s.phase === "load" ? "Die Kapelle stimmt sich ein …" : s.players.length ? "" : "Handy zücken, QR-Code scannen, mittanzen.");
       $<HTMLButtonElement>("#start").disabled = !s.players.length || s.phase === "load";
-      $("#join").innerHTML = `<b>${s.code}</b><span>${esc(joinUrl.replace(/^https?:\/\//, "").split("?")[0])}</span>`;
+      $("#join").innerHTML = `<span>${esc(joinUrl.replace(/^https?:\/\//, ""))}</span>`;
     }
     if (s.phase === "tap") {
       const yt = s.song === "youtube";
@@ -183,7 +178,7 @@ export function stage(): void {
     });
   }
 
-  net = connect(room, "tv" + random(10, "abcdefghijkmnpqrstuvwxyz"), "", {
+  net = connect("tv" + random(10, "abcdefghijkmnpqrstuvwxyz"), "", {
     open: () => { $("#net").hidden = true; tell(); },
     lost: () => { $("#net").hidden = false; },
     state: (s) => {
@@ -199,7 +194,7 @@ export function stage(): void {
   });
   void fetch("/api/info").then((r) => r.json()).then((i: { advertisedHost?: string }) => {
     const local = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(location.hostname);
-    joinUrl = `${location.protocol}//${local && i.advertisedHost ? i.advertisedHost : location.host}/g/zappelbude/?room=${room}`;
+    joinUrl = `${location.protocol}//${local && i.advertisedHost ? i.advertisedHost : location.host}/join`;
     if (typeof qrcode !== "undefined") { const q = qrcode(0, "M"); q.addData(joinUrl); q.make(); $("#qr").innerHTML = q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); }
     show();
   }).catch(() => {});

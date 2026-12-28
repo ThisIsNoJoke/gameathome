@@ -62,7 +62,6 @@ export function showReveal(state) {
 /** Adresse des laufenden Spiels für dieses Gerät */
 export function gameUrl(state, { screen, pid, name }) {
   const u = new URL(screen ? state.game.screen : state.game.player, location.origin);
-  u.searchParams.set("room", state.room);
   if (name) u.searchParams.set("name", name);
   u.searchParams.set("party", "1");
   if (!screen) u.searchParams.set("partyPid", pid);

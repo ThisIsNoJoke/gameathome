@@ -27,27 +27,18 @@ export type Room = {
   emptySince: number | null;
 };
 
-const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const RECONNECT_GRACE_MS = 15_000;
 const EMPTY_ROOM_TTL_MS = 60_000;
 
 export class RoomManager {
   private readonly rooms = new Map<string, Room>();
 
-  makeRoomCode(): string {
-    let code = "";
-    for (let i = 0; i < 4; i++) {
-      code += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)];
-    }
-    return this.rooms.has(code) ? this.makeRoomCode() : code;
-  }
-
   getRoom(code: string): Room | undefined {
     return this.rooms.get(code.trim().toUpperCase());
   }
 
-  getOrCreateRoom(rawCode?: string): Room {
-    const normalized = rawCode?.trim().toUpperCase() || this.makeRoomCode();
+  getOrCreateRoom(rawCode: string): Room {
+    const normalized = rawCode.trim().toUpperCase();
     let room = this.rooms.get(normalized);
     if (!room) {
       room = {
@@ -156,15 +147,5 @@ export class RoomManager {
         this.rooms.delete(code);
       }
     }
-  }
-
-  getStats(roomCode: string): { room: string; players: number; screens: number } {
-    const code = roomCode.trim().toUpperCase();
-    const room = code ? this.rooms.get(code) : undefined;
-    return {
-      room: room?.code ?? code,
-      players: room?.engine.players.size ?? 0,
-      screens: room?.screens.size ?? 0,
-    };
   }
 }

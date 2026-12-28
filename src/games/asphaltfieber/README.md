@@ -7,7 +7,7 @@ nur seine eigene. Ohne Fernseher geht es auch.
 ```sh
 bun run dev
 # Handy:      http://<Adresse>:3000/g/asphaltfieber/
-# Fernseher:  http://<Adresse>:3000/g/asphaltfieber/?room=ABCD&watch=1
+# Fernseher:  http://<Adresse>:3000/g/asphaltfieber/?watch=1
 ```
 
 ## Fahren

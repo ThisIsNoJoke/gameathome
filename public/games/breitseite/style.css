@@ -24,7 +24,7 @@ body:not(.playing) #zoom, body:not(.sailing) #zoom, .shopping #zoom { display: n
 #shopBtn.hint { animation: nudge 1.1s infinite alternate ease-in-out; }
 @keyframes nudge { to { box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 45%, transparent); } }
 body:not(.playing) #shopBtn, body:not(.playing) #shop { display: none; }
-#shop { position: fixed; z-index: 3; inset: 0 auto 0 0; width: min(100%, 520px); display: flex; flex-direction: column; background: var(--back); touch-action: pan-y; }
+#shop { overflow: hidden; position: fixed; z-index: 3; inset: 0 auto 0 0; width: min(100%, 520px); display: flex; flex-direction: column; background: var(--back); touch-action: pan-y; }
 #shop header { display: flex; align-items: center; gap: 14px; padding: max(10px, env(safe-area-inset-top)) 14px 8px max(26px, env(safe-area-inset-left)); }
 #shop header h2 { font-size: 24px; color: var(--accent); }
 #shop header .gold { flex: 1; font-size: 20px; }
@@ -35,25 +35,73 @@ body:not(.playing) #shopBtn, body:not(.playing) #shop { display: none; }
 #shop .body { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 0 14px max(20px, env(safe-area-inset-bottom)) max(26px, env(safe-area-inset-left)); }
 #shop h3 { font: 700 16px system-ui, sans-serif; margin: 16px 0 7px; }
 #shop h3:first-child { margin-top: 2px; }
-.slots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
-.slots li { min-height: 104px; display: grid; justify-items: center; align-content: space-between; gap: 2px; padding: 7px 4px 4px; border-radius: var(--round); background: var(--card); text-align: center; font-size: 14px; }
-.slots .free { align-content: center; background: transparent; box-shadow: inset 0 0 0 2px var(--card); color: var(--soft); }
-.slots button { min-height: 34px; padding: 2px 6px; font-size: 13px; }
-.ico { display: block; width: 28px; height: 28px; }
+#shop .slots { display: flex; gap: 6px; padding: 0 14px 10px max(26px, env(safe-area-inset-left)); }
+.slots li { flex: 1; max-width: 62px; height: 52px; border-radius: var(--round); }
+.slots .free { box-shadow: inset 0 0 0 2px var(--card); }
+.slots button { width: 100%; height: 100%; min-height: 0; padding: 4px 0 2px; display: grid; justify-items: center; align-content: center; background: var(--card); }
+.slots .lv { font-size: 10px; line-height: 1; }
+#shop nav { display: flex; gap: 6px; padding: 0 14px 10px max(26px, env(safe-area-inset-left)); }
+#shop nav button { flex: 1; min-height: 44px; background: var(--card); color: var(--soft); }
+#shop nav button[aria-pressed=true] { background: var(--ink); color: var(--back); }
+.ico { display: block; width: 26px; height: 26px; }
 .ico svg { display: block; width: 100%; height: 100%; }
 .lv { color: var(--accent); letter-spacing: 1px; font-size: 13px; }
 .items { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
-.item { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 2px 8px; padding: 9px 10px; text-align: left; background: var(--row); }
-.item b { grid-column: 2 / -1; }
-.item small { grid-column: 1 / -1; font-weight: 500; font-size: 13.5px; line-height: 1.3; align-self: start; color: #c9e2e5; }
-.item .lv { grid-column: 1 / 3; }
-.item > span:empty { grid-column: 1 / 3; }
-.item.hull b { grid-column: 1 / 3; }
-.item.hull .price { grid-column: 3; grid-row: 1; }
+.item { position: relative; display: grid; border-radius: var(--round); background: var(--row); }
+.item .buy { display: grid; grid-template-columns: auto 1fr auto; align-items: center; align-content: space-between; gap: 3px 8px; min-height: 84px; padding: 8px 10px; text-align: left; background: none; }
+.item b { grid-column: 2 / -1; padding-right: 30px; font-size: 15px; hyphens: manual; line-height: 1.15; }
+.item small { grid-column: 1 / -1; font-weight: 500; font-size: 13.5px; line-height: 1.25; color: #c9e2e5; }
+.item .lv, .item .buy > span:empty { grid-column: 1 / 3; }
 .item.own { box-shadow: inset 0 0 0 2px var(--accent); }
-.item.off { opacity: .68; }
+.item.off .buy { opacity: .62; }
+.more { position: absolute; top: 0; right: 0; width: 44px; min-height: 44px; padding: 0; display: grid; place-items: center; background: none; }
+.more i { width: 22px; height: 22px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--soft); color: var(--ink); font: 700 14px/22px Georgia, serif; text-align: center; }
+#shop .hint { margin: 0 0 4px; color: var(--soft); font-size: 15px; }
+#shop .way h3 { display: flex; align-items: baseline; gap: 8px; margin: 12px 0 6px; }
+#shop .way:first-child h3 { margin-top: 2px; }
+.way h3 small { font-weight: 500; font-size: 14px; color: var(--soft); }
+.tree { display: grid; grid-template-columns: 1fr 18px 1.15fr; align-items: center; }
+.twigs { grid-column: 3; display: grid; gap: 6px; position: relative; }
+/* Äste vom Grundschiff zu den Varianten */
+.twigs::before { content: ""; position: absolute; left: -9px; top: 25%; bottom: 25%; width: 9px; border: 2px solid var(--btn); border-right: 0; border-radius: 6px 0 0 6px; }
+.twigs::after { content: ""; position: absolute; left: -18px; top: calc(50% - 1px); width: 9px; height: 2px; background: var(--btn); }
+.ship .buy { grid-template-columns: 1fr; min-height: 74px; }
+.ship b, .ship small { grid-column: 1; }
+.ship small { padding-right: 30px; }
+.ship .price { justify-self: start; }
+/* Info-Fenster */
+#shop .info { z-index: 1; position: absolute; inset: auto 0 0 0; max-height: 78%; overflow-y: auto; overscroll-behavior: contain; padding: 6px 14px 0 max(26px, env(safe-area-inset-left)); background: var(--card); border-radius: 14px 14px 0 0; box-shadow: 0 0 0 200vmax rgba(4, 18, 26, .6); }
+#shop .info[hidden] { display: none; }
+#shop .info header { padding: 0; justify-content: space-between; font-size: 20px; }
+#shop .info header b { display: flex; align-items: center; gap: 9px; }
+#shop .info header button { background: none; color: var(--ink); width: 44px; padding: 0; }
+.info p { margin: 2px 0 8px; line-height: 1.35; }
+.info .key { font-size: 13.5px; color: var(--soft); }
+.info table { width: 100%; border-collapse: collapse; margin: 4px 0; font-variant-numeric: tabular-nums; }
+.info th { text-align: left; font-weight: 500; color: var(--soft); padding: 4px 10px 4px 0; white-space: nowrap; }
+.info td { font-weight: 700; }
+.info td:last-child { text-align: right; color: #a5f0ae; white-space: nowrap; }
+.info td.down { color: #ffb3a3; } .info td.down::before { content: "▼ "; font-size: 11px; } .info td.up::before { content: "▲ "; font-size: 11px; }
+.info .bar + td:not(.up, .down) { color: var(--ink); }
+.info .bar { position: relative; width: 50%; }
+.info .bar::before { content: ""; position: absolute; inset: calc(50% - 4px) 12px calc(50% - 4px) 0; }
+.info .bar i { display: block; height: 8px; border-radius: 4px; background: var(--accent); }
+.info .bar u { position: absolute; top: 5px; bottom: 5px; width: 3px; margin-left: -3px; background: #fff; }
+.info h4 { margin: 10px 0 4px; font-size: 16px; }
+.ways { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+.ways > div { display: grid; align-content: space-between; gap: 5px; padding: 9px 10px; border-radius: var(--round); background: var(--row); }
+.ways small { font-size: 14px; line-height: 1.3; color: #c9e2e5; }
+.ways .own { box-shadow: inset 0 0 0 2px var(--accent); }
+.ways .off { opacity: .5; }
+.info footer { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 8px; padding: 6px 0 max(12px, env(safe-area-inset-bottom)); position: sticky; bottom: 0; background: var(--card); }
+.info footer:empty { min-height: 0; }
+.go2 { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; background: var(--accent); color: var(--on-accent); }
+.go2.off { opacity: .55; }
 .price { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; justify-self: end; }
 .price svg { width: 15px; height: 15px; }
 .shopping #menuBtn { visibility: hidden; }
-@media (max-width: 380px) { .items { grid-template-columns: 1fr; } }
+/* Querformat: Platz für die Karten */
+@media (max-height: 460px) { #shop .where { min-height: 30px; padding-bottom: 4px; } #shop .slots { padding-bottom: 6px; } .slots li { height: 42px; } .slots .ico { width: 20px; height: 20px; } #shop nav { padding-bottom: 6px; } #shop .info { max-height: 92%; } }
 @media (prefers-reduced-motion: reduce) { #shopBtn.hint { animation: none; } }
+.ship .buy img { display: block; margin: 0 0 2px -4px; }
+#shop .info header img { margin: 4px 0 0; }

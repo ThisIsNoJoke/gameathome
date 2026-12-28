@@ -6,31 +6,34 @@
 // "Bild" rechnet mit demselben Abspielkopf wie die Handys (src/kit/playback.ts), 60 Bilder je Sekunde.
 import { readFileSync } from "node:fs";
 import net from "node:net";
-import { patch } from "../src/kit/delta";
+import { patch, unframe } from "../src/kit/delta";
 import { Playback } from "../src/kit/playback";
+import { wire } from "../src/games/breitseite/pack";
 import type { LobbyMsg } from "../src/kit/rooms";
 
 const arg = (key: string, standard: string) => { const i = process.argv.indexOf(`--${key}`); return i > 0 ? process.argv[i + 1] ?? standard : standard; };
 const GAME = arg("spiel", "breitseite"), PEOPLE = Number(arg("spieler", "3")), BOTS = Number(arg("computer", "3")), MAP = arg("karte", ""), SECONDS = Number(arg("sekunden", "30")), FRAME = 1000 / 60;
 
 /** delay: ein Weg in ms, jitter: mittlere Schwankung, every/stall: alle so viele ms bleibt alles so lange stecken (TCP wartet auf ein verlorenes Paket) */
-type Net = { name: string; delay: number; jitter: number; every: number; stall: number };
+type Net = { name: string; delay: number; jitter: number; every: number; stall: number; /** Byte je ms, fehlt = unbegrenzt */ rate?: number };
 const NETS: Net[] = [
   { name: "Host selbst", delay: 0, jitter: 0, every: Infinity, stall: 0 },
   { name: "WLAN", delay: 3, jitter: 8, every: 2500, stall: 120 },
   { name: "schlechtes WLAN", delay: 5, jitter: 20, every: 1500, stall: 250 },
   { name: "Tunnel/Internet", delay: 35, jitter: 12, every: 4000, stall: 200 },
+  { name: "enge Leitung", delay: 30, jitter: 8, every: 5000, stall: 150, rate: 5 },
 ];
 
 function proxy(to: number, n: Net): Promise<number> {
   const pipe = (from: net.Socket, into: net.Socket) => {
     const queue: Buffer[] = []; // Timer dürfen sich überholen, die Daten nicht
-    let last = 0, until = 0, next = performance.now() + Math.random() * n.every;
+    let last = 0, until = 0, free = 0, next = performance.now() + Math.random() * n.every;
     from.on("data", (chunk) => {
       const d = chunk as Buffer;
       const now = performance.now();
       if (now > next) { until = now + n.stall * (0.5 + Math.random()); next = now + n.every * (0.5 + Math.random()); }
-      last = Math.max(last, Math.max(now, until) + n.delay - Math.log(1 - Math.random()) * n.jitter);
+      if (n.rate) free = Math.max(free, now) + d.length / n.rate;
+      last = Math.max(last, Math.max(now, until, free) + n.delay - Math.log(1 - Math.random()) * n.jitter);
       if (!queue.length && last - now < 0.5) { into.write(d); return; }
       queue.push(d); setTimeout(() => into.write(queue.shift()!), last - now);
     });
@@ -51,20 +54,22 @@ class Phone {
   lobby: LobbyMsg | null = null;
   readonly arrivals: { at: number; n: number }[] = []; readonly sizes: number[] = [];
   play: Playback<unknown> | null = null;
-  private raw: unknown = null; private order = 0; private ms = 50;
+  private raw: unknown = null; private got = 0; private order = 0; private ms = 50;
   readonly answers: number[] = []; readonly pings: number[] = []; frames = 0; still = 0; uneven = 0; readonly delays: number[] = [];
   private sent = new Map<number, number>(); private ack = 0; private head = -1; private measuring = false;
   constructor(port: number, readonly i: number) {
     this.ws = new WebSocket(`ws://127.0.0.1:${port}/ws/${GAME}?${new URLSearchParams({ room: "PERF", pid: `messung${i}`, name: `Test ${i}` })}`);
+    this.ws.binaryType = "arraybuffer";
     this.ws.onmessage = (e) => {
-      const text = e.data as string, m = JSON.parse(text), now = performance.now();
+      const text = typeof e.data === "string", m = text ? JSON.parse(e.data) : { t: "d", ...unframe(e.data as ArrayBuffer) }, now = performance.now();
       if (m.t === "lobby") this.lobby = m;
-      else if (m.t === "start") { this.raw = null; this.ms = m.ms; this.play = new Playback(m.ms); }
+      else if (m.t === "start") { this.raw = null; this.got = 0; this.ms = m.ms; this.play = new Playback(m.ms); }
       else if (m.t === "pong") this.pings.push(now - m.at);
       else if (m.t === "s" || m.t === "d") {
-        this.raw = m.t === "s" ? m.s : patch(this.raw, m.d);
+        this.raw = m.t === "s" ? m.s : text ? patch(this.raw, m.d) : wire.patch(this.raw as never, m.d);
+        this.got = m.n;
         this.play?.push(m.n, this.raw, now);
-        if (this.measuring) { this.arrivals.push({ at: now, n: m.n }); this.sizes.push(text.length); }
+        if (this.measuring) { this.arrivals.push({ at: now, n: m.n }); this.sizes.push(text ? e.data.length : e.data.byteLength); }
         // Breitseite meldet, welche Eingabe zuletzt ankam: Zeit vom Daumen bis zur Antwort
         const q = (this.raw as { p?: { q?: number }[] }).p?.[this.lobby?.you ?? -1]?.q;
         if (q && q !== this.ack) { this.ack = q; const t = this.sent.get(q); if (t && this.measuring) this.answers.push(now - t); }
@@ -73,7 +78,7 @@ class Phone {
   }
   send(m: object): void { if (this.ws.readyState === 1) this.ws.send(JSON.stringify(m)); }
   measure(): void { this.measuring = true; }
-  steer(now: number): void { const a = now / 1500 + this.i; this.sent.set(++this.order, now); this.send({ t: "in", x: Math.cos(a), y: Math.sin(a), a: 0, b: 0, q: this.order }); }
+  steer(now: number): void { const a = now / 1500 + this.i; this.sent.set(++this.order, now); this.send({ t: "in", x: Math.cos(a), y: Math.sin(a), a: 0, b: 0, q: this.order, got: this.got }); }
   frame(now: number, dt: number): void {
     const p = this.play, t = p?.advance(now, () => {});
     if (!p || t === null || t === undefined || !p.a || !p.b) return;
@@ -134,7 +139,7 @@ async function measure(n: Net): Promise<Record<string, string>> {
 }
 
 console.log(`${GAME}${MAP ? ` (${MAP})` : ""}: ${PEOPLE} Menschen, ${BOTS} Computer, ${SECONDS} s je Netz, alle gleichzeitig …\n`);
-const results = await Promise.all(NETS.map(measure)), rows = Object.keys(results[0]), wide = Math.max(...rows.map((r) => r.length)) + 2, col = 20;
+const results = await Promise.all(NETS.map(measure)), rows = Object.keys(results[0]), wide = Math.max(...rows.map((r) => r.length)) + 2, col = 18;
 console.log(" ".repeat(wide) + NETS.map((n) => n.name.padStart(col)).join(""));
 for (const r of rows) console.log(r.padEnd(wide) + results.map((x) => (x[r] ?? "").padStart(col)).join(""));
 process.exit(0);

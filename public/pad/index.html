@@ -74,7 +74,7 @@
 </head>
 <body>
   <header>
-    <span class="badge" id="roomCode">----</span>
+    <b>Orb Rush</b>
     <span class="status"><span class="dot" id="dot"></span><span id="statusText">Verbinde…</span></span>
     <div class="right"><span class="swatch" id="swatch"></span><span class="score" id="score">0</span><span id="ping">– ms</span></div>
   </header>
@@ -90,7 +90,6 @@
   </main>
 
   <footer>
-    <input id="roomInput" placeholder="Raumcode" maxlength="4" autocomplete="off" />
     <input id="nameInput" placeholder="Dein Name" maxlength="16" autocomplete="off" />
     <button class="small" id="reconnect" type="button">Neu verbinden</button>
   </footer>
@@ -99,13 +98,11 @@
   <script>
     const params = new URLSearchParams(location.search);
     const el = (id) => document.getElementById(id);
-    let roomCode = (params.get("room") || "").toUpperCase();
     let playerName = params.get("name") || "";
-    let playerId = roomCode ? sessionStorage.getItem("padId:" + roomCode) || "" : "";
+    let playerId = sessionStorage.getItem("padId") || "";
     let ws = null, reconnectTimer = null, seq = 0;
     let dx = 0, dy = 0, actionPending = false, lastPingSent = 0, lastScore = 0;
 
-    el("roomInput").value = roomCode;
     el("nameInput").value = playerName;
 
     function setStatus(text, online) {
@@ -121,12 +118,7 @@
     function connect() {
       clearTimeout(reconnectTimer);
       if (ws) { ws.onclose = null; ws.close(); }
-      if (!roomCode) {
-        setStatus("Raumcode eingeben", false);
-        return;
-      }
-      el("roomCode").textContent = roomCode;
-      const p = new URLSearchParams({ role: "pad", room: roomCode });
+      const p = new URLSearchParams({ role: "pad" });
       if (playerName) p.set("name", playerName);
       if (playerId) p.set("id", playerId);
 
@@ -143,8 +135,7 @@
         const msg = JSON.parse(ev.data);
         if (msg.type === "join") {
           playerId = msg.playerId;
-          roomCode = msg.room;
-          sessionStorage.setItem("padId:" + roomCode, playerId);
+          sessionStorage.setItem("padId", playerId);
           el("swatch").style.background = msg.color || "#64748b";
         } else if (msg.type === "pad_state") {
           el("score").textContent = String(msg.score);
@@ -226,17 +217,11 @@
     actionBtn.addEventListener("pointerup", releaseAction);
     actionBtn.addEventListener("pointercancel", releaseAction);
 
-    el("roomInput").addEventListener("change", (e) => {
-      roomCode = e.target.value.trim().toUpperCase();
-      playerId = sessionStorage.getItem("padId:" + roomCode) || "";
-      connect();
-    });
     el("nameInput").addEventListener("change", (e) => {
       playerName = e.target.value.trim().slice(0, 16);
       connect();
     });
     el("reconnect").addEventListener("click", () => {
-      roomCode = el("roomInput").value.trim().toUpperCase();
       playerName = el("nameInput").value.trim().slice(0, 16);
       playerId = "";
       connect();

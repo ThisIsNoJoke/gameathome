@@ -17,10 +17,13 @@ export const party: GameModule = {
   rooms: () => [],
 };
 
-/** Spielseiten gibt es nur, solange genau diese Partie läuft. Alte Links, Lesezeichen und Tabs führen zur Auswahl. */
+/** Der eine Raum, in dem dieses Spiel gerade läuft, null = läuft nicht. Was Geräte als Raum mitschicken, zählt nie. */
+export const roundOf = (gameId: string): string | null => session.round(gameId) ?? (OPEN_GAMES ? "TEST" : null);
+
+/** Spielseiten gibt es nur, solange genau dieses Spiel läuft. Alte Links, Lesezeichen und Tabs führen zur Auswahl. */
 export function backHome(req: Request, url: URL, gameId: string): Response | null {
   const q = url.searchParams, room = q.get("room"), pid = q.get("partyPid") ?? "";
-  if (OPEN_GAMES || session.running(gameId, room)) return null;
+  if (roundOf(gameId) !== null) return null;
   const player = q.get("watch") !== "1" && (room !== null || pid !== "" || /Mobi/.test(req.headers.get("user-agent") ?? ""));
   const home = !player ? "/" : /^[a-zA-Z0-9_-]{8,24}$/.test(pid) ? `/join?p=${pid}` : "/join";
   return new Response(null, { status: 302, headers: { Location: home, "Cache-Control": "no-store" } });

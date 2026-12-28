@@ -9,11 +9,10 @@ function stored(key: string, make: () => string): string {
 }
 const randomId = () => Array.from({ length: 12 }, () => "abcdefghijkmnpqrstuvwxyz23456789"[(Math.random() * 32) | 0]).join("");
 export const pid = stored("wr-pid", randomId);
-export const roomCode = () => Array.from({ length: 4 }, () => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[(Math.random() * 32) | 0]).join("");
 
-export function online(room: string, name: string, watch: boolean, on: Handler, status: (ok: boolean) => void): Link {
+export function online(name: string, watch: boolean, on: Handler, status: (ok: boolean) => void): Link {
   let ws: WebSocket | null = null, closed = false, timer = 0;
-  const url = () => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/winterreich?${new URLSearchParams({ room, pid: watch ? "tv" + pid : pid, name, watch: watch ? "1" : "0" })}`;
+  const url = () => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/winterreich?${new URLSearchParams({ pid: watch ? "tv" + pid : pid, name, watch: watch ? "1" : "0" })}`;
   const open = () => {
     clearTimeout(timer);
     if (closed) return;
