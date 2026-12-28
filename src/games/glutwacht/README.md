@@ -18,6 +18,13 @@ der Weg dorthin, Hütten, Kisten, Wild und Gefahren wollen entdeckt werden.
 - **Am Boden:** Mitspieler haben 30 Sekunden zum Aufhelfen. Sonst kostet es eine Glut. Liegen alle und ist keine Glut mehr da, ist es vorbei.
 - **Zusammenbleiben:** Alle teilen ein Bild, niemand kann hinauslaufen. Wer das Handy weglegt, stapft der Gruppe hinterher.
 
+## Wenn es ruckelt
+
+Fernseher, Sticks und Boxen erkennt das Spiel und zeichnet dort von Anfang an sparsam (`client/lite.ts`): Licht pro Eckpunkt,
+Feuerschein und Baumschatten aus einer kleinen Kartentextur, weiche Flecken statt echter Schatten, 432 bis 900 statt 1080 Bildzeilen.
+Die Auflösung passt sich nach etwa anderthalb Sekunden von selbst an und bleibt für das nächste Mal gespeichert.
+Von Hand: Knopf „Bild“ unten links in der Aufstellung, Taste `B` oder `?bild=flott`, `?bild=schoen`, `?bild=auto` in der Adresse.
+
 Am Rechner geht statt des Handys auch die Tastatur: WASD oder Pfeile, Leertaste, `E` zum Schießen.
 
 ## Aufbau
@@ -29,7 +36,7 @@ Am Rechner geht statt des Handys auch die Tastatur: WASD oder Pfeile, Leertaste,
 | `engine.ts` | Spielregeln, 20 Takte pro Sekunde, ohne Browser und Server lauffähig |
 | `host.ts` | Aufstellung, Wiederverbinden, Nachrichten |
 | `bots.ts` | Prüf-Bots für die Tests, im Spiel gibt es keine Computer |
-| `client/` | `tv.ts` Fernseher, `pad.ts` Handy, `scene.ts` 3D-Bild, `models.ts` Tiere und Feuerstellen, `audio.ts` Töne |
+| `client/` | `tv.ts` Fernseher, `pad.ts` Handy, `scene.ts` 3D-Bild, `lite.ts` sparsames Bild für Fernseher, `models.ts` Tiere und Feuerstellen, `audio.ts` Töne |
 | `tools/pack.ts` | stellt `world/` aus den Winterreich-Modellen zusammen, nur bei Änderungen nötig |
 
 Szene, Lader und Kartenbau sind eigene, gekürzte Fassungen aus Winterreich. Die beiden Spiele hängen nicht voneinander ab.

@@ -6,6 +6,7 @@ import { generateMap } from "../map";
 import { loadAssets } from "./assets";
 import * as audio from "./audio";
 import { $, connect, esc, FLAME, GOOD_ICONS, HEART, shareUrl, WARM } from "./net";
+import { weakScreen } from "./lite";
 import { Scene } from "./scene";
 
 type Mover = { x: number; y: number; dir: number; phase: number; walk: number; act: number; since: number; flash: number; seen: number };
@@ -20,7 +21,42 @@ export function startTv(room: string, pid: string): void {
     <div id="hud" hidden><div class="stock"></div><div class="time"><b></b><div class="day"><i></i></div><p></p></div><div class="boss" hidden><b>${BEASTS.boss.name}</b><div><i></i></div></div>
       <div id="news" aria-live="polite"></div><ul class="party"></ul><figure class="map"><canvas></canvas><figcaption></figcaption></figure></div>
     <section id="lobby"></section><div id="load"><p>Die Wildnis wird geladen …</p><div><i></i></div></div>`;
-  const scene = new Scene($<HTMLCanvasElement>("#view"));
+  // Bild: "auto" sucht selbst, "flott" und "schoen" sind fest. ?bild=flott geht auch in der Adresse.
+  const recall = (k: string) => { try { return localStorage.getItem(k) ?? ""; } catch { return ""; } }, keep = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* privates Fenster */ } };
+  const LOOKS = ["auto", "flott", "schoen"], LOOK_NAMES: Record<string, string> = { auto: "automatisch", flott: "flüssig", schoen: "schön" }, ROWS = [432, 540, 648, 720, 900];
+  let look = [new URLSearchParams(location.search).get("bild") ?? "", recall("glut.bild")].find((v) => LOOKS.includes(v)) ?? "auto";
+  const weak = weakScreen() || recall("glut.schwach") === "1", startLite = look === "flott" || (look === "auto" && weak);
+  let row = Math.max(0, ROWS.indexOf(Number(recall("glut.zeilen")) || 720)), roof = ROWS.length - 1;
+  const scene = new Scene($<HTMLCanvasElement>("#view"), startLite);
+  function quality(q: number): void {
+    scene.rows = ROWS[row];
+    scene.setQuality(q);
+    document.body.classList.toggle("lite", q === 0);
+    slow = frames = 0;
+  }
+  function nextLook(): void {
+    look = LOOKS[(LOOKS.indexOf(look) + 1) % LOOKS.length];
+    keep("glut.bild", look);
+    if (ready) quality(look === "flott" || (look === "auto" && weak) ? 0 : 1);
+    show();
+  }
+  /** Zu langsam: sofort sparsamer, statt weiter zu ruckeln. Läuft es lange rund, wird das Bild wieder schärfer. */
+  let slow = 0, frames = 0, top = 2;
+  function pace(dt: number): void {
+    if (dt > 3) { slow = frames = 0; return; } // Seite war im Hintergrund
+    slow += dt; frames++;
+    if (slow < (frames < 4 ? 2.5 : 1.5)) return;
+    const ms = (slow / frames) * 1000, long = slow > 12;
+    if (ms > 29) {
+      if (scene.quality > 0) { if (look !== "schoen") { if (scene.quality === 1) keep("glut.schwach", "1"); else top = 1; quality(scene.quality - 1); } else slow = frames = 0; }
+      else if (row > 0) { roof = row - 1; row -= ms > 55 && row > 1 ? 2 : 1; keep("glut.zeilen", String(ROWS[row])); quality(0); }
+      else slow = frames = 0;
+    } else if (long) {
+      if (ms < 18 && scene.quality === 0 && row < roof) { row++; keep("glut.zeilen", String(ROWS[row])); quality(0); }
+      else if (ms < 17.5 && scene.quality < top && scene.quality === 1) quality(2);
+      else slow = frames = 0;
+    }
+  }
   let lobby: LobbyMsg | null = null, world: WorldMsg | null = null, a: StateMsg | null = null, b: StateMsg | null = null, at = 0, gap = 50, ready = false, qr = "", url = "";
   let demo = false, vis = new Uint8Array(1), explored = new Uint8Array(1), names: { name: string; color: number }[] = [];
   const people = new Map<number, Mover>(), beasts = new Map<number, Mover>();
@@ -42,8 +78,9 @@ export function startTv(room: string, pid: string): void {
     scene.setAssets(x);
     ready = true;
     $("#load").hidden = true;
-    scene.setQuality(1);
+    quality(startLite ? 0 : 1);
     if (world) loadWorld(); else showDemo();
+    before = performance.now();
     requestAnimationFrame(loop);
   }).catch((e) => { console.error(e); $("#load p").textContent = "Die Wildnis ließ sich nicht laden. Bitte die Seite neu laden."; });
 
@@ -90,12 +127,14 @@ export function startTv(room: string, pid: string): void {
       <ul class="folk">${l.people.map((p) => `<li class="${p.on ? "" : "off"}" style="--c:${COLORS[p.color]}"><i></i>${esc(p.name)}</li>`).join("")}${l.people.length < 8 ? `<li class="free">${l.people.length ? "Noch Platz für mehr" : "Noch niemand da"}</li>` : ""}</ul>
       <p class="soft">${l.people.length ? `Karte ${SIZES[l.size].label.split(",")[0].toLowerCase()}, Winter ${MOODS[l.mood].label.toLowerCase()}. ${esc(l.people.find((p) => p.on)?.name ?? "Jemand")} startet am Handy.` : "Scannt den Code mit dem Handy, um mitzuspielen."}</p></div>
       <aside>${qr}<b>${esc(l.code)}</b><small>${esc(url.replace(/^https?:\/\//, "").replace(/\?.*/, ""))}</small></aside>
-      ${audio.ready() ? "" : `<button class="sound">Ton einschalten</button>`}`;
+      ${audio.ready() ? "" : `<button class="sound">Ton einschalten</button>`}<button class="look">Bild: ${LOOK_NAMES[look]}</button>`;
   }
   window.addEventListener("pointerdown", () => { audio.unlock(); setTimeout(show, 200); });
+  $("#lobby").addEventListener("click", (e) => { if ((e.target as HTMLElement).closest(".look")) nextLook(); });
   window.addEventListener("keydown", (e) => {
     audio.unlock();
     if (e.code === "KeyM") audio.toggleMute();
+    if (e.code === "KeyB") nextLook();
     if (e.code === "KeyF") void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {});
     if (e.code === "Enter" && lobby && (!lobby.running || b?.over)) send({ t: "start" });
   });
@@ -232,12 +271,13 @@ export function startTv(room: string, pid: string): void {
     q.flash = Math.max(0, q.flash - dt * 6); q.seen = now;
     return q;
   };
-  let before = performance.now(), slow = 0, frames = 0, fogAt = 0, width = 0, height = 0;
+  let before = performance.now(), fogAt = 0, width = 0, height = 0;
   const flames = (x: number, z: number, y: number, s: number, dt: number) => {
-    const h = scene.height(x, z) + y;
-    for (let n = dt * 34 * s; n > 0; n--) if (Math.random() < n) {
+    // Sparsam: weniger, dafür größere Flammen
+    const h = scene.height(x, z) + y, few = scene.lite ? 0.45 : 1, wide = scene.lite ? 1.3 : 1;
+    for (let n = dt * 34 * s * few; n > 0; n--) if (Math.random() < n) {
       const w = Math.random() * 6.283, r = Math.random() * 0.24 * s, hot = Math.random();
-      scene.puff(x + Math.cos(w) * r, h, z + Math.sin(w) * r, { vy: 1.1 + Math.random() * 0.9 * s, vx: 0.12, max: 0.45 + Math.random() * 0.35, size: (0.32 + Math.random() * 0.2) * s, grow: -0.32 * s, r: 1, g: 0.38 + hot * 0.45, b: 0.08 + hot * 0.18, a: 0.75 });
+      scene.puff(x + Math.cos(w) * r, h, z + Math.sin(w) * r, { vy: 1.1 + Math.random() * 0.9 * s, vx: 0.12, max: 0.45 + Math.random() * 0.35, size: (0.32 + Math.random() * 0.2) * s * wide, grow: -0.32 * s, r: 1, g: 0.38 + hot * 0.45, b: 0.08 + hot * 0.18, a: 0.75 });
     }
     if (Math.random() < dt * 5) scene.puff(x, h + 0.4, z, { vx: 0.4 + Math.random() * 0.5, vz: (Math.random() - 0.5) * 0.6, vy: 1.8, max: 1.6, size: 0.05, grow: 0.001, r: 1, g: 0.7, b: 0.25, a: 1 });
     if (Math.random() < dt * 2.4) scene.smoke(x, h + 0.9 * s, z, true);
@@ -245,11 +285,10 @@ export function startTv(room: string, pid: string): void {
 
   function loop(now: number): void {
     requestAnimationFrame(loop);
-    const dt = Math.min(0.1, (now - before) / 1000), sec = now / 1000;
+    const real = Math.max(0, (now - before) / 1000), dt = Math.min(0.1, real), sec = now / 1000;
     before = now;
     if (innerWidth !== width || innerHeight !== height) { width = innerWidth; height = innerHeight; scene.resize(); }
-    // Schwache Fernseher: selbst sparsamer zeichnen
-    slow += dt; if (++frames >= 90) { const ms = (slow / frames) * 1000; if (ms > 42 && scene.quality > 0) scene.setQuality(scene.quality - 1); else if (ms < 17.5 && scene.quality < 2 && frames > 600) scene.setQuality(2); if (ms > 20 || frames > 700) slow = frames = 0; }
+    pace(real);
     scene.beginFrame();
     if (demo) drawDemo(dt, sec); else if (world && a && b) draw(dt, now, sec);
     scene.render(dt);
@@ -357,9 +396,9 @@ export function startTv(room: string, pid: string): void {
     });
     scene.fires(lights);
     audio.ambience(0.12 + dark * 0.12 + storm * 0.7, close * 0.8);
-    if (Math.floor(now / 120) !== Math.floor((now - dt * 1000) / 120)) chart.draw(B, sec);
+    if (now - chartAt > (scene.lite ? 400 : 120)) { chartAt = now; chart.draw(B, sec); }
   }
-  let storm = 0;
+  let storm = 0, chartAt = 0;
 
   // ---------- Namen und Wegweiser ----------
   const pool = (box: HTMLElement, cls: string) => { const els: HTMLElement[] = []; let n = 0; return { begin() { n = 0; }, next() { let e = els[n]; if (!e) { e = document.createElement("div"); e.className = cls; box.append(e); els.push(e); } n++; e.hidden = false; return e; }, end() { for (let i = n; i < els.length; i++) els[i].hidden = true; } }; };
@@ -373,14 +412,14 @@ export function startTv(room: string, pid: string): void {
       let ax = c.x + dx * k;
       const ay = c.y + dy * k;
       if (ax > W - H * 0.42 && ay > H * 0.58) ax = W - H * 0.45; // nicht hinter der Karte verschwinden
-      e.style.translate = `${ax}px ${ay}px`; e.style.setProperty("--c", color); e.style.setProperty("--w", Math.atan2(dy, dx) + "rad");
+      e.style.transform = `translate(${ax}px, ${ay}px)`; e.style.setProperty("--c", color); e.style.setProperty("--w", Math.atan2(dy, dx) + "rad");
       if (e.dataset.h !== html) { e.dataset.h = html; e.innerHTML = `<i></i>${html}`; }
     };
     for (const p of m.pl) {
       const q = people.get(p[0]), who = names[p[0]];
       if (!q || !who) continue;
       const s = scene.screen(q.x, p[8] ? 0.9 : 1.75, q.y), e = tags.next(), text = p[8] ? `${who.name}: Hilfe!` : who.name;
-      e.style.translate = `${s.x}px ${s.y}px`; e.style.setProperty("--c", COLORS[who.color]);
+      e.style.transform = `translate(${s.x}px, ${s.y}px)`; e.style.setProperty("--c", COLORS[who.color]);
       e.classList.toggle("down", !!p[8]);
       if (e.textContent !== text) e.textContent = text;
       if (p[8]) edge(q.x, q.y, esc(who.name), "#ef5a4c");
@@ -388,5 +427,5 @@ export function startTv(room: string, pid: string): void {
     m.si.forEach(([done, known], i) => { const s = world!.sites[i]; if (s.kind === 1 && known && !done) edge(s.x, s.y, FLAME, "#ff8a3d"); });
     tags.end(); arrows.end();
   }
-  (window as any).glut = { scene, get s() { return b; } };
+  (window as any).glut = { scene, pace, get s() { return b; } };
 }

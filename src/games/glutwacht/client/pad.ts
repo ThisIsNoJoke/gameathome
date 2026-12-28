@@ -105,7 +105,7 @@ export function startPad(room: string, pid: string, name: string): void {
   function stick(el: HTMLElement): void {
     let id = -1, ox = 0, oy = 0;
     const ring = el.querySelector("i")!, knob = el.querySelector("b")!, R = 54;
-    const put = (x: number, y: number) => { const r = el.getBoundingClientRect(); ring.style.translate = `${ox - r.left}px ${oy - r.top}px`; knob.style.translate = `${x - r.left}px ${y - r.top}px`; };
+    const put = (x: number, y: number) => { const r = el.getBoundingClientRect(); ring.style.transform = `translate(${ox - r.left}px, ${oy - r.top}px)`; knob.style.transform = `translate(${x - r.left}px, ${y - r.top}px)`; };
     el.addEventListener("pointerdown", (e) => { if (id >= 0) return; id = e.pointerId; try { el.setPointerCapture(id); } catch { /* schon weg */ } ox = e.clientX; oy = e.clientY; el.classList.add("on"); put(ox, oy); });
     el.addEventListener("pointermove", (e) => {
       if (e.pointerId !== id) return;
@@ -117,7 +117,7 @@ export function startPad(room: string, pid: string, name: string): void {
       ctl.x = dead ? 0 : dx / R; ctl.y = dead ? 0 : dy / R;
       push();
     });
-    const end = (e: PointerEvent) => { if (e.pointerId !== id) return; id = -1; el.classList.remove("on"); ring.style.translate = knob.style.translate = ""; ctl.x = ctl.y = 0; push(true); };
+    const end = (e: PointerEvent) => { if (e.pointerId !== id) return; id = -1; el.classList.remove("on"); ring.style.transform = knob.style.transform = ""; ctl.x = ctl.y = 0; push(true); };
     el.addEventListener("pointerup", end); el.addEventListener("pointercancel", end);
   }
   function hold(el: HTMLElement, key: "a" | "b"): void {
