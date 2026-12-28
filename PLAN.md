@@ -59,6 +59,12 @@ Sobald es spielbar ist, `ready: true` in `src/games/turbo-kartel/server.ts` setz
 - [x] Gemeinsamer Baukasten für kleine Echtzeitspiele: Räume, Aufstellung, Steuerung (`src/kit/`)
 - [ ] Probespiel auf echten Handys
 
+## Breitseite
+
+- [x] Drei Seekarten, Truppen in jeder Straße, Türme, Festungen, fünf Rümpfe, elf Teile zum Ausrüsten, Computerkapitäne, Tests
+- [x] Bildschirm zeigt das ganze Meer, Handys das eigene Schiff von oben
+- [ ] Probespiel auf echten Handys, danach Balancing in `src/games/breitseite/defs.ts`
+
 ## Malen und Raten
 
 - [x] Regeln, Begriffe in 20 Kategorien, Malen am Handy, Galerie, Tests

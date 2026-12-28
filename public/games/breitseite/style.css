@@ -1,0 +1,53 @@
+/* Schrift: Alfa Slab One, OFL 1.1, siehe title-LICENSE.txt */
+@font-face { font-family: "Alfa Slab One"; src: url(title.woff2) format("woff2"); font-display: swap; }
+:root {
+  --title: "Alfa Slab One", system-ui, sans-serif; --round: 7px;
+  --back: #0d2f3e; --card: #15465a; --row: #1c566d; --btn: #2a6c85; --ink: #eef8f5; --soft: #a9cdd3;
+  --accent: #ffc94d; --on-accent: #2b1c05; --second: #a8dbe0;
+}
+#bb { color: #0d2f3e; }
+#ba { font-size: 15px; }
+
+/* ---------- Werft ---------- */
+.gold { display: inline-flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; }
+.gold svg { width: 19px; height: 19px; flex: none; }
+#shopBtn { position: fixed; z-index: 2; top: max(6px, env(safe-area-inset-top)); left: max(10px, env(safe-area-inset-left)); width: 116px; min-height: 50px; padding: 4px 10px; display: grid; justify-items: start; line-height: 1.2; background: color-mix(in srgb, var(--card) 88%, transparent); box-shadow: inset 0 0 0 2px transparent; }
+#shopBtn .label { font-size: 14px; color: var(--soft); }
+#shopBtn.dock { background: var(--accent); color: var(--on-accent); }
+#shopBtn.dock .label { color: inherit; }
+#shopBtn.hint { animation: nudge 1.1s infinite alternate ease-in-out; }
+@keyframes nudge { to { box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 45%, transparent); } }
+body:not(.playing) #shopBtn, body:not(.playing) #shop { display: none; }
+#shop { position: fixed; z-index: 3; inset: 0 auto 0 0; width: min(100%, 520px); display: flex; flex-direction: column; background: var(--back); touch-action: pan-y; }
+#shop header { display: flex; align-items: center; gap: 14px; padding: max(10px, env(safe-area-inset-top)) 14px 8px max(26px, env(safe-area-inset-left)); }
+#shop header h2 { font-size: 24px; color: var(--accent); }
+#shop header .gold { flex: 1; font-size: 20px; }
+#shop header button { background: var(--accent); color: var(--on-accent); min-height: 44px; }
+#shop .where { min-height: 46px; padding: 3px 14px 6px 26px; display: flex; align-items: center; gap: 10px; color: var(--soft); font-size: 15px; }
+#shop .where.good { color: #a5f0ae; font-weight: 700; }
+#shop .where.bad { color: #ffb3a3; font-weight: 700; }
+#shop .body { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 0 14px max(20px, env(safe-area-inset-bottom)) max(26px, env(safe-area-inset-left)); }
+#shop h3 { font: 700 16px system-ui, sans-serif; margin: 16px 0 7px; }
+#shop h3:first-child { margin-top: 2px; }
+.slots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+.slots li { min-height: 104px; display: grid; justify-items: center; align-content: space-between; gap: 2px; padding: 7px 4px 4px; border-radius: var(--round); background: var(--card); text-align: center; font-size: 14px; }
+.slots .free { align-content: center; background: transparent; box-shadow: inset 0 0 0 2px var(--card); color: var(--soft); }
+.slots button { min-height: 34px; padding: 2px 6px; font-size: 13px; }
+.ico { display: block; width: 28px; height: 28px; }
+.ico svg { display: block; width: 100%; height: 100%; }
+.lv { color: var(--accent); letter-spacing: 1px; font-size: 13px; }
+.items { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+.item { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 2px 8px; padding: 9px 10px; text-align: left; background: var(--row); }
+.item b { grid-column: 2 / -1; }
+.item small { grid-column: 1 / -1; font-weight: 500; font-size: 13.5px; line-height: 1.3; align-self: start; color: #c9e2e5; }
+.item .lv { grid-column: 1 / 3; }
+.item > span:empty { grid-column: 1 / 3; }
+.item.hull b { grid-column: 1 / 3; }
+.item.hull .price { grid-column: 3; grid-row: 1; }
+.item.own { box-shadow: inset 0 0 0 2px var(--accent); }
+.item.off { opacity: .68; }
+.price { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; justify-self: end; }
+.price svg { width: 15px; height: 15px; }
+.shopping #menuBtn { visibility: hidden; }
+@media (max-width: 380px) { .items { grid-template-columns: 1fr; } }
+@media (prefers-reduced-motion: reduce) { #shopBtn.hint { animation: none; } }
