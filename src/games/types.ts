@@ -7,7 +7,7 @@
 export type Conn = {
   /** Bleibt über Reconnects gleich (kommt aus dem Browser, siehe ?pid=) */
   readonly pid: string;
-  /** Raumcode, vier Großbuchstaben/Ziffern */
+  /** Kennung der laufenden Runde. Vergibt der Server, für alle Geräte dieselbe. Nicht anzeigen, nicht in Links schreiben */
   readonly room: string;
   readonly name: string;
   /** true = Zuschauer/TV (?watch=1) */
@@ -32,6 +32,6 @@ export interface GameModule {
   message(conn: Conn, data: string | Uint8Array): void;
   close(conn: Conn): void;
   tick(): void;
-  /** Räume, die die Startseite zum Beitreten anbietet */
+  /** Offene Räume, zum Nachsehen unter /api/games. Es gibt höchstens einen, dazu kurz den der Runde davor */
   rooms(): OpenRoom[];
 }

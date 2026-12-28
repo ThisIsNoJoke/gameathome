@@ -14,7 +14,7 @@ const turn = (a: number, b: number, t: number) => a + Math.atan2(Math.sin(b - a)
 const CLIPS = ["idle", "chop", "pick", "mine", "attack", "build", "attack"];
 const smooth = (v: number) => { const t = Math.max(0, Math.min(1, v)); return t * t * (3 - 2 * t); };
 
-export function startTv(room: string, pid: string): void {
+export function startTv(pid: string): void {
   document.body.className = "tv";
   $("#ui").innerHTML = `<div id="tags"></div><div id="arrows"></div>
     <div id="hud" hidden><div class="stock"></div><div class="time"><b></b><div class="day"><i></i></div><p></p></div><div class="boss" hidden><b>${BEASTS.boss.name}</b><div><i></i></div></div>
@@ -26,7 +26,7 @@ export function startTv(room: string, pid: string): void {
   const people = new Map<number, Mover>(), beasts = new Map<number, Mover>();
   let stomp: { x: number; y: number; r: number; t: number; dur: number } | null = null;
 
-  const send = connect({ room, pid, watch: "1" }, (m) => {
+  const send = connect({ pid, watch: "1" }, (m) => {
     if (m.t === "lobby") { lobby = m; if (!m.running) { world = a = b = null; if (ready && !demo) showDemo(); } show(); }
     else if (m.t === "world") { world = m; a = b = null; if (ready) loadWorld(); show(); }
     else if (m.t === "s") {
@@ -36,7 +36,7 @@ export function startTv(room: string, pid: string): void {
       take(m);
     }
   });
-  void shareUrl(room).then((u) => { url = u; const c = (window as any).qrcode(0, "M"); c.addData(u); c.make(); qr = c.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); show(); });
+  void shareUrl("/join").then((u) => { url = u; const c = (window as any).qrcode(0, "M"); c.addData(u); c.make(); qr = c.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); show(); });
 
   void loadAssets("/g/glutwacht/world/", true, 4, (f) => { $("#load i").style.width = f * 100 + "%"; }).then((x) => {
     scene.setAssets(x);
@@ -89,7 +89,7 @@ export function startTv(room: string, pid: string): void {
     $("#lobby").innerHTML = `<div class="intro"><h1>Glutwacht</h1><p class="lead">Findet die Leuchtfeuer, haltet die Glut am Leben und trotzt gemeinsam der Wildnis.</p>
       <ul class="folk">${l.people.map((p) => `<li class="${p.on ? "" : "off"}" style="--c:${COLORS[p.color]}"><i></i>${esc(p.name)}</li>`).join("")}${l.people.length < 8 ? `<li class="free">${l.people.length ? "Noch Platz für mehr" : "Noch niemand da"}</li>` : ""}</ul>
       <p class="soft">${l.people.length ? `Karte ${SIZES[l.size].label.split(",")[0].toLowerCase()}, Winter ${MOODS[l.mood].label.toLowerCase()}. ${esc(l.people.find((p) => p.on)?.name ?? "Jemand")} startet am Handy.` : "Scannt den Code mit dem Handy, um mitzuspielen."}</p></div>
-      <aside>${qr}<b>${esc(l.code)}</b><small>${esc(url.replace(/^https?:\/\//, "").replace(/\?.*/, ""))}</small></aside>
+      <aside>${qr}<small>${esc(url.replace(/^https?:\/\//, ""))}</small></aside>
       ${audio.ready() ? "" : `<button class="sound">Ton einschalten</button>`}`;
   }
   window.addEventListener("pointerdown", () => { audio.unlock(); setTimeout(show, 200); });

@@ -34,8 +34,8 @@ export class Playback<S> {
   get waiting(): number { return this.queue.length; }
 
   /** Rückt vor und meldet jeden erreichten Stand genau einmal. t: Stelle zwischen a und b, null = noch nichts da */
-  advance(now: number, reached: (s: S) => void): number | null {
-    const next = () => { this.a = this.b; this.b = this.queue.shift()!; this.a ??= this.b; reached(this.b.s); };
+  advance(now: number, reached: (s: S, n: number) => void): number | null {
+    const next = () => { this.a = this.b; this.b = this.queue.shift()!; this.a ??= this.b; reached(this.b.s, this.b.n); };
     const want = now - this.base - this.delay, dt = Math.max(0, now - this.before);
     this.before = now;
     if (!this.b) { if (!this.queue.length) return null; this.head = Math.max(want, this.queue[0].n * this.tickMs); next(); }

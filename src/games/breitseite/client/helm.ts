@@ -1,7 +1,7 @@
 // src/games/breitseite/client/helm.ts — das eigene Schiff sofort bewegen, statt auf die Antwort des Servers zu warten.
 // Vom neuesten Stand aus wird mit denselben Regeln nachgerechnet, was der Daumen seitdem getan hat. Der Server behält recht:
 // Abweichungen werden in Sekundenbruchteilen ausgeglichen. Ohne Browser lauffähig.
-import { GEAR, LEVEL_POWER, TICK_RATE } from "../defs";
+import { boost, TICK_RATE } from "../defs";
 import type { HeroView } from "../engine";
 import type { SeaMap } from "../maps";
 import { hullRadius, nudge, Sea, steer, topSpeed, type Sailing } from "../sail";
@@ -55,7 +55,7 @@ export class Helm {
     const p = this.p;
     if (!p || !this.lags.length) return null;
     const from = this.n * TICK - this.lag, h: Sailing = { x: p.x, y: p.y, dir: p.d, speed: p.v, r: hullRadius(p.hl) };
-    const bonus = p.sl.reduce((s, z) => s + (GEAR[Math.floor(z / 10)].speed ?? 0) * LEVEL_POWER[z % 10], 0);
+    const bonus = boost(p.sl, "speed");
     let left = Math.max(0, Math.min(MOST, now - from)), t = now - left, k = 0;
     while (left > 0.01) {
       const ms = Math.min(TICK, left);

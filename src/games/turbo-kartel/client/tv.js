@@ -85,15 +85,20 @@ function applyShare() {
   el("gl").style.width = el("gl").style.height = `${100 / zoom}%`;
 }
 
+/** Größe, in der das Bild wirklich erscheint. innerHeight weicht auf Tablets und Fernsehern davon ab, etwa durch Browserleisten */
+let wide = 1, high = 1;
 function resize() {
+  wide = Math.max(1, document.body.clientWidth);
+  high = Math.max(1, document.body.clientHeight);
   zoom = 1;
   el("gl").style.width = el("gl").style.height = "";
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5, Math.sqrt((QUALITY[quality].pixels * (post ? share : 1)) / (innerWidth * innerHeight))));
-  renderer.setSize(innerWidth, innerHeight, false);
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5, Math.sqrt((QUALITY[quality].pixels * (post ? share : 1)) / (wide * high))));
+  renderer.setSize(wide, high, false);
   post?.setSize(renderer.domElement.width, renderer.domElement.height);
   if (!post) applyShare();
 }
 addEventListener("resize", resize);
+if (window.ResizeObserver) new ResizeObserver(() => { if (document.body.clientWidth !== wide || document.body.clientHeight !== high) resize(); }).observe(document.body);
 
 // --- Welt ------------------------------------------------------------------
 let trackIndex = 0, track = null, world = null, fx = null, fleet = null, weapons = null;
@@ -128,10 +133,7 @@ function loadTrack(i) {
 // --- Netzwerk ----------------------------------------------------------------
 const LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const random = (n) => Array.from({ length: n }, () => LETTERS[Math.floor(Math.random() * LETTERS.length)]).join("");
-const roomCode = /^[A-Z0-9]{4}$/i.test(params.get("room") ?? "") ? params.get("room").toUpperCase() : random(4);
 const pid = "tv-" + random(10);
-params.set("room", roomCode);
-history.replaceState(null, "", `?${params}`);
 /** Puffer in Sekunden: so klein wie möglich, so groß wie das WLAN schwankt */
 let delay = 0.075, jitter = 0.02;
 let ws = null, buffer = [], offset = null, state = null, advertised = location.host;
@@ -140,7 +142,7 @@ const pending = []; // Ereignisse, fällig zum Renderzeitpunkt
 const send = (msg) => { if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg)); };
 
 function connect() {
-  const q = new URLSearchParams({ room: roomCode, pid, watch: "1" });
+  const q = new URLSearchParams({ pid, watch: "1" });
   ws = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws/turbo-kartel?${q}`);
   ws.onopen = () => { el("status").textContent = ""; buffer = []; offset = null; };
   ws.onclose = () => { el("status").textContent = "Verbindung verloren, verbinde neu…"; setTimeout(connect, 1500); };
@@ -180,8 +182,7 @@ function receive(msg) {
 }
 
 function showJoin() {
-  const url = `${location.protocol}//${advertised}/g/turbo-kartel/pad.html?room=${roomCode}`;
-  el("room").textContent = roomCode;
+  const url = `${location.protocol}//${advertised}/join`;
   el("joinUrl").textContent = url;
   const qr = window.qrcode(0, "M");
   qr.addData(url);
@@ -367,14 +368,13 @@ function arrangeViews(karts) {
 
 function moveCamera(v, time, dt, aspect) {
   const cam = v.cam;
-  cam.aspect = aspect;
   const people = state.karts.filter((k) => !k.bot).length;
   if (v.mode === "orbit") {
     if (people) { // Fahrzeuge vorführen
       const p = pointAt(track, 5), a = p.h + Math.sin(time * 0.22) * 0.75, r = Math.min(22, 11 + people * 2.2);
       cam.position.set(p.x + Math.sin(a) * r, p.y + 3.6, p.z + Math.cos(a) * r);
       cam.lookAt(p.x, p.y + 1.6, p.z);
-      cam.setViewOffset(100, 100, -14, -4, 100, 100); // Platz für das Menü links
+      cam.setViewOffset(100, 100, aspect < 1 ? 0 : -14, aspect < 1 ? -18 : -4, 100, 100); // Platz für das Menü links, im Hochformat oben
     } else { // Streckenflug
       const p = pointAt(track, time * 26, Math.sin(time * 0.3) * 12), q = pointAt(track, time * 26 + 45);
       cam.position.set(p.x, p.y + 11 + Math.sin(time * 0.4) * 4, p.z);
@@ -413,6 +413,7 @@ function moveCamera(v, time, dt, aspect) {
       cam.fov = v.fov;
     }
   }
+  cam.aspect = aspect; // erst hier: setViewOffset stellt es auf 1 : 1, dann wäre das Bild verzerrt
   cam.updateProjectionMatrix();
 }
 
@@ -496,7 +497,7 @@ function frame(stamp = performance.now()) {
   const drawHud = now - hudAt > (lite > 1 ? 0.15 : 0.09), drawMap = inRace && now - mapAt > (lite > 1 ? 0.12 : 0.06);
   if (drawHud) hudAt = now;
   if (drawMap) mapAt = now;
-  const aspect = innerWidth / cols / (innerHeight / rows), people = karts.filter((k) => !k.bot);
+  const aspect = wide / cols / (high / rows), people = karts.filter((k) => !k.bot);
   views.forEach((v, i) => {
     if (v.mode === "board") return;
     moveCamera(v, now, dt, aspect);
@@ -543,7 +544,7 @@ function preload() {
   for (const o of swap) o.geometry = o.geometry === o.userData.lite ? o.userData.full : o.userData.lite;
   renderer.render(world.scene, cam);
   renderer.setScissorTest(false);
-  renderer.setViewport(0, 0, innerWidth, innerHeight);
+  renderer.setViewport(0, 0, wide, high);
   renderer.shadowMap.autoUpdate = map;
   for (const [m, count] of pools) m.count = count;
   for (const [o, visible, culled] of before) { o.visible = visible; o.frustumCulled = culled; }

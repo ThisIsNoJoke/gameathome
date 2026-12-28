@@ -32,7 +32,6 @@ const q = new URLSearchParams(location.search), watch = q.get("watch") === "1";
 const own = q.get("pid") ?? q.get("partyPid") ?? store.get("ff-pid") ?? random(14);
 if (!q.has("pid") && !q.has("partyPid")) store.set("ff-pid", own);
 const pid = watch ? "tv" + random(10) : own;
-const given = (q.get("room") ?? "").toUpperCase(), room = /^[A-Z0-9]{4}$/.test(given) ? given : "MALE";
 
 const app = document.createElement("div");
 app.id = "app";
@@ -284,7 +283,7 @@ function receive(m: ServerMsg): void {
 }
 function connect(): void {
   const name = (q.get("name") ?? "").slice(0, 14);
-  const w = ws = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws/fingerfarben?${new URLSearchParams({ room, pid, name, ...(watch ? { watch: "1" } : {}) })}`);
+  const w = ws = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws/fingerfarben?${new URLSearchParams({ pid, name, ...(watch ? { watch: "1" } : {}) })}`);
   w.onopen = () => { $("#net").hidden = true; if (!watch && mode === "team") send({ t: "open", sheet: paper.sheet }); if (den) tell({ t: "solo", wand: playing }); };
   // Allein zählt vom Server nur noch, dass Erwachsene alles beenden oder der Fernseher zuschaut
   w.onmessage = (e) => { const m = JSON.parse(e.data as string) as ServerMsg; if (!den || m.t === "quit" || m.t === "mirror") receive(m); };

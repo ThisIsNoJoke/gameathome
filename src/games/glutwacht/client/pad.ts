@@ -5,11 +5,11 @@ import { $, connect, esc, FLAME, GOOD_ICONS, HEART, shareUrl, WARM } from "./net
 
 const buzz = (p: number | number[]) => { try { navigator.vibrate?.(p); } catch { /* iPhone */ } };
 
-export function startPad(room: string, pid: string, name: string): void {
+export function startPad(pid: string, name: string): void {
   let lobby: LobbyMsg | null = null, hand: HandMsg | null = null, page = "", tvUrl = "", tried: Build | null = null;
   const ctl = { x: 0, y: 0, a: false, b: false }, keys = new Set<string>();
   document.body.className = "pad";
-  const send = connect({ room, pid, name }, (m) => {
+  const send = connect({ pid, name }, (m) => {
     if (m.t === "lobby") { lobby = m; if (!m.running) hand = null; draw(); }
     else if (m.t === "hand") {
       const was = hand?.over;
@@ -18,7 +18,7 @@ export function startPad(room: string, pid: string, name: string): void {
       if (page !== "play" || m.over !== (was ?? "")) draw(); else status();
     } else if (m.t === "say") { if (m.ok) { buzz(30); sheet(false); if (tried && $("#again")) { $("#again").textContent = "+ " + BUILDS[tried].name; $("#again").dataset.build = tried; $("#again").hidden = false; } } else say(m.text); }
   });
-  void shareUrl(room, "&watch=1").then((u) => { tvUrl = u; if (page === "lobby") draw(); });
+  void shareUrl("/").then((u) => { tvUrl = u; if (page === "lobby") draw(); });
 
   const cost = (c: Cost, s: Stock) => `<span class="cost">${GOODS.map((g, i) => (c[g] ? `<i class="${s[g] < c[g]! ? "short" : ""}" title="${GOOD_NAMES[g]}">${GOOD_ICONS[i]}${c[g]}</i>` : "")).join("")}</span>`;
 
@@ -30,7 +30,7 @@ export function startPad(room: string, pid: string, name: string): void {
     page = "lobby";
     release();
     const pick = <T extends string>(key: string, list: Record<T, { label: string }>, now: T) => `<div class="pick">${(Object.keys(list) as T[]).map((k) => `<button data-set="${key}" data-v="${k}" aria-pressed="${k === now}">${list[k].label}</button>`).join("")}</div>`;
-    $("#ui").innerHTML = `<section class="wait"><header><h1>${over ? (hand!.over === "won" ? "Geschafft!" : "Erloschen") : "Glutwacht"}</h1><span>Raum <b>${esc(l.code)}</b></span></header>
+    $("#ui").innerHTML = `<section class="wait"><header><h1>${over ? (hand!.over === "won" ? "Geschafft!" : "Erloschen") : "Glutwacht"}</h1></header>
       ${full ? `<p>Hier sind schon alle acht Plätze belegt. Schau am Fernseher zu.</p>` : `
       ${!l.screens ? `<p class="alert">Es fehlt noch der gemeinsame Bildschirm. Öffnet am Fernseher oder Laptop:<b>${esc(tvUrl.replace(/^https?:\/\//, ""))}</b></p>` : over ? `<p>${hand!.over === "won" ? "Der Urbär ist besiegt." : "Die Kälte war stärker. Gleich noch mal?"}</p>` : `<p>Schaut auf den Fernseher. Ihr spielt alle zusammen gegen die Wildnis.</p>`}
       <ul class="folk">${l.people.map((p, i) => `<li class="${p.on ? "" : "off"}" style="--c:${COLORS[p.color]}">${i === l.you ? `<button data-do="color" aria-label="Andere Farbe wählen"></button>` : "<i></i>"}${esc(p.name)}</li>`).join("")}</ul>

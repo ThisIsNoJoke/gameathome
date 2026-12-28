@@ -10,7 +10,7 @@ import { isMuted, play, toggleMute, unlock, type Sound, blackout, hush, silentNi
 import { NEON } from "./rave";
 import { loadPack } from "./assets";
 import { Eyes } from "./eyes";
-import { local, online, roomCode, type Link } from "./net";
+import { local, online, type Link } from "./net";
 import { HEROIC, SPARTA, Scene } from "./scene";
 import { State, type VBuilding, type VUnit } from "./state";
 import { Television } from "./tv";
@@ -30,7 +30,6 @@ let link: Link | null = null;
 let mode: "menu" | "lobby" | "game" | "tv" = "menu";
 let demo = false;
 let watching = params.get("watch") === "1";
-let room = (params.get("room") ?? "").toUpperCase().slice(0, 4);
 let name = "";
 try { name = localStorage.getItem("wr-name") ?? ""; } catch { /* egal */ }
 let lobby: LobbyMsg | null = null;
@@ -95,22 +94,10 @@ function menu(): void {
     <h1>Winterreich</h1>
     <p class="lead">Baue dein Dorf im Schnee, sammle Vorräte und erobere die Rathäuser der anderen.</p>
     <label>Dein Name<input id="name" maxlength="14" autocomplete="off" placeholder="z. B. Paul" value="${esc(name)}"></label>
-    ${hasServer && room ? `<button class="cta" data-a="join">Raum ${esc(room)} beitreten</button>` : ""}
-    ${hasServer ? `<button class="${room ? "plain" : "cta"}" data-a="create">Neue Runde mit anderen</button>` : ""}
+    ${hasServer ? `<button class="cta" data-a="join">Mit den anderen spielen</button>` : ""}
     <button class="${hasServer ? "plain" : "cta"}" data-a="solo">Gegen Computer spielen</button>
-    ${hasServer ? `<div class="rooms" id="rooms"></div>` : ""}
     <p class="credit">Modelle und Texturen: <a href="http://www.wildfiregames.com/" target="_blank" rel="noopener">Wildfire Games</a> (0 A.D.), <a href="http://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener">CC BY-SA 3.0</a>, bearbeitet</p>
   </div>`;
-  if (hasServer) refreshRooms();
-}
-async function refreshRooms(): Promise<void> {
-  try {
-    const games = (await (await fetch("/api/games")).json()) as { id: string; rooms: { code: string; players: string[]; running: boolean }[] }[];
-    const list = games.find((g) => g.id === "winterreich")?.rooms.filter((r) => r.players.length && r.code !== room) ?? [];
-    const el = document.getElementById("rooms");
-    if (el) el.innerHTML = list.map((r) => `<button class="plain" data-a="open:${r.code}">${r.running ? "Zuschauen bei" : "Mitspielen bei"} ${esc(r.players.slice(0, 3).join(", "))}</button>`).join("");
-  } catch { /* Server kurz weg */ }
-  if (mode === "menu") setTimeout(refreshRooms, 3000);
 }
 function readName(): void {
   const i = document.getElementById("name") as HTMLInputElement | null;
@@ -135,13 +122,13 @@ function backdrop(): void {
 }
 
 function connect(l: () => Link): void { link?.close(); demo = false; ended = false; link = l(); }
-function joinRoom(code: string, watch = false): void {
-  readName(); room = code; watching = watch;
-  try { history.replaceState(null, "", `?room=${code}${watch ? "&watch=1" : ""}`); } catch { /* egal */ }
-  connect(() => online(code, name, watch, receive, (ok) => { onlineOk = ok; if (!ok) say("Verbindung weg, versuche es neu …", "alarm"); else if (mode === "game") say("Wieder verbunden", "good"); }));
+function joinRoom(watch = false): void {
+  readName(); watching = watch;
+  try { history.replaceState(null, "", watch ? "?watch=1" : "?mit=1"); } catch { /* egal */ }
+  connect(() => online(name, watch, receive, (ok) => { onlineOk = ok; if (!ok) say("Verbindung weg, versuche es neu …", "alarm"); else if (mode === "game") say("Wieder verbunden", "good"); }));
   fetch("/api/info").then((r) => r.json()).then((i: { advertisedHost: string }) => {
     const lan = /^(localhost|127\.|10\.|192\.168\.|172\.)/.test(location.hostname);
-    joinUrl = `${location.protocol}//${lan ? i.advertisedHost : location.host}/g/winterreich/?room=${code}`;
+    joinUrl = `${location.protocol}//${lan ? i.advertisedHost : location.host}/join`;
     if (mode === "lobby") drawLobby();
   }).catch(() => {});
 }
@@ -671,12 +658,10 @@ function act(a: string): void {
   const i = Number(v);
   if (mode === "game" && partying(S.you) && !SOBER.has(k)) { shrug(); return; }
   switch (k) {
-    case "create": joinRoom(roomCode()); break;
-    case "join": joinRoom(room); break;
-    case "open": joinRoom(v); break;
+    case "join": joinRoom(); break;
     case "solo": solo(); break;
-    case "leave": link?.close(); link = null; room = ""; try { history.replaceState(null, "", location.pathname); } catch { /* egal */ } backdrop(); menu(); break;
-    case "tv": open(`${location.pathname}?room=${room}&watch=1`, "_blank"); break;
+    case "leave": link?.close(); link = null; try { history.replaceState(null, "", location.pathname); } catch { /* egal */ } backdrop(); menu(); break;
+    case "tv": open(`${location.pathname}?watch=1`, "_blank"); break;
     case "color": link?.send({ t: "me", color: "next" }); break;
     case "myteam": link?.send({ t: "me", team: "next" }); break;
     case "fac": choosing = i; drawLobby(); break;
@@ -1364,8 +1349,8 @@ const part = [0, 0], bar = (k: number) => (f: number) => { part[k] = f; const b 
   // Fernseher: einmal vorab zeichnen, sonst stockt es, wenn der erste Kampf beginnt
   if (watching) scene.setQuality(Math.min(1, scene.quality));
   if (watching) step(performance.now(), 0.016);
-  if (hasServer && watching) joinRoom(room || roomCode(), true);
-  else if (hasServer && room && name) joinRoom(room);
+  if (hasServer && watching) joinRoom(true);
+  else if (hasServer && name && (params.has("party") || params.has("mit"))) joinRoom();
   else menu();
   requestAnimationFrame(frame);
 }

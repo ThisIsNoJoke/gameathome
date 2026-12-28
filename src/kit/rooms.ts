@@ -1,7 +1,7 @@
 // src/kit/rooms.ts — GEMEINSAM. Räume für kleine Echtzeitspiele: Aufstellung, Computer, Wiederverbinden.
 // Ein Spiel liefert nur Regeln (Rules) und eine Partie (Match). Alle sehen dasselbe, geheim ist hier nichts.
 import type { Conn, GameModule, OpenRoom } from "../games/types";
-import { diff } from "./delta";
+import { diff, frame, type Wire } from "./delta";
 
 export type Level = 0 | 1 | 2 | 3;
 export type Seat = { pid: string | null; name: string; color: number; team: number; bot: Level; on: boolean; offAt: number };
@@ -28,6 +28,10 @@ export type Rules = {
   botNames: string[];
   options: Option[];
   create(seats: readonly Seat[], settings: Settings): Match;
+  /** Eigenes Binärformat für Änderungen statt JSON. Der Client braucht dann dasselbe patch in Setup */
+  wire?: Wire<any>;
+  /** Kommt ein Gerät nicht nach, darf der Server Stände auslassen. Dafür muss jeder Stand für sich vollständig sein; nur die Liste ev wird gesammelt */
+  skips?: boolean;
 };
 export type LobbyMsg = {
   t: "lobby"; code: string; you: number; boss: boolean; running: boolean; teams: boolean; /** Anzahl der Teams */ sides: number; max: number;
@@ -37,7 +41,19 @@ export type LobbyMsg = {
 const LEAVE_MS = 15_000;
 const BOT_AFTER_MS = 2_000;
 const EMPTY_MS = 5 * 60_000;
+/** So viele Takte mehr als im besten Fall dürfen unterwegs sein, bevor Stände ausgelassen werden. Kurze Aussetzer im WLAN (bis etwa 0,5 s) sollen nicht zählen, dort würde Auslassen nur schaden */
+const SLACK = 12;
+/** Höchstens so viel Rückstand gilt als normale Laufzeit. Sonst bliebe, wer schon mit Stau einsteigt, für immer hinten */
+const FAR = 6;
+/** Nach einem Stau kommt vorerst nur jeder so vielte Stand, dann vorsichtig wieder mehr */
+const SLOWEST = 5;
+/** Ohne Bestätigung (Handy gesperrt, Seite im Hintergrund) kommt nach AWAY Takten nur noch jeder so vielte Stand */
+const REST = 20, AWAY = 60;
+/** So viele Ereignisse werden für ein langsames Gerät höchstens aufgehoben */
+const KEEP = 150;
 export const COLORS = 8;
+/** Was eine Verbindung schon hat. base: letzter gesendeter Stand, got: letzter bestätigter Takt, best: kleinster Rückstand bisher */
+type Feed = { base: object; sent: number; got: number; best: number; /** Takte zwischen zwei Ständen, wächst im Stau */ pause: number; missed: unknown[] };
 
 /** 0 = Mensch steuert selbst. Wer länger weg ist, wird vom Computer vertreten */
 export const driver = (s: Seat, now = Date.now()): Level => s.bot || (!s.on && now - s.offAt > BOT_AFTER_MS ? 2 : 0);
@@ -51,9 +67,8 @@ class Room {
   private error = "";
   /** Taktnummer der Partie: Daran erkennen die Geräte, wann ein Stand dran ist */
   private n = 0;
-  private last: object | null = null;
-  /** Diese Verbindungen haben den letzten Stand schon, ihnen genügt die Änderung */
-  private readonly fed = new Set<Conn>();
+  /** Diese Verbindungen haben schon einen Stand, ihnen genügt die Änderung */
+  private readonly fed = new Map<Conn, Feed>();
 
   constructor(readonly code: string, private readonly rules: Rules) {
     this.settings = Object.fromEntries(rules.options.map((o) => [o.key, o.standard]));
@@ -126,6 +141,9 @@ class Room {
     try { m = JSON.parse(typeof raw === "string" ? raw : new TextDecoder().decode(raw)) as Record<string, unknown>; } catch { return; }
     if (!m || typeof m !== "object" || Array.isArray(m)) return;
     if (m.t === "ping") return c.send(JSON.stringify({ t: "pong", at: Number(m.at) || 0 }));
+    const f = this.fed.get(c), got = m.got as number;
+    if (f && Number.isInteger(got) && got > 0 && got <= this.n) { f.got = Math.max(f.got, got); f.best = Math.min(f.best, this.n - got); }
+    if (m.t === "got") return;
     const i = this.seats.findIndex((s) => s.pid === c.pid), me = this.seats[i], boss = !!me && this.boss() === me;
     if (this.match) {
       if (me && m.t === "in") this.match.input(i, m);
@@ -160,7 +178,7 @@ class Room {
     else while (this.seats.length < 2) this.addBot(0);
     if (this.rules.teams && all.some((t) => !this.seats.some((s) => s.team === t))) { this.error = "Ein Team ist leer. Jemand muss wechseln."; return this.lobby(); }
     this.match = this.rules.create(this.seats, this.settings);
-    this.n = 0; this.last = null; this.fed.clear();
+    this.n = 0; this.fed.clear();
     this.lobby();
     for (const c of this.conns.values()) c.send(this.opening());
   }
@@ -183,13 +201,23 @@ class Room {
   tick(): void {
     if (!this.match) { if (this.tidy(LEAVE_MS)) this.lobby(); return; }
     this.match.step();
-    const s = this.match.snapshot(), n = ++this.n;
-    let full = "", part = "";
+    const s = this.match.snapshot() as { ev?: unknown[] }, n = ++this.n, wire = this.rules.wire;
+    let full = "";
+    // Fast alle haben denselben letzten Stand, für sie wird nur einmal gerechnet
+    const parts = new Map<object, string | Uint8Array>();
     for (const c of this.conns.values()) {
-      if (this.last && this.fed.has(c)) c.send((part ||= JSON.stringify({ t: "d", n, d: diff(this.last, s) })));
-      else { c.send((full ||= JSON.stringify({ t: "s", n, s }))); this.fed.add(c); }
+      const f = this.fed.get(c);
+      if (!f) { c.send((full ||= JSON.stringify({ t: "s", n, s }))); this.fed.set(c, { base: s, sent: n, got: 0, best: Infinity, pause: 1, missed: [] }); continue; }
+      // Mehr zu schicken, als durch die Leitung passt, ließe den Rückstand immer weiter wachsen
+      const late = f.got > 0 && n - f.got > Math.min(f.best, FAR) + SLACK;
+      f.pause = late ? Math.min(SLOWEST, f.pause + 0.2) : Math.max(1, f.pause - 0.02);
+      if (this.rules.skips && n - f.sent < (late && n - f.got > AWAY ? REST : Math.floor(f.pause))) { f.missed = [...f.missed, ...(s.ev ?? [])].slice(-KEEP); continue; }
+      const now = f.missed.length ? { ...s, ev: [...f.missed, ...(s.ev ?? [])] } : s;
+      let part = now === s ? parts.get(f.base) : undefined;
+      if (part === undefined) { part = wire ? frame(n, wire.diff(f.base, now)) : JSON.stringify({ t: "d", n, d: diff(f.base, now) }); if (now === s) parts.set(f.base, part); }
+      c.send(part);
+      f.base = now; f.sent = n; f.missed = [];
     }
-    this.last = s;
   }
 }
 

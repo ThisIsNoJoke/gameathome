@@ -123,7 +123,6 @@ label { font-size: 1rem; display: flex; flex-direction: column; gap: 4px; }
 input { font: inherit; font-weight: 800; font-size: 1.15rem; color: #2a1c0e; background: var(--parch); border: 0; border-radius: 5px; padding: 11px 14px; width: 100%; min-width: 0; user-select: text; -webkit-user-select: text; }
 .two { display: flex; gap: 8px; } .two > * { flex: 1; }
 .two input { text-transform: uppercase; }
-.rooms { display: flex; flex-direction: column; gap: 6px; } .rooms button { text-align: left; }
 .card { margin: auto; width: min(100%, 860px); background: var(--stone); box-shadow: var(--edge), 0 12px 50px #000c; border: 2px solid var(--bronze2); border-radius: 8px; padding: 18px; display: grid; grid-template-columns: 1fr 230px; gap: 8px 24px; align-items: start; }
 .card.one { grid-template-columns: 1fr; width: min(100%, 560px); }
 .card h2 { font-family: "Grenze", serif; font-weight: 600; font-size: 2.5rem; line-height: .95; margin: 0 0 8px; grid-column: 1 / -1; }
