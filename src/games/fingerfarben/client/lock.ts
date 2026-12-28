@@ -1,11 +1,12 @@
 // client/lock.ts — Kindersicherung, soweit ein Browser sie erlaubt: Vollbild, Zurück-Taste, Zoom, Menüs, Schließen.
 // Home-Taste und App-Wechsel kann keine Webseite sperren. Dafür gibt es die Anleitung für Eltern (parents.ts).
+import { app } from "./native";
 type Doc = Document & { webkitFullscreenElement?: Element };
 type Root = HTMLElement & { webkitRequestFullscreen?: () => void };
 const doc = document as Doc, root = document.documentElement as Root;
 
 /** Vom Home-Bildschirm geöffnet: Dann gibt es weder Adressleiste noch Tabs */
-export const standalone = matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches || (navigator as { standalone?: boolean }).standalone === true;
+export const standalone = app || matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches || (navigator as { standalone?: boolean }).standalone === true;
 const DEPTH = 5;
 let on = false, leaving = false, awake: { release(): Promise<void> } | null = null;
 export const locked = () => on;

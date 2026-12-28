@@ -36,12 +36,13 @@ function cells(draw: (g: G) => void): Cells {
 
 /** Aufblasen wie ein Kissen: am Rand null, innen rund, ohne Grate (Poisson-Gleichung) */
 function inflate(from: Uint8Array, x0: number, y0: number, nx: number, ny: number, depth: number): Float32Array {
-  const inside = new Uint8Array(nx * ny);
+  const inside = new Uint8Array(nx * ny), list: number[] = [];
   let z = new Float32Array(nx * ny), top = 1e-6;
-  for (let y = 1; y < ny - 1; y++) for (let x = 1; x < nx - 1; x++) { const u = x + x0, v = y + y0; if (u >= 0 && v >= 0 && u < GW && v < GH && from[v * GW + u] > 127) inside[y * nx + x] = 1; }
-  for (let round = 0; round < 260; round++) for (let y = 1; y < ny - 1; y++) for (let x = 1; x < nx - 1; x++) {
-    const i = y * nx + x;
-    if (inside[i]) z[i] += 1.9 * ((z[i - 1] + z[i + 1] + z[i - nx] + z[i + nx] + 1) / 4 - z[i]);
+  for (let y = 1; y < ny - 1; y++) for (let x = 1; x < nx - 1; x++) { const u = x + x0, v = y + y0; if (u >= 0 && v >= 0 && u < GW && v < GH && from[v * GW + u] > 127) { inside[y * nx + x] = 1; list.push(y * nx + x); } }
+  const cellsIn = Int32Array.from(list); // nur die Zellen innen, nicht jedes Mal das ganze Rechteck
+  for (let round = 0; round < 260; round++) for (let k = 0; k < cellsIn.length; k++) {
+    const i = cellsIn[k];
+    z[i] += 1.9 * ((z[i - 1] + z[i + 1] + z[i - nx] + z[i + nx] + 1) / 4 - z[i]);
   }
   for (const v of z) if (v > top) top = v;
   for (let i = 0; i < z.length; i++) z[i] = Math.pow(Math.max(0, z[i]) / top, 0.62) * depth;
@@ -353,6 +354,11 @@ export class Alive {
     this.hide();
   }
 
+  /** 3D vorab aufwecken, damit der erste Zauberstab nicht auf Grafikkarte und Shader wartet */
+  warm(): void {
+    if (this.from || this.gl) return;
+    try { this.gl = new WebGLRenderer({ canvas: this.view, alpha: true, antialias: true, powerPreference: "high-performance" }); this.gl.setSize(64, 48, false); this.gl.render(this.scene, this.camera); } catch { /* kein 3D */ }
+  }
   get running(): boolean { return this.from > 0 && !this.stopAt; }
 
   /** Tut nichts, wenn das Tablet kein 3D kann oder das leere Blatt noch leer ist */

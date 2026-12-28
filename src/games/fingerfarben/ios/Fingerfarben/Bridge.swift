@@ -1,0 +1,91 @@
+import UIKit
+import WebKit
+
+/// Nimmt Wünsche aus dem Malspiel entgegen: speichern, teilen, kaufen. Gegenstück: client/native.ts
+@MainActor
+final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelegate {
+    private let store = Store()
+    private weak var view: WKWebView?
+
+    private static let artFile: URL = {
+        let folder = URL.applicationSupportDirectory
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder.appending(path: "bilder.json")
+    }()
+
+    func start(_ view: WKWebView) {
+        self.view = view
+        store.changed = { [weak self] in self?.tellOwned() }
+        Task {
+            await store.refresh()
+            load()
+        }
+    }
+
+    private func load() {
+        guard let view else { return }
+        let art = (try? String(contentsOf: Self.artFile, encoding: .utf8)) ?? ""
+        let scripts = view.configuration.userContentController
+        scripts.removeAllUserScripts()
+        scripts.addUserScript(WKUserScript(source: "window.ffSaved = \(Self.json(art)); window.ffOwned = \(Self.json(store.ownedList));",
+                                           injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        view.load(URLRequest(url: BundleFiles.start))
+    }
+
+    private func tellOwned() {
+        view?.evaluateJavaScript("window.ffOwnedChanged && window.ffOwnedChanged(\(Self.json(store.ownedList)))", completionHandler: nil)
+    }
+
+    private static func json<T: Encodable>(_ value: T) -> String {
+        guard let data = try? JSONEncoder().encode(value) else { return "null" }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    // MARK: Nachrichten
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) async -> (Any?, String?) {
+        guard let body = message.body as? [String: Any], let what = body["do"] as? String else { return (nil, "Unbekannte Nachricht") }
+        switch what {
+        case "save":
+            guard let text = body["text"] as? String else { return (false, nil) }
+            do { try text.write(to: Self.artFile, atomically: true, encoding: .utf8) } catch { return (false, nil) }
+            return (true, nil)
+        case "offers":
+            return (await store.offers(), nil)
+        case "buy":
+            guard let id = body["id"] as? String, let scene = view?.window?.windowScene else { return ("failed", nil) }
+            return (await store.buy(id, in: scene), nil)
+        case "restore":
+            return (await store.restore(), nil)
+        case "share":
+            guard let name = body["name"] as? String, let text = body["data"] as? String, let data = Data(base64Encoded: text) else { return (false, nil) }
+            return (share(data, name: name), nil)
+        default:
+            return (nil, "Unbekannte Nachricht")
+        }
+    }
+
+    private func share(_ data: Data, name: String) -> Bool {
+        guard let view, let root = view.window?.rootViewController else { return false }
+        let file = FileManager.default.temporaryDirectory.appending(path: (name as NSString).lastPathComponent)
+        do { try data.write(to: file, options: .atomic) } catch { return false }
+        let sheet = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+        sheet.completionWithItemsHandler = { _, _, _, _ in try? FileManager.default.removeItem(at: file) }
+        // Auf dem iPad braucht das Menü einen Ankerpunkt
+        sheet.popoverPresentationController?.sourceView = view
+        sheet.popoverPresentationController?.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
+        sheet.popoverPresentationController?.permittedArrowDirections = []
+        root.present(sheet, animated: true)
+        return true
+    }
+
+    // MARK: Seite
+
+    /// Nur die eigenen Dateien, nie eine fremde Seite
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+        action.request.url?.scheme == BundleFiles.scheme ? .allow : .cancel
+    }
+
+    /// iOS hat die Seite wegen Speichermangel beendet: mit dem letzten Stand neu öffnen
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { load() }
+}

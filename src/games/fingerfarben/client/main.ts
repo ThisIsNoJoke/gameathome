@@ -3,10 +3,15 @@ import { COLORS, ERASER, FREE, H, RAINBOW, SHEETS, SIZES, TEXTURES, W, type Clie
 import type { Conn } from "../../types";
 import { Room } from "../room";
 import { Alive } from "./alive";
+import { film, type Film } from "./film";
 import { hold, lock, locked, unlock } from "./lock";
 import { outline, Paper } from "./paper";
-import { counted, gate, guide } from "./parents";
+import * as native from "./native";
+import { openSheets } from "../packs";
+import { counted, gate, guide, note } from "./parents";
 import { PICTURES } from "./pictures";
+import { shop } from "./shop";
+import * as sound from "./sound";
 import { tileFor } from "./textures";
 
 /** Jeder Finger bekommt eine eigene Farbe */
@@ -50,6 +55,7 @@ app.innerHTML = `
     <button id="help">Für Eltern: Tablet richtig sperren</button></section>`;
 document.body.append(app);
 document.body.classList.toggle("tv", watch);
+document.body.classList.toggle("app", native.app);
 const $ = <T extends HTMLElement>(s: string) => app.querySelector<T>(s)!;
 const board = $("#board"), sheetBox = $("#sheet"), picker = $("#picker");
 const paper = new Paper();
@@ -137,12 +143,12 @@ function play(on: boolean, variant = 0): void {
       if (turn !== show) return;
       alive.start(paper.sheet, paper.picture(), variant);
       $("[data-play]").setAttribute("aria-pressed", String(alive.running));
-      if (alive.running) hush(SHOW_MS); else ready();
+      if (alive.running) { hush(SHOW_MS); sound.magic(paper.sheet); } else ready();
     }));
     return;
   }
   show++;
-  if (alive.running) hush(BACK_MS); else ready();
+  if (alive.running) { hush(BACK_MS); sound.home(); } else ready();
   alive.stop();
   $("[data-play]").setAttribute("aria-pressed", "false");
 }
@@ -150,6 +156,7 @@ function play(on: boolean, variant = 0): void {
 function fresh(): void {
   document.body.classList.toggle("blank", !PICTURES[paper.sheet].areas.length);
   playing = false;
+  sound.quiet();
   show++;
   ready();
   alive.clear();
@@ -161,14 +168,42 @@ const parents = () => locked() ? gate({
   clear: () => void send({ t: "clear" }),
   save: () => paper.picture().toBlob((b) => {
     if (!b) return;
+    if (native.app) return void native.share(b, `Fingerfarben ${PICTURES[paper.sheet].name}.png`);
     const a = document.createElement("a");
     a.href = URL.createObjectURL(b); a.download = `fingerfarben-${paper.sheet}.png`; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
   }),
   free: unlock,
+  shop,
+  film: record,
   quit: () => { if (mode === "solo" || !send({ t: "quit" })) quit(); },
   mode: () => { $("#start").hidden = false; },
 }, mode === "solo") : lock();
+/** Video fürs Teilen: Zauberstab an, ein paar Sekunden mitschneiden, dann das Teilen-Menü */
+const FILM_MS = 8000;
+let camera: Film | null = null;
+function record(): void {
+  if (camera) return;
+  if (playing || alive.running) { send({ t: "play", on: false }); play(false); alive.clear(); }
+  send({ t: "play", on: true });
+  const began = performance.now();
+  // Der Aufbau der Figuren braucht einen Moment
+  const wait = setInterval(() => {
+    if (!alive.running) {
+      if (performance.now() - began > WAIT_MS) { clearInterval(wait); note("Erst etwas malen, dann klappt das Video."); }
+      return;
+    }
+    clearInterval(wait);
+    const c = camera = film(() => [...paper.layers, ...alive.layers]);
+    if (!c) return note("Auf diesem Gerät lässt sich leider kein Video aufnehmen.");
+    hush(FILM_MS + 1000);
+    setTimeout(async () => {
+      camera = null;
+      const b = await c.stop();
+      if (!b || !await native.share(b, c.name)) note("Das Video hat nicht geklappt. Bitte noch einmal versuchen.");
+    }, FILM_MS);
+  }, 50);
+}
 function holdLock(b: HTMLElement, id: number): void {
   if (!locked()) return lock();
   b.classList.add("holding");
@@ -194,7 +229,8 @@ function badges(): void {
   }
 }
 function pick(): void {
-  if (!picker.childElementCount) for (const id of SHEETS) {
+  // In der App sehen Kinder nur, was offen ist. Kein Schloss, kein Kaufknopf: Pakete stehen im Bereich für Erwachsene.
+  if (!picker.childElementCount) for (const id of native.app ? openSheets(native.ownedPacks()) : SHEETS) {
     const b = document.createElement("button"), c = document.createElement("canvas"), g = c.getContext("2d")!;
     b.dataset.sheet = id; b.setAttribute("aria-label", PICTURES[id].name);
     c.width = W / 4; c.height = H / 4; g.scale(0.25, 0.25); outline(g, id);
@@ -216,7 +252,7 @@ const me: Conn = { pid: own, room: "SOLO", name: "", watch: false, send: (d) => 
 const tell = (m: ClientMsg): void => { if (ws?.readyState === 1) ws.send(JSON.stringify(m)); };
 /** Der Fernseher als stiller Zuschauer im eigenen Raum. Sitzt nur dort, wenn der Server darum bittet. */
 const screen: Conn = { pid: "screen", room: "SOLO", name: "", watch: true, send: (d) => { const m = JSON.parse(d as string) as ServerMsg; if (m.t !== "who" && m.t !== "quit" && m.t !== "mirror") tell({ t: "mirror", m }); } };
-const keep = () => { if (den) { flush(); store.set("ff-solo", den.save()); } };
+const keep = () => { if (den) { flush(); const art = den.save(); if (native.app) native.saveArt(art); else store.set("ff-solo", art); } };
 function choose(next: "solo" | "team"): void {
   $("#start").hidden = true;
   lock();
@@ -228,7 +264,7 @@ function choose(next: "solo" | "team"): void {
   if (next === "solo") {
     $("#net").hidden = true;
     den = new Room("SOLO", Date.now, 150_000);
-    den.restore(me, store.get("ff-solo") ?? "");
+    den.restore(me, native.app ? native.saved() : store.get("ff-solo") ?? "");
     den.join(me);
     ws?.close(); // für die anderen vom Blatt gehen
   }
@@ -360,9 +396,23 @@ let last = 0;
 requestAnimationFrame(function frame(now) {
   for (const s of fingers.values()) paper.draw(s);
   alive.frame(performance.now());
+  camera?.frame();
   if (now - last > 40) { last = now; flush(); }
   requestAnimationFrame(frame);
 });
 tools();
 fresh();
-connect();
+if (native.app) {
+  // Direkt aufs Blatt: ohne Auswahl, ohne Server
+  choose("solo");
+  native.onOwned(() => {
+    picker.replaceChildren();
+    if (!picker.hidden) pick();
+    // Erstattet, während das Bild offen ist: zurück zu einem freien
+    if (!openSheets(native.ownedPacks()).includes(paper.sheet)) turn("leer");
+  });
+  for (const kind of ["pointerdown", "pointerup"]) addEventListener(kind, sound.wake, { capture: true });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) sound.quiet(); });
+  setTimeout(() => alive.warm(), 600);
+  setInterval(() => { if (!fingers.size && !busy) keep(); }, 15_000);
+} else connect();

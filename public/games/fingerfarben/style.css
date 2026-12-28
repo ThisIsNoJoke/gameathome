@@ -76,3 +76,14 @@ body:not(.locked) .shut { display: none; }
   nav { justify-content: center; grid-template-columns: repeat(9, var(--b)); }
   #kit { grid-template-columns: repeat(9, var(--k)); }
 }
+
+/* Bilderpakete, nur in der iPad-App */
+.dialog > .shop { width: min(680px, 100%); }
+.shop article { display: grid; grid-template-columns: 1fr auto; gap: 2px 14px; align-items: center; background: #eef2ef; border-radius: 16px; padding: 12px 14px; }
+.shop .thumbs { grid-column: 1 / -1; display: flex; gap: 6px; margin-bottom: 6px; }
+.shop .thumbs canvas { flex: 1 1 0; min-width: 0; border-radius: 6px; background: #fffdf7; }
+.shop small { grid-column: 1; font-size: 15px; color: #4d5a60; }
+.shop article button { grid-column: 2; grid-row: 2 / span 2; min-width: 110px; background: #22262b; color: #fff; }
+.shop article:last-of-type button { grid-row: 1 / span 2; }
+.shop article button:disabled { background: #cfd8d5; color: #4d5a60; }
+.shop .state:empty { display: none; }
