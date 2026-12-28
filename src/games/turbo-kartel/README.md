@@ -32,7 +32,7 @@ Wer über die Runde mitspielt (`partyPid` in der Adresse), bekommt auf jedem Ger
 Auf Tablets (ab 700 × 500 Punkten) liegen Lenkung und Knöpfe in Daumengröße in den unteren Ecken.
 Am Handy lassen sich Lenkung (Ruhig, Normal, Direkt) und Ton (Aus, Effekte, Mit Motor) einstellen. Das Handy spielt nur, was einen selbst betrifft:
 Treffer kassiert, Gegner erwischt, Haken im Anflug, Schild, Funken, Schub.
-Controller am Laptop testen: `pad.html?room=ABCD`, Pfeiltasten, Leertaste (Drift), Enter (Modul).
+Controller am Laptop testen: `pad.html` (mit `bun run dev`), Pfeiltasten, Leertaste (Drift), Enter (Modul).
 
 ## Aufbau
 

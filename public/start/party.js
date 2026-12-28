@@ -5,6 +5,8 @@
   if (/^\/(join|$)/.test(location.pathname)) { try { sessionStorage.removeItem("inParty"); } catch { /* egal */ } return; }
   const q = new URLSearchParams(location.search), dev = "open" in document.currentScript.dataset;
   const screen = q.get("watch") === "1" || /^\/tv/.test(location.pathname);
+  // Alte Links tragen noch einen Raumcode. Den gibt es nicht mehr, alle spielen in derselben Runde
+  if (q.has("room")) { q.delete("room"); history.replaceState(null, "", `${location.pathname}?${q}`); }
   let pid = q.get("partyPid"), here = q.has("party");
   try {
     // Manche Spiele kürzen ihre Adresse, deshalb zusätzlich im Tab merken

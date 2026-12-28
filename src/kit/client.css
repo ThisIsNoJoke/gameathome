@@ -23,7 +23,6 @@ p { margin: 0; }
 .door form button { height: 48px; }
 .lobby { width: min(100%, 1060px); }
 .lobby header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 6px 20px; }
-.code b { font: 400 24px var(--title); letter-spacing: .08em; margin-left: 4px; }
 .cols { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) auto; gap: 24px; align-items: start; }
 .seats { display: grid; gap: 10px; }
 .seats ul { display: grid; gap: 6px; }

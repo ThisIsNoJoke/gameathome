@@ -13,7 +13,7 @@ bun run start    # dann http://localhost:3000 öffnen
 3. Alle stimmen am Handy ab. Die Mehrheit gewinnt, bei Gleichstand entscheidet das Los. Haben alle gewählt, geht es nach 6 Sekunden los, hat die Hälfte gewählt, nach 30.
 4. Alle Geräte springen von selbst ins gewählte Spiel. Zurück zur Auswahl: am Handy links auf den kleinen Reiter tippen, die Mehrheit muss zustimmen.
 
-Spielseiten sind nur offen, solange genau diese Partie läuft. Alte Links, Lesezeichen und Tabs führen zurück zur Auswahl.
+Am Server gibt es immer nur eine Runde und keine Raumcodes. Spielseiten sind nur offen, solange dieses Spiel läuft. Alte Links führen in die laufende Runde oder zurück zur Auswahl.
 Wer länger als 10 Minuten weg war, landet ebenfalls dort. Zum Entwickeln öffnet `bun run dev` jedes Spiel direkt.
 
 Glutwacht, Turbo Kartel, Zappelbude und Orb Rush brauchen einen gemeinsamen Bildschirm mit offener Startseite. Das kann auch das Server-Handy sein. Winterreich, Breitseite, Asphaltfieber, Kistenkracher,
@@ -38,7 +38,7 @@ Eine feste Adresse geht mit `ADVERTISE_HOST=192.168.1.5 bun run start`.
 | [Fingerfarben](src/games/fingerfarben/README.md) | Für Kinder: mit allen Fingern malen und ausmalen, auf mehreren Tablets, mit Kindersicherung | ab 1 | nein | `/g/fingerfarben/` |
 | Orb Rush | 60 Sekunden Orbs sammeln | ab 1 | ja | `/tv` und `/pad` |
 
-In Breitseite, Asphaltfieber, Kistenkracher und Querschläger füllen Computer die freien Plätze. Wer zuerst im Raum ist, stellt Karte, Stärke und Regeln ein und startet.
+In Breitseite, Asphaltfieber, Kistenkracher und Querschläger füllen Computer die freien Plätze. Wer zuerst da ist, stellt Karte, Stärke und Regeln ein und startet.
 
 **Wer hier mitentwickelt, liest zuerst [AGENTS.md](AGENTS.md)** (wer welche Ordner und Branches bearbeitet) **und [PLAN.md](PLAN.md)** (Stand und nächste Schritte).
 
@@ -75,7 +75,7 @@ gameathome/
 │   └── protocol/
 │       └── messages.ts      # Shared Types / Parsing / Encoding
 ├── public/
-│   ├── tv/                  # Browser-Bildschirm (Canvas, Raumcode, QR, Scoreboard)
+│   ├── tv/                  # Browser-Bildschirm (Canvas, QR, Scoreboard)
 │   └── pad/                 # Smartphone-Controller (Joystick, ACTION, Haptik, Ping)
 ├── slides/                  # Reveal.js-Präsentation für Nicht-Techniker:innen (offline)
 ├── index.html               # GitHub-Pages-Einstieg -> slides/
@@ -90,8 +90,8 @@ Lokal offline ansehen: `cd slides && ./serve.sh` → http://localhost:8081 (sieh
 
 Features
 Kern-Features (MVP)
-• Zero-Install-Controller: Spieler öffnen /pad?room=ABCD im mobilen Browser ohne App-Download.
-• Room-Codes & QR-Join: Der TV-Screen generiert einen kurzen Code/Link ins lokale Netz (http://<phone-ip>:<port>/pad?room=...).
+• Zero-Install-Controller: Spieler öffnen /join im mobilen Browser ohne App-Download.
+• QR-Join: Ein Link für alle (http://<phone-ip>:<port>/join), ohne Raumcodes.
 • Server-autoritärer Tick-Loop: Feste Update-Frequenz (z. B. 20–30 Hz) mit Input-Queue, damit Cheating/Desync minimiert wird.
 • Rollen-Trennung: Eindeutige Zuordnung von screen-Sockets (Anzeige) und controller-Sockets (Eingabe) pro Room.
 • Reconnect & Session-Resume: Kurzzeitiges Halten des Spieler-Slots bei WLAN-Wechsel oder Display-Lock.
@@ -106,7 +106,7 @@ Kern-Features (MVP)
 - **ACTION / STOSS** (2,5 s Abklingzeit): sammelt alle Orbs im Umkreis von 100 px ein, stößt andere Spieler zurück und klaut bei einem Treffer 1 Punkt vom Gegner.
 - **Ablauf:** Erster Controller startet automatisch den 3-Sekunden-Countdown der Runde 1. Nach Ablauf der Zeit zeigt der TV den Sieger; mit **„Neue Runde starten"** geht's direkt weiter (Punkte zurückgesetzt, Spieler bleiben im Raum).
 - **TV-Fokus:** Während Countdown/Runde blendet der TV QR, Regeln und Seitenleiste aus und stellt die Arena großflächig in den Vordergrund (nur kompakter Timer + Scoreboard als Overlay). In Lobby und nach Rundenende erscheint die Übersicht automatisch wieder; manuell per **„Fokus (F)"** oder Taste `F` umschaltbar.
-- **Bedienung:** TV-Browser = Bildschirm (`/tv`), Handy = Controller (`/pad?room=XXXX` oder QR), Joystick zum Bewegen, STOSS-Button für die Welle.
+- **Bedienung:** TV-Browser = Bildschirm (`/tv`), Handy = Controller (`/pad`), Joystick zum Bewegen, STOSS-Button für die Welle.
 
 ## Starten (Termux / Android)
 
@@ -117,9 +117,9 @@ bun install
 bun run start          # http://<handy-ip>:3000/
 ```
 
-- Direkt, nur mit `bun run dev`: TV `/tv` oder `/tv?room=ABCD` (neuer Raumcode wird automatisch erzeugt und als QR angezeigt)
-- Controller: `/pad?room=ABCD` (oder QR vom TV scannen)
-- API: `/api/room?code=ABCD`, `/health`
+- Direkt, nur mit `bun run dev`: TV `/tv`
+- Controller: `/pad`
+- API: `/api/games`, `/health`
 - Build + Typecheck: `bun x tsc --noEmit && bun build ./src/server.ts --compile --outfile ./dist/party-server`
 
 Hinweis fürs eigene Handy: `127.0.0.1` funktioniert nur lokal auf dem Host-Gerät. Die LAN-IP wird über `/api/info` automatisch in den QR-Code eingetragen; mit `/diag` lässt sich die Erreichbarkeit vom zweiten Gerät prüfen.
@@ -150,7 +150,7 @@ Die ausgegebene `https://...`-URL auf beiden Handys öffnen; der QR übernimmt d
 - **Orb Rush** als vollständiges Spiel: Orbs, Stoßwelle mit Cooldown & Punktediebstahl, 60-Sekunden-Runden, Countdown, Siegerermittlung, Neue-Runde-Button
 - Authoritativer 20-Hz-Tick, Input-Queue (neuestes Input pro Tick), Spieler- und Orb-Kollisionen
 - Räume, Reconnect-Grace (15 s) inkl. Session-Resume über `?id=`, leere Räume verfallen nach 60 s
-- TV-Canvas mit Interpolation, Timer, Scoreboard, Raumcode + offline QR-Code (LAN-IP automatisch über `/api/info`)
+- TV-Canvas mit Interpolation, Timer, Scoreboard, offline QR-Code (LAN-IP automatisch über `/api/info`)
 - Touch-Controller mit Joystick, STOSS-Button + Cooldown-Anzeige, Haptik, Ping-Anzeige und Wake-Lock
 - Ping/Pong und `start_round` über WS
 

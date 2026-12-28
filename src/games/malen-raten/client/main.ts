@@ -11,7 +11,6 @@ const ICON = {
 };
 const store = { get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* privater Modus */ } } };
 const random = (n: number, abc: string) => Array.from({ length: n }, () => abc[Math.floor(Math.random() * abc.length)]).join("");
-const ROOM = /^[A-Z0-9]{4}$/;
 
 // Ton: im Browser erzeugt, startet mit dem ersten Fingertipp
 let audio: AudioContext | null = null;
@@ -53,7 +52,7 @@ const q = new URLSearchParams(location.search), watch = q.get("watch") === "1";
 const own = q.get("pid") ?? q.get("partyPid") ?? store.get("kit-pid") ?? random(14, "abcdefghijkmnpqrstuvwxyz23456789");
 if (!q.has("pid") && !q.has("partyPid")) store.set("kit-pid", own);
 const pid = watch ? "tv" + random(10, "abcdefghijkmnpqrstuvwxyz") : own;
-let name = (q.get("name") ?? store.get("kit-name") ?? "").slice(0, 14), room = (q.get("room") ?? "").toUpperCase();
+let name = (q.get("name") ?? store.get("kit-name") ?? "").slice(0, 14);
 let ws: WebSocket | null = null, s: StateMsg | null = null, ends = 0, qr = "", gallery: { name: string; word: string; ink: Ink[] }[] = [], turn = "", beep = 0, catsOpen = false;
 let ink = 0, size = 1, filling = false;
 document.body.classList.toggle("tv", watch);
@@ -61,7 +60,7 @@ const send = (m: object) => { if (ws?.readyState === 1) ws.send(JSON.stringify(m
 
 // ---------- Verbindung ----------
 function connect(): void {
-  ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/malen-raten?${new URLSearchParams({ room, pid, name, ...(watch ? { watch: "1" } : {}) })}`);
+  ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/malen-raten?${new URLSearchParams({ pid, name, ...(watch ? { watch: "1" } : {}) })}`);
   ws.onopen = () => { $("#net").hidden = true; };
   ws.onmessage = (e) => {
     const m = JSON.parse(e.data as string);
@@ -72,16 +71,14 @@ function connect(): void {
   };
   ws.onclose = () => { $("#net").hidden = false; stopStroke(); setTimeout(connect, 1000); };
 }
-function enter(code: string): void {
-  room = code;
+function enter(): void {
   const u = new URL(location.href);
-  u.searchParams.set("room", room);
   if (name) { u.searchParams.set("name", name); store.set("kit-name", name); }
   history.replaceState(null, "", u);
   void fetch("/api/info").then((r) => r.json()).then((i: { advertisedHost?: string }) => {
     const local = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(location.hostname);
     const c = (window as any).qrcode(0, "M");
-    c.addData(`${location.protocol}//${local && i.advertisedHost ? i.advertisedHost : location.host}/g/malen-raten/?room=${room}`); c.make();
+    c.addData(`${location.protocol}//${local && i.advertisedHost ? i.advertisedHost : location.host}/join`); c.make();
     qr = c.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
     if (s?.phase === "lobby") lobby();
   }).catch(() => {});
@@ -93,17 +90,15 @@ const dot = (i: number) => `<i class="dot" style="background:${WHO[i % WHO.lengt
 function door(): void {
   page.innerHTML = `<section class="card door"><h1>Malen und Raten</h1>
     <label>Dein Name<input id="name" maxlength="14" autocomplete="nickname" value="${esc(name)}"></label>
-    <button class="go" data-do="${room ? "join" : "new"}">${room ? `Raum ${esc(room)} betreten` : "Neue Runde"}</button>
-    ${room ? "" : `<form id="code"><label>Raumcode<input name="c" maxlength="4" autocapitalize="characters" autocomplete="off"></label><button>Beitreten</button></form>`}
+    <button class="go" data-do="join">Mitspielen</button>
     <a href="/">Zur Startseite</a></section>`;
-  document.querySelector<HTMLFormElement>("#code")?.addEventListener("submit", (e) => { e.preventDefault(); const c = String(new FormData(e.target as HTMLFormElement).get("c")).toUpperCase(); if (ROOM.test(c)) { readName(); enter(c); } });
 }
 const readName = () => { name = ($<HTMLInputElement>("#name")?.value ?? name).trim().slice(0, 14); };
 
 function lobby(): void {
   const l = s!, enough = l.players.filter((p) => p.on).length >= 2, boss = l.players.find((p) => p.on), code = qr ? `<div class="qr">${qr}<p>Scannen zum Mitspielen</p></div>` : "";
   const chosen = !l.cats.length ? "Alle" : l.cats.length > 3 ? `${l.cats.length} ausgewählt` : l.cats.map((c) => CATS[c]).join(", ");
-  page.innerHTML = `<section class="card lobby"><header><h1>Malen und Raten</h1><span>Raum <b>${l.code}</b></span></header>
+  page.innerHTML = `<section class="card lobby"><header><h1>Malen und Raten</h1></header>
     <div class="cols"><div><h2>Mit dabei</h2><ul class="crowd">${l.players.map((p, i) => `<li class="${i === l.you ? "me" : ""} ${p.on ? "" : "off"}">${dot(p.color)}${esc(p.name)}</li>`).join("") || "<li>Noch niemand</li>"}</ul>
       ${l.you < 0 && !watch ? "<p>Alle Plätze sind belegt. Du schaust zu.</p>" : ""}</div>
     <div class="opts">${(Object.keys(OPTIONS) as OptionKey[]).map((k) => `<fieldset ${l.boss ? "" : "disabled"}><legend>${OPTIONS[k].label}</legend>${OPTIONS[k].values.map(([v, t]) => `<button data-set="${k}" data-v="${v}" aria-pressed="${l.settings[k] === v}">${t}</button>`).join("")}</fieldset>`).join("")}
@@ -256,7 +251,7 @@ $("#guess").addEventListener("submit", (e) => {
 document.addEventListener("click", (e) => {
   const b = (e.target as HTMLElement).closest("button"), d = b?.dataset;
   if (!b || !d) return;
-  if (d.do === "new" || d.do === "join") { readName(); enter(room || random(4, "ABCDEFGHJKLMNPQRSTUVWXYZ23456789")); }
+  if (d.do === "join") { readName(); enter(); }
   else if (d.do) send({ t: d.do });
   else if (d.set) send({ t: "set", key: d.set, v: d.v });
   else if (d.cat) send({ t: "cat", id: d.cat });
@@ -270,4 +265,4 @@ document.addEventListener("click", (e) => {
 });
 document.addEventListener("toggle", (e) => { const t = e.target as HTMLDetailsElement; if (t.id === "cats") catsOpen = t.open; }, true);
 tools();
-if (ROOM.test(room) && (watch || name)) enter(room); else { if (!ROOM.test(room)) room = ""; if (watch) enter(random(4, "ABCDEFGHJKLMNPQRSTUVWXYZ23456789")); else door(); }
+if (watch || name) enter(); else door();

@@ -13,12 +13,12 @@ export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt
 export type Handlers = { state(s: State): void; rate?(m: RateMsg): void; https?(port: number | null): void; open?(): void; lost?(tries: number): void };
 export type Net = { send(m: object): void; /** performance.now() in Serverzeit */ server(local?: number): number; local(server: number): number };
 
-export function connect(room: string, pid: string, name: string, on: Handlers): Net {
+export function connect(pid: string, name: string, on: Handlers): Net {
   let ws: WebSocket, tries = 0, samples: { rtt: number; off: number }[] = [], offset = Date.now() - performance.now();
   const send = (m: object) => { if (ws?.readyState === 1) ws.send(JSON.stringify(m)); };
   const ping = () => send({ t: "ping", c: performance.now() });
   const open = () => {
-    ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/zappelbude?${new URLSearchParams({ room, pid, name, ...(watch ? { watch: "1" } : {}) })}`);
+    ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/zappelbude?${new URLSearchParams({ pid, name, ...(watch ? { watch: "1" } : {}) })}`);
     ws.onopen = () => { tries = 0; samples = []; for (let i = 0; i < 6; i++) setTimeout(ping, i * 120); on.open?.(); };
     ws.onmessage = (e) => {
       const now = performance.now(), m = JSON.parse(e.data as string);

@@ -96,10 +96,11 @@ Sobald es spielbar ist, `ready: true` in `src/games/turbo-kartel/server.ts` setz
 
 - [x] Glas-Oberfläche: Regeln in `start.css` (`.glass`), Lichtbrechung in `glass.js`, Hintergrund `table.svg`
 - [x] Eine Runde für alle. Alte Spiel-Links führen zur Auswahl (`backHome` in `src/party/server.ts`), `OPEN_GAMES=1` schaltet das zum Entwickeln ab
+- [x] Genau ein Raum am Server: Er vergibt ihn selbst (`roundOf` in `src/party/server.ts`), Spiele kennen keine Raumcodes und keine eigenen Links. QR-Codes zeigen immer auf `/join`. Test: `tests/eine-runde.test.ts`
 - [x] QR-Beitritt, persönliche Links, Abstimmung, Rückkehr zur Auswahl (`src/party/`, `public/start/`)
 - [x] Adressen für QR-Codes an einer Stelle (`src/net.ts`)
 - Für Spiele: `ready: true` reicht, dann steht das Spiel zur Wahl. Vorschaubild nach `public/start/img/<id>.webp`.
-  Geöffnet wird `/g/<id>/?room=…&name=…`, auf dem Bildschirm zusätzlich mit `watch=1`.
+  Geöffnet wird `/g/<id>/?name=…`, auf dem Bildschirm zusätzlich mit `watch=1`.
   Braucht das Spiel einen gemeinsamen Bildschirm, gehört es in `NEEDS_SCREEN` in `src/party/catalog.ts`.
 
 ## Gemeinsam noch offen

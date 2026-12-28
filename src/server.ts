@@ -4,7 +4,7 @@ import { ARENA, PULSE_COOLDOWN_TICKS, TICK_RATE, timeLeftSeconds } from "./game/
 import { RoomManager, type ClientData } from "./game/rooms";
 import { closeGameSocket, handleGameRequest, messageGameSocket, openGameSocket, startGames, type GameSocketData } from "./games/host";
 import { addresses, PORT } from "./net";
-import { backHome, page } from "./party/server";
+import { backHome, page, roundOf } from "./party/server";
 import {
   encodeServerMessage,
   parseClientPing,
@@ -14,6 +14,8 @@ import {
 } from "./protocol/messages";
 
 const roomManager = new RoomManager();
+const ORB = "orb-rush", orbSockets = new Set<ServerWebSocket<ClientData>>();
+setInterval(() => { for (const ws of orbSockets) if (roundOf(ORB) !== ws.data.roomCode) ws.close(4001, "Runde beendet"); }, 1000);
 
 const MIME_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -103,7 +105,8 @@ const server = Bun.serve<ClientData | GameSocketData>({
     if (url.pathname === "/ws") {
       const roleParam = url.searchParams.get("role");
       const role: Role = roleParam === "screen" ? "screen" : "pad";
-      const roomCode = (url.searchParams.get("room") ?? roomManager.makeRoomCode()).toUpperCase();
+      const roomCode = roundOf(ORB);
+      if (roomCode === null) return new Response("Dieses Spiel läuft gerade nicht", { status: 409 });
       const playerName = url.searchParams.get("name")?.slice(0, 16) || undefined;
       const requestedId = url.searchParams.get("id") ?? "";
       const id = /^[a-zA-Z0-9_-]{4,16}$/.test(requestedId)
@@ -114,11 +117,6 @@ const server = Bun.serve<ClientData | GameSocketData>({
         data: { id, roomCode, role, playerName },
       });
       return upgraded ? undefined : new Response("WebSocket upgrade failed", { status: 400 });
-    }
-
-    if (url.pathname === "/api/room") {
-      const code = url.searchParams.get("code") ?? "";
-      return Response.json(roomManager.getStats(code));
     }
 
     if (url.pathname === "/health") {
@@ -138,7 +136,7 @@ const server = Bun.serve<ClientData | GameSocketData>({
     }
 
     if (url.pathname === "/tv" || url.pathname === "/pad" || url.pathname.startsWith("/tv/") || url.pathname.startsWith("/pad/")) {
-      return /^\/(tv|pad)(\/(index\.html)?)?$/.test(url.pathname) ? backHome(req, url, "orb-rush") ?? page(`./public/${url.pathname.split("/")[1]}/index.html`) : serveStatic(url.pathname);
+      return /^\/(tv|pad)(\/(index\.html)?)?$/.test(url.pathname) ? backHome(req, url, ORB) ?? page(`./public/${url.pathname.split("/")[1]}/index.html`) : serveStatic(url.pathname);
     }
 
     return new Response("Not found", { status: 404 });
@@ -149,6 +147,7 @@ const server = Bun.serve<ClientData | GameSocketData>({
       if (openGameSocket(socket)) return;
       const ws = socket as ServerWebSocket<ClientData>;
       const { id, roomCode, role, playerName } = ws.data;
+      orbSockets.add(ws);
 
       if (role === "screen") {
         const room = roomManager.joinScreen(roomCode, ws);
@@ -191,6 +190,7 @@ const server = Bun.serve<ClientData | GameSocketData>({
 
     close(socket) {
       if (closeGameSocket(socket)) return;
+      orbSockets.delete(socket as ServerWebSocket<ClientData>);
       roomManager.leave(socket as ServerWebSocket<ClientData>);
     },
   },

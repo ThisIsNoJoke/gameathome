@@ -128,10 +128,7 @@ function loadTrack(i) {
 // --- Netzwerk ----------------------------------------------------------------
 const LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const random = (n) => Array.from({ length: n }, () => LETTERS[Math.floor(Math.random() * LETTERS.length)]).join("");
-const roomCode = /^[A-Z0-9]{4}$/i.test(params.get("room") ?? "") ? params.get("room").toUpperCase() : random(4);
 const pid = "tv-" + random(10);
-params.set("room", roomCode);
-history.replaceState(null, "", `?${params}`);
 /** Puffer in Sekunden: so klein wie möglich, so groß wie das WLAN schwankt */
 let delay = 0.075, jitter = 0.02;
 let ws = null, buffer = [], offset = null, state = null, advertised = location.host;
@@ -140,7 +137,7 @@ const pending = []; // Ereignisse, fällig zum Renderzeitpunkt
 const send = (msg) => { if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg)); };
 
 function connect() {
-  const q = new URLSearchParams({ room: roomCode, pid, watch: "1" });
+  const q = new URLSearchParams({ pid, watch: "1" });
   ws = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws/turbo-kartel?${q}`);
   ws.onopen = () => { el("status").textContent = ""; buffer = []; offset = null; };
   ws.onclose = () => { el("status").textContent = "Verbindung verloren, verbinde neu…"; setTimeout(connect, 1500); };
@@ -180,8 +177,7 @@ function receive(msg) {
 }
 
 function showJoin() {
-  const url = `${location.protocol}//${advertised}/g/turbo-kartel/pad.html?room=${roomCode}`;
-  el("room").textContent = roomCode;
+  const url = `${location.protocol}//${advertised}/join`;
   el("joinUrl").textContent = url;
   const qr = window.qrcode(0, "M");
   qr.addData(url);

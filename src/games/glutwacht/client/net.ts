@@ -18,11 +18,11 @@ export function connect(query: Record<string, string>, onMessage: (m: any) => vo
   open();
   return (m) => { if (ws.readyState === 1) ws.send(JSON.stringify(m)); };
 }
-/** Adresse, unter der andere Geräte diesen Raum erreichen */
-export async function shareUrl(room: string, extra = ""): Promise<string> {
+/** Adresse für andere Geräte: /join für Handys, / für den gemeinsamen Bildschirm */
+export async function shareUrl(path: "/" | "/join"): Promise<string> {
   const info = (await fetch("/api/info").then((r) => r.json()).catch(() => null)) as { advertisedHost?: string } | null;
   const local = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(location.hostname);
-  return `${location.protocol}//${local && info?.advertisedHost ? info.advertisedHost : location.host}/g/glutwacht/?room=${room}${extra}`;
+  return `${location.protocol}//${local && info?.advertisedHost ? info.advertisedHost : location.host}${path}`;
 }
 
 const svg = (body: string, box = 24) => `<svg viewBox="0 0 ${box} ${box}" aria-hidden="true">${body}</svg>`;
