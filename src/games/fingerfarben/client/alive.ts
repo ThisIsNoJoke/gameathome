@@ -1,12 +1,12 @@
 // client/alive.ts — Erweckt Gemaltes zum Leben: aufgeblasen zu 3D, mit der Farbe der Kinder als Haut.
 // Am gemalten Bild ändert sich nichts, beim Anhalten kehrt jede Figur an ihren Platz zurück.
-import { AmbientLight, BufferAttribute, BufferGeometry, CanvasTexture, DirectionalLight, Group, Mesh, MeshPhongMaterial, PerspectiveCamera, Scene, SRGBColorSpace, WebGLRenderer } from "three";
+import { AmbientLight, BufferAttribute, BufferGeometry, CanvasTexture, DirectionalLight, DoubleSide, Group, Mesh, MeshPhongMaterial, PerspectiveCamera, Scene, SphereGeometry, SRGBColorSpace, WebGLRenderer } from "three";
 import { H, W, type SheetId } from "../shared";
-import { ACTORS, BLOB_MOVES, type Actor, type Move } from "./figures";
+import { ACTORS, blobMove, moveFor, type Actor, type Move } from "./figures";
 import { PICTURES } from "./pictures";
 import { PAPER } from "./textures";
 
-const STEP = 6, FOV = 35, INK = 9;
+const STEP = 6, FOV = 35, INK = 9, DARK = "#2f2c36";
 /** Grobes Raster über dem ganzen Blatt, darauf sitzen die Ecken der Figuren */
 const GW = Math.ceil(W / STEP), GH = Math.ceil(H / STEP);
 /** Selbst Gemaltes: kleinere Kleckse bleiben liegen, und höchstens so viele stehen auf */
@@ -19,7 +19,7 @@ function canvas(w: number, h: number): G {
 }
 
 /** Eine Form zum Aufblasen. paint malt ihren Umriss samt Linien (line: Breite) in Papierfarbe, solid nur die dicken Flächen. */
-type Shape = { paint(g: G, line: number): void; flat(g: G): void; solid(g: G): void; cut?(g: G): void; rim?(g: G): void; wipe?(g: G): void };
+type Shape = { paint(g: G, line: number): void; flat(g: G): void; solid(g: G): void; cut?(g: G): void; under?(g: G): void; dark?: boolean; trim?(g: G): void; rim?(g: G): void; wipe?(g: G): void };
 type Cells = { alpha: Uint8Array; x: number; y: number; w: number; h: number };
 
 function cells(draw: (g: G) => void): Cells {
@@ -52,9 +52,11 @@ function inflate(from: Uint8Array, x0: number, y0: number, nx: number, ny: numbe
   return z;
 }
 
-type Bit = { mesh: Mesh<BufferGeometry, MeshPhongMaterial>; at: { x: number; y: number }; z: number; move?: Move; time: { value: number }; bend: { value: number }; wave: number };
-type Body = { group: Group; home: { x: number; y: number }; move: Move; bits: Bit[] };
-type Piece = { shape: Shape; depth: number; z: number; at?: [number, number]; wave: number; move?: Move };
+type Skin = Mesh<BufferGeometry, MeshPhongMaterial>;
+/** group trägt Drehpunkt und Bewegung, body darin nur die Dicke: So hängt der Löffel am Arm, ohne mitgestaucht zu werden */
+type Bit = { group: Group; body: Group; at: { x: number; y: number }; z: number; move?: Move; time: { value: number }; bend: { value: number }; wave: number };
+type Body = { group: Group; home: { x: number; y: number }; move: Move; bits: Bit[]; puffs: Skin[] };
+type Piece = { shape: Shape; depth: number; z: number; at?: [number, number]; wave: number; move?: Move; pair?: boolean; on?: number; /** Umrisse für gerade Seitenwände */ walls?: string[] };
 
 /** Mitte einer Form auf dem Blatt */
 const middle = (c: Cells): [number, number] => [(c.x + c.w / 2) * STEP, (c.y + c.h / 2) * STEP];
@@ -68,7 +70,17 @@ function build(p: Piece, all: Cells, [px, py]: [number, number], picture: HTMLCa
   skin.globalCompositeOperation = "source-in";
   skin.drawImage(picture, 0, 0);
   if (p.shape.rim) { skin.globalCompositeOperation = "darken"; p.shape.rim(skin); skin.globalCompositeOperation = "destination-in"; p.shape.paint(skin, INK); }
-  if (p.shape.cut) { skin.globalCompositeOperation = "destination-out"; p.shape.cut(skin); }
+  if (p.shape.under) { skin.globalCompositeOperation = "source-atop"; skin.fillStyle = p.shape.dark ? DARK : main(p.shape, picture); p.shape.under(skin); }
+  if (p.shape.trim) { skin.globalCompositeOperation = "source-atop"; skin.strokeStyle = main(p.shape, picture); p.shape.trim(skin); }
+  if (p.shape.cut) { skin.globalCompositeOperation = p.walls ? "source-atop" : "destination-out"; skin.fillStyle = DARK; p.shape.cut(skin); }
+  const body = new Group(), group = new Group();
+  group.add(body);
+  group.userData.side = 1;
+  const bit: Bit = { group, body, at: { x: 0, y: 0 }, z: p.z, move: p.move, time: { value: 0 }, bend: { value: 0 }, wave: p.wave };
+  const map = new CanvasTexture(skin.canvas);
+  map.colorSpace = SRGBColorSpace; map.anisotropy = 4;
+  const mat = new MeshPhongMaterial({ map, alphaTest: 0.5, specular: p.walls ? 0x111111 : 0x2a2a2a, shininess: 35 });
+  if (p.walls) { body.add(new Mesh(sheets(x0 * STEP - px, py - y0 * STEP, nx * STEP, ny * STEP, p.depth), mat), walls(p.walls, p.depth, px, py, picture)); return bit; }
 
   const thin = inflate(cells(p.shape.flat).alpha, x0, y0, nx, ny, Math.min(p.depth, 20)), thick = inflate(cells(p.shape.solid).alpha, x0, y0, nx, ny, p.depth);
   const n = nx * ny, pos = new Float32Array(n * 6), uv = new Float32Array(n * 4), index: number[] = [];
@@ -86,36 +98,134 @@ function build(p: Piece, all: Cells, [px, py]: [number, number], picture: HTMLCa
   geo.setAttribute("uv", new BufferAttribute(uv, 2));
   geo.setIndex(index);
   geo.computeVertexNormals();
-  const map = new CanvasTexture(skin.canvas);
-  map.colorSpace = SRGBColorSpace; map.anisotropy = 4;
-  const mat = new MeshPhongMaterial({ map, alphaTest: 0.5, specular: 0x2a2a2a, shininess: 35 });
-  const time = { value: 0 }, bend = { value: 0 };
+  const { time, bend } = bit;
   mat.onBeforeCompile = (s) => {
     s.uniforms.time = time; s.uniforms.bend = bend;
     s.vertexShader = "uniform float time, bend;\n" + s.vertexShader.replace("#include <begin_vertex>",
       `#include <begin_vertex>\ntransformed.z += bend * uv.x * uv.x * sin(time * 6.0 - uv.x * 4.0);`);
   };
-  const mesh = new Mesh(geo, mat);
-  mesh.frustumCulled = false;
-  return { mesh, at: { x: 0, y: 0 }, z: p.z, move: p.move, time, bend, wave: p.wave };
+  body.add(new Mesh(geo, mat));
+  return bit;
 }
 
-function assemble(at: [number, number] | undefined, move: Move, pieces: Piece[], picture: HTMLCanvasElement): Body {
+/** Vorder- und Rückseite einer Maschine, beide mit der Bemalung */
+function sheets(x: number, y: number, w: number, h: number, d: number): BufferGeometry {
+  const geo = new BufferGeometry(), at = (z: number) => [x, y, z, x + w, y, z, x, y - h, z, x + w, y - h, z];
+  geo.setAttribute("position", new BufferAttribute(new Float32Array([...at(d), ...at(-d)]), 3));
+  geo.setAttribute("normal", new BufferAttribute(new Float32Array([...Array(4).fill([0, 0, 1]), ...Array(4).fill([0, 0, -1])].flat()), 3));
+  geo.setAttribute("uv", new BufferAttribute(new Float32Array([0, 1, 1, 1, 0, 0, 1, 0, 0, 1, 1, 1, 0, 0, 1, 0]), 2));
+  geo.setIndex([0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6]);
+  return geo;
+}
+
+type Rgb = [number, number, number];
+const isInk = (c: Rgb) => Math.abs(c[0] - 38) + Math.abs(c[1] - 34) + Math.abs(c[2] - 43) < 26;
+/** Farbe im gemalten Bild. Das Auslesen ist teuer, darum je Bild nur einmal. */
+let seen: { picture: HTMLCanvasElement; px: Uint8ClampedArray; coarse: Uint8ClampedArray } | null = null;
+function look(picture: HTMLCanvasElement): NonNullable<typeof seen> {
+  if (seen?.picture !== picture) {
+    const small = canvas(GW, GH);
+    small.drawImage(picture, 0, 0, W / STEP, H / STEP);
+    seen = { picture, px: picture.getContext("2d")!.getImageData(0, 0, W, H).data, coarse: small.getImageData(0, 0, GW, GH).data };
+  }
+  return seen;
+}
+/** Vorherrschende Farbe des sichtbaren Teils */
+function main(shape: Shape, picture: HTMLCanvasElement): string {
+  const own = cells(shape.flat).alpha, hidden = shape.under ? cells(shape.under).alpha : null, { coarse } = look(picture), votes = new Map<number, { n: number; c: Rgb }>();
+  for (let i = 0; i < own.length; i++) if (own[i] > 200 && !hidden?.[i]) {
+    const c: Rgb = [coarse[i * 4], coarse[i * 4 + 1], coarse[i * 4 + 2]];
+    if (isInk(c)) continue;
+    const key = (c[0] >> 5) << 6 | (c[1] >> 5) << 3 | c[2] >> 5, v = votes.get(key);
+    if (v) v.n++; else votes.set(key, { n: 1, c });
+  }
+  const best = [...votes.values()].sort((a, b) => b.n - a.n)[0];
+  return best ? `rgb(${best.c.join()})` : PAPER;
+}
+
+/** Seitenwände entlang der Umrisse, in der Farbe, die innen daneben gemalt ist */
+function walls(outlines: string[], d: number, px: number, py: number, picture: HTMLCanvasElement): Skin {
+  const pos: number[] = [], normal: number[] = [], color: number[] = [], image = look(picture).px;
+  const sample = (x: number, y: number, nx: number, ny: number): Rgb => {
+    let c: Rgb = [255, 253, 247];
+    for (const far of [13, 20, 28, 38]) {
+      const u = Math.round(x + nx * far), v = Math.round(y + ny * far);
+      if (u < 0 || v < 0 || u >= W || v >= H) break;
+      const i = (v * W + u) * 4;
+      c = [image[i], image[i + 1], image[i + 2]];
+      if (!isInk(c)) break;
+    }
+    return c.map((q) => { const s = q / 255; return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; }) as Rgb; // three rechnet linear
+  };
+  for (const outline of outlines) {
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", outline);
+    const long = path.getTotalLength(), count = Math.max(8, Math.round(long / 12)), p = Array.from({ length: count }, (_, i) => path.getPointAtLength(i * long / count));
+    let area = 0;
+    p.forEach((a, i) => { const b = p[(i + 1) % count]; area += a.x * b.y - b.x * a.y; });
+    const turn = area > 0 ? 1 : -1;
+    p.forEach((a, i) => {
+      const b = p[(i + 1) % count], len = Math.hypot(b.x - a.x, b.y - a.y);
+      if (len < 0.01) return;
+      const nx = -(b.y - a.y) / len * turn, ny = (b.x - a.x) / len * turn; // nach innen
+      const c = sample((a.x + b.x) / 2, (a.y + b.y) / 2, nx, ny), grow = 3;
+      const ax = a.x - nx * grow - px, ay = py - a.y + ny * grow, bx = b.x - nx * grow - px, by = py - b.y + ny * grow;
+      pos.push(ax, ay, d, ax, ay, -d, bx, by, d, bx, by, d, ax, ay, -d, bx, by, -d);
+      for (let k = 0; k < 6; k++) { normal.push(-nx, ny, 0); color.push(...c); }
+    });
+  }
+  const geo = new BufferGeometry();
+  geo.setAttribute("position", new BufferAttribute(new Float32Array(pos), 3));
+  geo.setAttribute("normal", new BufferAttribute(new Float32Array(normal), 3));
+  geo.setAttribute("color", new BufferAttribute(new Float32Array(color), 3));
+  // Beide Seiten sichtbar, aber mit der Normale nach außen: Die Umlaufrichtung der Pfade ist nicht einheitlich
+  const mat = new MeshPhongMaterial({ vertexColors: true, side: DoubleSide, specular: 0x111111 });
+  mat.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace("#include <normal_fragment_begin>", "vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;"); };
+  return new Mesh(geo, mat);
+}
+
+/** Wölkchen aus dem Auspuff */
+const PUFFS = 5;
+function puff(o: Skin, t: number, k: number, i: number): void {
+  const age = (t * 0.7 + i / PUFFS) % 1;
+  o.position.set(o.userData.x - age * 130, o.userData.y + age * 120, 0);
+  o.scale.setScalar(Math.max(0.001, k * Math.min(1, t) * 52 * Math.sin(Math.PI * Math.sqrt(age))));
+}
+
+function assemble(at: [number, number] | undefined, move: Move, pieces: Piece[], picture: HTMLCanvasElement, exhaust?: [number, number]): Body {
   const group = new Group(), areas = pieces.map((p) => cells((g) => p.shape.paint(g, INK))), [cx, cy] = at ?? middle(areas[0]);
-  const bits = pieces.map((p, i) => {
-    const pivot = p.at ?? [cx, cy], b = build(p, areas[i], pivot, picture);
-    b.at = { x: pivot[0] - cx, y: cy - pivot[1] };
-    return b;
+  const bits: Bit[] = [], pivots: [number, number][] = [], first: Bit[] = [];
+  pieces.forEach((p, i) => {
+    const pivot = pivots[i] = p.at ?? [cx, cy], parent = p.on === undefined ? null : first[p.on], [ox, oy] = p.on === undefined ? [cx, cy] : pivots[p.on];
+    const b = first[i] = build(p, areas[i], pivot, picture);
+    b.at = { x: pivot[0] - ox, y: oy - pivot[1] };
+    (parent?.group ?? group).add(b.group);
+    bits.push(b);
+    if (!p.pair) return;
+    // Zwilling auf der anderen Seite, teilt sich Form und Haut
+    const twin = b.group.clone();
+    twin.userData = { side: -1 };
+    (parent?.group ?? group).add(twin);
+    bits.push({ ...b, group: twin, body: twin.children[0] as Group, z: -b.z });
   });
-  group.add(...bits.map((b) => b.mesh));
-  return { group, home: { x: cx - W / 2, y: H / 2 - cy }, move, bits };
+  // Höhe der Mitte über dem Drehpunkt, für Überschläge
+  const top = Math.min(...areas.map((c) => c.y)), bottom = Math.max(...areas.map((c) => c.y + c.h));
+  group.userData.mid = cy - (top + bottom) / 2 * STEP;
+  const puffs = exhaust ? Array.from({ length: PUFFS }, () => {
+    const m: Skin = new Mesh(new SphereGeometry(1, 14, 10), new MeshPhongMaterial({ color: 0xdfe4e8 }));
+    m.userData = { x: exhaust[0] - cx, y: cy - exhaust[1] };
+    return m;
+  }) : [];
+  if (puffs.length) group.add(...puffs);
+  group.traverse((m) => { m.frustumCulled = false; });
+  return { group, home: { x: cx - W / 2, y: H / 2 - cy }, move, bits, puffs };
 }
 
 /** Teile eines Ausmalbilds */
 function pieces(sheet: SheetId, actor: Actor): Piece[] {
   const pic = PICTURES[sheet], paths = (list: string[] | undefined, which: number[] = []) => which.map((i) => new Path2D(list![i]));
   return actor.parts.map((p) => {
-    const areas = paths(pic.areas, p.areas), solid = paths(pic.areas, p.solid ?? p.areas), ink = paths(pic.ink, p.ink), black = paths(pic.black, p.black), cut = paths(pic.areas, p.cut);
+    const areas = paths(pic.areas, p.areas), solid = paths(pic.areas, p.solid ?? p.areas), ink = paths(pic.ink, p.ink), black = paths(pic.black, p.black), cut = paths(pic.areas, p.cut), under = paths(pic.areas, p.under);
     const fill = (g: G, list: Path2D[]) => { g.fillStyle = PAPER; for (const d of list) g.fill(d); };
     const shape: Shape = {
       paint(g, line) {
@@ -125,8 +235,13 @@ function pieces(sheet: SheetId, actor: Actor): Piece[] {
       },
       flat: (g) => fill(g, areas), solid: (g) => fill(g, solid),
     };
-    if (cut.length) shape.cut = (g) => fill(g, cut);
-    return { shape, depth: p.depth, z: p.z ?? 0, at: p.at, wave: p.wave ?? 0, move: p.move };
+    // Mit Umriss, damit von der Linie des Nachbarn nichts stehen bleibt
+    const over = (g: G, list: Path2D[]) => { g.strokeStyle = g.fillStyle; g.lineWidth = 13; for (const d of list) { g.fill(d); g.stroke(d); } };
+    if (cut.length) shape.cut = p.box ? (g) => over(g, cut) : (g) => fill(g, cut);
+    if (under.length) shape.under = (g) => over(g, under);
+    shape.dark = p.dark;
+    if (p.bare) shape.trim = (g) => { g.lineWidth = 26; g.stroke(areas[0]); };
+    return { shape, depth: p.depth, z: p.z ?? 0, at: p.at, wave: p.wave ?? 0, move: p.move, pair: p.pair, on: p.on, walls: p.box ? p.areas.map((i) => pic.areas[i]) : undefined };
   });
 }
 
@@ -191,6 +306,7 @@ export class Alive {
   private bodies: Body[] = [];
   private from = 0;
   private stopAt = 0;
+  private last = 0;
   readonly layers = [this.page.canvas, this.view];
 
   constructor() {
@@ -204,26 +320,32 @@ export class Alive {
   get running(): boolean { return this.from > 0 && !this.stopAt; }
 
   /** Tut nichts, wenn das Tablet kein 3D kann oder das leere Blatt noch leer ist */
-  start(sheet: SheetId, picture: HTMLCanvasElement): void {
+  start(sheet: SheetId, picture: HTMLCanvasElement, variant: number): void {
     this.clear();
     try { this.gl ??= new WebGLRenderer({ canvas: this.view, alpha: true, antialias: true }); } catch { return; }
     const actors = ACTORS[sheet];
-    const cast = actors ? actors.map((a) => ({ at: a.at, move: a.move, pieces: pieces(sheet, a) }))
-      : blobs(picture).map((p, i) => ({ at: undefined, move: BLOB_MOVES[i % BLOB_MOVES.length], pieces: [p] }));
+    const cast = actors ? actors.map((a, i) => ({ at: a.at, move: moveFor(a, variant, i), puffs: a.puffs, pieces: pieces(sheet, a) }))
+      : blobs(picture).map((p, i) => ({ at: undefined, puffs: undefined, move: blobMove(variant, i), pieces: [p] }));
     if (!cast.length) return;
-    this.bodies = cast.map((c) => assemble(c.at, c.move, c.pieces, picture));
+    this.bodies = cast.map((c) => assemble(c.at, c.move, c.pieces, picture, c.puffs));
+    seen = null;
     this.scene.add(...this.bodies.map((b) => b.group));
     this.page.drawImage(picture, 0, 0);
     for (const c of cast) for (const p of c.pieces) (p.shape.wipe ?? p.shape.paint)(this.page, 13);
-    this.from = performance.now();
+    // Das erste Bild dauert am längsten (Shader, Texturen), die Uhr läuft erst danach
+    this.from = this.last = performance.now();
     this.frame(this.from);
+    this.from = this.last = performance.now();
     for (const l of this.layers) l.hidden = false;
   }
 
   stop(): void { if (this.running) this.stopAt = performance.now(); }
   /** Sofort weg, ohne Rückweg */
   clear(): void {
-    for (const b of this.bodies) { this.scene.remove(b.group); for (const { mesh } of b.bits) { mesh.geometry.dispose(); mesh.material.map?.dispose(); mesh.material.dispose(); } }
+    for (const b of this.bodies) {
+      this.scene.remove(b.group);
+      b.group.traverse((o) => { if (o instanceof Mesh) { const m = o as Skin; m.geometry.dispose(); m.material.map?.dispose(); m.material.dispose(); } });
+    }
     this.bodies = [];
     this.from = this.stopAt = 0;
     this.hide();
@@ -232,6 +354,9 @@ export class Alive {
 
   frame(now: number): void {
     if (!this.from || !this.gl) return;
+    // Ruckelt es am Anfang, wartet die Animation, statt den Start zu überspringen
+    if (!this.stopAt && now - this.from < 1500 && now - this.last > 60) this.from += now - this.last - 60;
+    this.last = now;
     const back = this.stopAt ? (now - this.stopAt) / 800 : 0;
     if (back >= 1) return this.clear();
     const ease = (v: number) => { const q = Math.max(0, Math.min(1, v)); return q * q * (3 - 2 * q); };
@@ -242,12 +367,14 @@ export class Alive {
     for (const b of this.bodies) {
       b.group.position.set(b.home.x, b.home.y, 0);
       b.move(b.group, t, k, b.home);
-      for (const c of b.bits) {
-        c.mesh.position.set(c.at.x, c.at.y, c.z * k);
-        c.mesh.scale.z = Math.max(0.01, k);
-        c.move?.(c.mesh, t, k, c.at);
+      for (const [i, c] of b.bits.entries()) {
+        // Flach liegen alle Teile fast aufeinander: der Reihe nach stapeln, sonst flimmern sie durcheinander
+        c.group.position.set(c.at.x, c.at.y, c.z * k + (1 - k) * 3 * i * (c.group.userData.side as number));
+        c.body.scale.z = Math.max(0.01, k);
+        c.move?.(c.group, t, k, c.at);
         c.time.value = t; c.bend.value = c.wave * k * Math.min(1, t);
       }
+      b.puffs.forEach((m, i) => puff(m, t, k, i));
     }
     const w = this.view.clientWidth, h = this.view.clientHeight, ratio = Math.min(2, devicePixelRatio);
     if (w && (this.view.width !== Math.floor(w * ratio) || this.view.height !== Math.floor(h * ratio))) { this.gl.setPixelRatio(ratio); this.gl.setSize(w, h, false); }

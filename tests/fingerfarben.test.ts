@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { ACTORS } from "../src/games/fingerfarben/client/figures";
 import { PICTURES } from "../src/games/fingerfarben/client/pictures";
 import { Room } from "../src/games/fingerfarben/room";
-import { MAX_REGION, SHEETS, UNDO_WINDOW, type ServerMsg, type Stroke } from "../src/games/fingerfarben/shared";
+import { FREE, MAX_REGION, SHEETS, UNDO_WINDOW, VARIANTS, type ServerMsg, type Stroke } from "../src/games/fingerfarben/shared";
 import type { Conn } from "../src/games/types";
 
 function table(max?: number) {
@@ -69,7 +69,7 @@ test("Nach einem Funkloch wird ein Strich ersetzt, nicht verdoppelt", () => {
 test("Unsinn vom Client wird verworfen, Koordinaten werden begrenzt", () => {
   const { tablet } = table(), a = tablet("anna");
   for (const bad of ["{", "null", "[]", { t: "begin" }, { t: "open", sheet: "constructor" }, { t: "more", id: "aaaa-9", pts: [1, 1] },
-    ...[{ pts: [1] }, { pts: ["a", 1] }, { pts: [null, 1] }, { tex: 99 }, { color: -1 }, { size: 1.5 }, { region: MAX_REGION + 1 }, { id: "<b>" }].map((m) => ({ t: "begin", stroke: { ...stroke("aaaa-1"), ...m } }))]) a.send(bad);
+    ...[{ pts: [1] }, { pts: ["a", 1] }, { pts: [null, 1] }, { tex: 99 }, { color: -1 }, { size: 1.5 }, { region: MAX_REGION + 1 }, { region: FREE - 1 }, { id: "<b>" }].map((m) => ({ t: "begin", stroke: { ...stroke("aaaa-1"), ...m } }))]) a.send(bad);
   a.send({ t: "begin", stroke: stroke("aaaa-1", { pts: [-9999, 9999.4] }) });
   expect(tablet("bennu").sheet().strokes).toMatchObject([{ id: "aaaa-1", pts: [-100, 1300] }]);
 });
@@ -105,10 +105,10 @@ test("Jedes Blatt hat ein Bild mit gültigen Pfaden", () => {
 test("Lebendig machen gilt für alle auf dem Blatt, auch Nachzügler; Zurück hält es an", () => {
   const { room, tablet } = table(), a = tablet("anna", "fisch"), b = tablet("bennu", "fisch"), c = tablet("cleo");
   a.send({ t: "play", on: true });
-  expect([b.of("play"), c.of("play")]).toEqual([[{ t: "play", on: true }], []]);
+  expect([b.of("play"), c.of("play")]).toEqual([[{ t: "play", on: true, variant: 0 }], []]);
   expect(tablet("dora", "fisch").got.filter((m) => m.t !== "who").map((m) => m.t)).toEqual(["sheet", "play"]);
   b.send({ t: "undo" });
-  expect(a.of("play").at(-1)).toEqual({ t: "play", on: false });
+  expect(a.of("play").at(-1)).toMatchObject({ t: "play", on: false });
   const solo = table(), x = solo.tablet("anna", "fisch");
   x.send({ t: "play", on: true });
   solo.room.leave(x.c);
@@ -139,4 +139,20 @@ test("Jede Figur verweist auf Formen, die es gibt, und jedes Ausmalbild wird leb
       for (const i of part.black ?? []) expect(p.black?.[i]).toBeString();
     }
   }
+});
+
+test("Freie Striche kommen bei den anderen auch als freie an", () => {
+  const { tablet } = table(), a = tablet("anna", "fisch"), b = tablet("bennu", "fisch");
+  a.send({ t: "begin", stroke: stroke("aaaa-1", { region: FREE }) });
+  expect(b.of("begin")[0].stroke.region).toBe(FREE);
+});
+
+test("Zauberstab: erst die typische Bewegung, dann gewürfelt, nie zweimal gleich und für alle dieselbe", () => {
+  const { tablet } = table(), a = tablet("anna", "bagger"), b = tablet("bennu", "bagger");
+  for (let i = 0; i < 200; i++) { a.send({ t: "play", on: true }); a.send({ t: "play", on: false }); }
+  const seen = b.of("play").filter((m) => m.on).map((m) => m.variant);
+  expect(seen[0]).toBe(0);
+  expect(new Set(seen).size).toBe(VARIANTS);
+  expect(seen.every((v, i) => !i || v !== seen[i - 1])).toBe(true);
+  expect(a.of("play")).toEqual(b.of("play"));
 });

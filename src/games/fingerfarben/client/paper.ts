@@ -1,5 +1,5 @@
 // client/paper.ts — Das Blatt: malt Striche, hält sie in den Linien und kann sie zurücknehmen
-import { ERASER, H, RAINBOW, SIZES, UNDO_WINDOW, W, type SheetId, type Stroke } from "../shared";
+import { ERASER, FREE, H, RAINBOW, SIZES, UNDO_WINDOW, W, type SheetId, type Stroke } from "../shared";
 import { PICTURES } from "./pictures";
 import { fillFor, PAPER, RAINBOW_STEPS } from "./textures";
 
@@ -105,7 +105,7 @@ export class Paper {
     for (let i = start; i < p.length; i += 2) { x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); y0 = Math.min(y0, p[i + 1]); y1 = Math.max(y1, p[i + 1]); }
     x0 = Math.max(0, Math.floor(x0 - r - 2)); y0 = Math.max(0, Math.floor(y0 - r - 2));
     const w = Math.min(W, Math.ceil(x1 + r + 2)) - x0, h = Math.min(H, Math.ceil(y1 + r + 2)) - y0;
-    const g = this.areas.length ? this.scratch : to, visible = w > 0 && h > 0;
+    const g = this.areas.length && s.region !== FREE ? this.scratch : to, visible = w > 0 && h > 0;
     g.save();
     if (g !== to) { g.beginPath(); g.rect(x0, y0, Math.max(0, w), Math.max(0, h)); g.clip(); g.clearRect(x0, y0, w, h); }
     g.lineJoin = g.lineCap = "round"; g.lineWidth = r * 2;

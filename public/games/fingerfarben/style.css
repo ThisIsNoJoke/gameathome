@@ -6,7 +6,7 @@ button:focus-visible { outline: 4px solid #fff; outline-offset: 2px; }
 /* Gesperrt: Der Reiter von party.js würde Kinder aus dem Spiel führen */
 body.locked > div:not(#app) { display: none !important; }
 
-#app { position: absolute; inset: 0; display: grid; grid-template: minmax(0, 1fr) / auto minmax(0, 1fr) auto; gap: 10px; padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); --b: min(76px, calc((100dvh - 16px - 7 * 7px) / 8)); --k: min(76px, calc((100dvh - 16px - 8 * 7px) / 9)); }
+#app { position: absolute; inset: 0; display: grid; grid-template: minmax(0, 1fr) / auto minmax(0, 1fr) auto; gap: 10px; padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); --b: min(76px, calc((100dvh - 16px - 8 * 7px) / 9)); --k: min(76px, calc((100dvh - 16px - 8 * 7px) / 9)); }
 nav { display: grid; gap: 7px; align-content: center; grid-template-columns: repeat(2, var(--b)); grid-auto-rows: var(--b); }
 #kit { grid-template-columns: repeat(2, var(--k)); grid-auto-rows: var(--k); }
 nav button { border-radius: 24%; overflow: hidden; box-shadow: inset 0 0 0 2px #0002; display: grid; place-items: center; position: relative; }
@@ -18,6 +18,14 @@ nav button[aria-pressed=true]::after { content: ""; position: absolute; inset: 0
 [data-color="13"] { background: radial-gradient(circle at 30% 32%, #e5322d 19%, #0000 20%), radial-gradient(circle at 70% 32%, #2f7de0 19%, #0000 20%), radial-gradient(circle at 30% 70%, #23964a 19%, #0000 20%), radial-gradient(circle at 70% 70%, #ff8a1f 19%, #0000 20%), #fffdf7; }
 #app nav .tool { background: #dfe6e4; border-radius: 24%; }
 #app nav [data-play] { background: #ffd21f; }
+/* Auf leeren Blättern gibt es keine Formen */
+.blank [data-free] { visibility: hidden; }
+nav button { transition: opacity .2s; }
+.busy nav button:not([data-lock], [data-play]) { opacity: .3; }
+.busy:not(.loading) [data-play] { opacity: .6; }
+.loading [data-play] svg { opacity: .25; }
+.loading [data-play]::before { content: ""; position: absolute; inset: 18%; border-radius: 50%; border: 6px solid #22262b2e; border-top-color: #22262b; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(1turn); } }
 svg { width: 62%; height: 62%; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .tool i { width: var(--s); aspect-ratio: 1; border-radius: 50%; background: #22262b; }
 .free { display: none; }
@@ -63,8 +71,8 @@ body:not(.locked) .shut { display: none; }
 .keys .wide { grid-column: span 2; order: 1; font-size: 16px; }
 
 @media (orientation: portrait) {
-  #app { grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); --b: min(84px, calc((100vw - 16px - 7 * 7px) / 8)); --k: min(84px, calc((100vw - 16px - 8 * 7px) / 9)); }
+  #app { grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); --b: min(84px, calc((100vw - 16px - 8 * 7px) / 9)); --k: min(84px, calc((100vw - 16px - 8 * 7px) / 9)); }
   .tv #app { grid-template-rows: minmax(0, 1fr); }
-  nav { justify-content: center; grid-template-columns: repeat(8, var(--b)); }
+  nav { justify-content: center; grid-template-columns: repeat(9, var(--b)); }
   #kit { grid-template-columns: repeat(9, var(--k)); }
 }

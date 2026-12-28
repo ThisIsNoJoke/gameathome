@@ -1,9 +1,9 @@
 // src/games/fingerfarben/room.ts — Ein Raum mit allen Blättern. Merkt sich Striche, keine Pixel.
 import type { Conn } from "../types";
-import { COLORS, ERASER, H, MAX_REGION, MAX_SHEET, MAX_STROKE, RAINBOW, SHEETS, SIZES, UNDO_WINDOW, W, type ServerMsg, type SheetId, type Stroke } from "./shared";
+import { COLORS, ERASER, FREE, H, MAX_REGION, MAX_SHEET, MAX_STROKE, RAINBOW, SHEETS, SIZES, UNDO_WINDOW, VARIANTS, W, type ServerMsg, type SheetId, type Stroke } from "./shared";
 
 type Kept = Stroke & { pid: string; by: Conn };
-type Sheet = { strokes: Kept[]; numbers: number; playing: boolean };
+type Sheet = { strokes: Kept[]; numbers: number; playing: boolean; /** Letzte Bewegung, -1 = noch keine */ variant: number };
 /** So viele Finger zugleich je Gerät */
 const MAX_FINGERS = 20;
 
@@ -21,7 +21,7 @@ export class Room {
   private readonly sheets = new Map<SheetId, Sheet>();
   emptyAt = 0;
 
-  constructor(readonly code: string, private readonly now: () => number = Date.now, private readonly maxSheet = MAX_SHEET) {}
+  constructor(readonly code: string, private readonly now: () => number = Date.now, private readonly maxSheet = MAX_SHEET, private readonly random: () => number = Math.random) {}
 
   join(c: Conn): void {
     this.conns.set(c, null);
@@ -79,11 +79,19 @@ export class Room {
     }
   }
 
+  /** Erst die typische Bewegung, danach gewürfelt, nie zweimal dieselbe. Die typische kommt öfter dran. */
+  private next(last: number): number {
+    if (last < 0 || (last > 0 && this.random() < 0.3)) return 0;
+    const rest = Array.from({ length: VARIANTS - 1 }, (_, i) => i + 1).filter((v) => v !== last);
+    return rest[Math.floor(this.random() * rest.length)];
+  }
+
   private play(key: SheetId, on: boolean): void {
     const sheet = this.sheet(key);
     if (sheet.playing === on) return;
     sheet.playing = on;
-    this.cast({ t: "play", on }, key);
+    if (on) sheet.variant = this.next(sheet.variant);
+    this.cast({ t: "play", on, variant: Math.max(0, sheet.variant) }, key);
   }
 
   /** Für das Malen allein: Dort läuft dieser Raum im Browser und merkt sich die Bilder auf dem Tablet */
@@ -105,7 +113,7 @@ export class Room {
     if (!v || typeof v !== "object") return;
     const q = v as Record<string, unknown>, pts = points(q.pts, MAX_STROKE);
     if (!pts || typeof q.id !== "string" || !/^[a-z0-9]{4,12}-\d{1,9}$/.test(q.id)) return;
-    if (!int(q.tex, 0, ERASER) || !int(q.color, 0, RAINBOW) || !int(q.size, 0, SIZES.length - 1) || !int(q.region, -1, MAX_REGION)) return;
+    if (!int(q.tex, 0, ERASER) || !int(q.color, 0, RAINBOW) || !int(q.size, 0, SIZES.length - 1) || !int(q.region, FREE, MAX_REGION)) return;
     // Nach einem Funkloch schickt das Tablet angefangene Striche noch einmal ganz
     const old = sheet.strokes.findIndex((s) => s.id === q.id);
     if (old >= 0 && sheet.strokes[old].pid !== c.pid) return;
@@ -124,7 +132,7 @@ export class Room {
 
   private sheet(key: SheetId): Sheet {
     let s = this.sheets.get(key);
-    if (!s) this.sheets.set(key, (s = { strokes: [], numbers: 0, playing: false }));
+    if (!s) this.sheets.set(key, (s = { strokes: [], numbers: 0, playing: false, variant: -1 }));
     return s;
   }
 
@@ -133,7 +141,7 @@ export class Room {
     if (!this.count()[key]) sheet.playing = false; // alle waren weg
     this.conns.set(c, key);
     c.send(JSON.stringify({ t: "sheet", sheet: key, strokes: sheet.strokes.map(wire) } satisfies ServerMsg));
-    if (sheet.playing) c.send(JSON.stringify({ t: "play", on: true } satisfies ServerMsg));
+    if (sheet.playing) c.send(JSON.stringify({ t: "play", on: true, variant: Math.max(0, sheet.variant) } satisfies ServerMsg));
   }
 
   /** Finger, die beim Abbruch oder Blattwechsel noch lagen */
