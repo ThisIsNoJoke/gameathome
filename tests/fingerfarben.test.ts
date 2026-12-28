@@ -100,3 +100,19 @@ test("Jedes Blatt hat ein Bild mit gültigen Pfaden", () => {
     for (const d of [...p.areas, ...(p.ink ?? []), ...(p.black ?? [])]) expect(d).toMatch(/^M[\d\s.,MLHVCSQAZmlhvcsqaz-]+$/);
   }
 });
+
+test("Lebendig machen gilt für alle auf dem Blatt, auch Nachzügler; Zurück hält es an", () => {
+  const { room, tablet } = table(), a = tablet("anna", "fisch"), b = tablet("bennu", "fisch"), c = tablet("cleo");
+  a.send({ t: "play", on: true });
+  expect([b.of("play"), c.of("play")]).toEqual([[{ t: "play", on: true }], []]);
+  expect(tablet("dora", "fisch").got.filter((m) => m.t !== "who").map((m) => m.t)).toEqual(["sheet", "play"]);
+  b.send({ t: "undo" });
+  expect(a.of("play").at(-1)).toEqual({ t: "play", on: false });
+  c.send({ t: "play", on: true }); // leeres Blatt hat keine Figuren
+  expect(c.of("play")).toEqual([]);
+  const solo = table(), x = solo.tablet("anna", "fisch");
+  x.send({ t: "play", on: true });
+  solo.room.leave(x.c);
+  expect(solo.tablet("bennu", "fisch").of("play")).toEqual([]);
+  expect(room.conns.size).toBe(4);
+});

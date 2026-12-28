@@ -13,6 +13,9 @@ export const ERASER = TEXTURES.length;
 export const SHEETS = ["leer", "leer-2", "fisch", "schmetterling", "katze", "dino", "haus", "auto", "rakete", "boot", "blume", "eis", "schneemann", "formen"] as const;
 export type SheetId = (typeof SHEETS)[number];
 
+/** Blätter, deren Figuren lebendig werden können (Bewegungen: client/alive.ts) */
+export const LIVELY: readonly SheetId[] = ["fisch"];
+
 /** Obergrenze für die Fläche eines Ausmalbilds */
 export const MAX_REGION = 60;
 /** Nur unter den letzten Strichen lässt sich etwas zurücknehmen, ältere backt der Browser ins Bild ein */
@@ -38,6 +41,7 @@ export type ServerMsg =
   | { t: "more"; id: string; pts: number[] }
   | { t: "end"; id: string }
   | { t: "undo"; id: string }
+  | { t: "play"; on: boolean }
   | { t: "who"; count: Partial<Record<SheetId, number>> }
   | { t: "quit" };
 
@@ -46,4 +50,5 @@ export type ClientMsg =
   | { t: "begin"; stroke: Stroke }
   | { t: "more"; id: string; pts: number[] }
   | { t: "end"; id: string }
+  | { t: "play"; on: boolean }
   | { t: "undo" } | { t: "clear" } | { t: "quit" };

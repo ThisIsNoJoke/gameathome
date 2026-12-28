@@ -1,9 +1,9 @@
 // src/games/fingerfarben/room.ts — Ein Raum mit allen Blättern. Merkt sich Striche, keine Pixel.
 import type { Conn } from "../types";
-import { COLORS, ERASER, H, MAX_REGION, MAX_SHEET, MAX_STROKE, RAINBOW, SHEETS, SIZES, UNDO_WINDOW, W, type ServerMsg, type SheetId, type Stroke } from "./shared";
+import { COLORS, ERASER, H, LIVELY, MAX_REGION, MAX_SHEET, MAX_STROKE, RAINBOW, SHEETS, SIZES, UNDO_WINDOW, W, type ServerMsg, type SheetId, type Stroke } from "./shared";
 
 type Kept = Stroke & { pid: string; by: Conn };
-type Sheet = { strokes: Kept[]; numbers: number };
+type Sheet = { strokes: Kept[]; numbers: number; playing: boolean };
 /** So viele Finger zugleich je Gerät */
 const MAX_FINGERS = 20;
 
@@ -50,7 +50,9 @@ export class Room {
     if (!key) return;
     const sheet = this.sheet(key);
     if (m.t === "begin") return this.begin(c, key, sheet, m.stroke);
+    if (m.t === "play") return this.play(key, m.on === true);
     if (m.t === "undo") {
+      this.play(key, false);
       const i = sheet.strokes.findLastIndex((s) => s.pid === c.pid && s.done);
       if (i < 0 || i < sheet.strokes.length - UNDO_WINDOW) return;
       const [gone] = sheet.strokes.splice(i, 1);
@@ -58,6 +60,7 @@ export class Room {
       return this.cast({ t: "undo", id: gone.id }, key);
     }
     if (m.t === "clear") {
+      this.play(key, false);
       this.sheets.delete(key);
       return this.cast({ t: "sheet", sheet: key, strokes: [] }, key);
     }
@@ -74,6 +77,13 @@ export class Room {
       this.cast({ t: "more", id: s.id, pts }, key, c);
       this.trim(sheet);
     }
+  }
+
+  private play(key: SheetId, on: boolean): void {
+    const sheet = this.sheet(key);
+    if (sheet.playing === on || !LIVELY.includes(key)) return;
+    sheet.playing = on;
+    this.cast({ t: "play", on }, key);
   }
 
   private begin(c: Conn, key: SheetId, sheet: Sheet, v: unknown): void {
@@ -99,13 +109,16 @@ export class Room {
 
   private sheet(key: SheetId): Sheet {
     let s = this.sheets.get(key);
-    if (!s) this.sheets.set(key, (s = { strokes: [], numbers: 0 }));
+    if (!s) this.sheets.set(key, (s = { strokes: [], numbers: 0, playing: false }));
     return s;
   }
 
   private show(c: Conn, key: SheetId): void {
+    const sheet = this.sheet(key);
+    if (!this.count()[key]) sheet.playing = false; // alle waren weg
     this.conns.set(c, key);
-    c.send(JSON.stringify({ t: "sheet", sheet: key, strokes: this.sheet(key).strokes.map(wire) } satisfies ServerMsg));
+    c.send(JSON.stringify({ t: "sheet", sheet: key, strokes: sheet.strokes.map(wire) } satisfies ServerMsg));
+    if (sheet.playing) c.send(JSON.stringify({ t: "play", on: true } satisfies ServerMsg));
   }
 
   /** Finger, die beim Abbruch oder Blattwechsel noch lagen */

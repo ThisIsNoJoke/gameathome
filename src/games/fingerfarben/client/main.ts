@@ -1,5 +1,6 @@
 // src/games/fingerfarben/client/main.ts — Malen mit allen Fingern, Verbindung und Werkzeuge
-import { COLORS, ERASER, H, RAINBOW, SHEETS, SIZES, TEXTURES, W, type ClientMsg, type ServerMsg, type SheetId, type Stroke } from "../shared";
+import { COLORS, ERASER, H, LIVELY, RAINBOW, SHEETS, SIZES, TEXTURES, W, type ClientMsg, type ServerMsg, type SheetId, type Stroke } from "../shared";
+import { Alive } from "./alive";
 import { hold, lock, locked, unlock } from "./lock";
 import { outline, Paper } from "./paper";
 import { gate, guide } from "./parents";
@@ -16,6 +17,7 @@ const ICON = {
   undo: svg(`<path d="M9 5 4 10l5 5M4 10h10a5 5 0 0 1 0 10h-3"/>`),
   sheets: svg(`<rect x="7" y="3" width="14" height="14" rx="2"/><path d="M17 17v4H3V7h4M10 13l3-3 2 2 3-4"/>`),
   lock: svg(`<rect x="5" y="11" width="14" height="10" rx="2"/><path class="shut" d="M8 11V7a4 4 0 0 1 8 0v4"/><path class="free" d="M8 11V7a4 4 0 0 1 7.500-2"/>`),
+  wand: svg(`<path d="m4 20 10-10M12 8l4 4M17 2v4M15 4h4M20 10v4M18 12h4M8 3v3M6.500 4.500h3"/>`),
   eraser: svg(`<path d="m4 15 9-9a2 2 0 0 1 3 0l4 4a2 2 0 0 1 0 3l-7 7H8zM9 10l7 7M8 20h13"/>`),
 };
 const store = { get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* privater Modus */ } } };
@@ -34,7 +36,7 @@ app.innerHTML = `
     <button data-sheets class="tool" aria-label="Bild aussuchen">${ICON.sheets}</button><button data-lock class="tool" aria-label="Für Erwachsene: gedrückt halten">${ICON.lock}</button></nav>
   <main id="board"><div id="sheet"></div></main>
   <nav id="kit" aria-label="Muster und Pinsel">${TEXTURES.map((t, i) => `<button data-tex="${i}" aria-label="${t}"></button>`).join("")}
-    ${SIZES.map((_, i) => `<button data-size="${i}" class="tool" aria-label="Pinsel ${i + 1}"><i style="--s:${[18, 38, 66][i]}%"></i></button>`).join("")}<button data-tex="${ERASER}" class="tool" aria-label="Radierer">${ICON.eraser}</button><button data-undo class="tool wide" aria-label="Rückgängig">${ICON.undo}</button></nav>
+    ${SIZES.map((_, i) => `<button data-size="${i}" class="tool" aria-label="Pinsel ${i + 1}"><i style="--s:${[18, 38, 66][i]}%"></i></button>`).join("")}<button data-tex="${ERASER}" class="tool" aria-label="Radierer">${ICON.eraser}</button><button data-undo class="tool wide" aria-label="Rückgängig">${ICON.undo}</button><button data-play class="tool" aria-label="Lebendig machen" aria-pressed="false">${ICON.wand}</button></nav>
   <div id="net" role="status" hidden>Keine Verbindung. Weitermalen geht trotzdem.</div>
   <section id="picker" hidden></section>
   <section id="start" ${watch ? "hidden" : ""}><button id="go" aria-label="Malen"><svg viewBox="0 0 100 100" aria-hidden="true">${[[22, 46, 9, "#ff8a1f"], [38, 26, 9, "#ffd21f"], [58, 21, 9, "#9bd32c"], [76, 32, 9, "#2f7de0"], [86, 60, 9, "#f56bb0"]].map(([x, y, r, c]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${c}"/>`).join("")}<path d="M36 70c0-16 10-25 22-25s20 9 20 22-10 21-22 21-20-6-20-18z" fill="#e5322d"/></svg><b>Malen!</b></button>
@@ -44,7 +46,8 @@ document.body.classList.toggle("tv", watch);
 const $ = <T extends HTMLElement>(s: string) => app.querySelector<T>(s)!;
 const board = $("#board"), sheetBox = $("#sheet"), picker = $("#picker");
 const paper = new Paper();
-sheetBox.append(...paper.layers);
+const alive = new Alive();
+sheetBox.append(...paper.layers, ...alive.layers);
 
 // ---------- Werkzeuge ----------
 let color = 0, tex = 0, size = 1;
@@ -67,6 +70,7 @@ function press(b: HTMLElement): void {
   else if (d.tex) { tex = +d.tex; tools(); }
   else if (d.size) { size = +d.size; tools(); }
   else if ("undo" in d) { flush(); send({ t: "undo" }); } // erst das Strichende melden, sonst trifft es den vorletzten
+  else if ("play" in d) send({ t: "play", on: !alive.running });
   else if ("sheets" in d) pick();
   else if (d.sheet) { picker.hidden = true; if (d.sheet !== paper.sheet) turn(d.sheet as SheetId); }
 }
@@ -82,6 +86,22 @@ for (const box of [$("#inks"), $("#kit"), picker]) {
     const b = (e.target as Element).closest<HTMLElement>("button");
     if (b && (box === picker || e.detail === 0)) { if ("lock" in b.dataset) parents(); else press(b); }
   });
+}
+
+function play(on: boolean): void {
+  if (on) {
+    // Finger, die noch liegen, fertig malen, damit ihre Striche mitkommen
+    for (const s of fingers.values()) { paper.draw(s); s.done = true; }
+    fingers.clear();
+    alive.start(paper.sheet, paper.picture());
+  } else alive.stop();
+  $("[data-play]").setAttribute("aria-pressed", String(alive.running));
+}
+/** Neues Blatt aufgeschlagen: Figuren weg, Zauberstab nur, wo es welche gibt */
+function fresh(): void {
+  alive.clear();
+  $("[data-play]").setAttribute("aria-pressed", "false");
+  document.body.classList.toggle("lively", LIVELY.includes(paper.sheet));
 }
 
 // ---------- Erwachsene ----------
@@ -144,6 +164,7 @@ function turn(sheet: SheetId): void {
   fingers.clear(); mine.clear();
   synced = false;
   paper.open(sheet, []);
+  fresh();
   send({ t: "open", sheet });
 }
 function flush(): void {
@@ -163,11 +184,13 @@ function receive(m: ServerMsg): void {
     // Geleert, während noch Finger liegen: Deren Striche enden hier
     if (synced && !watch) { mine.clear(); fingers.clear(); }
     paper.open(m.sheet, m.strokes);
+    fresh();
     for (const p of mine.values()) { p.sent = -1; paper.add(p.s); }
     synced = true;
     return;
   }
   if (!synced) return;
+  if (m.t === "play") return play(m.on);
   if (m.t === "begin") return paper.add(m.stroke);
   if (m.t === "undo") return paper.remove(m.id);
   const s = paper.get(m.id);
@@ -205,6 +228,7 @@ function begin(id: number, x: number, y: number, like?: Stroke): void {
 if (!watch) {
   board.addEventListener("pointerdown", (e) => {
     if (e.button > 0) return;
+    if (alive.running) { send({ t: "play", on: false }); play(false); return; } // Tippen holt die Figuren zurück
     measure();
     try { board.setPointerCapture(e.pointerId); } catch { /* Finger schon wieder weg */ }
     begin(e.pointerId, ...place(e));
@@ -231,6 +255,7 @@ if (!watch) {
 let last = 0;
 requestAnimationFrame(function frame(now) {
   for (const s of fingers.values()) paper.draw(s);
+  alive.frame(performance.now());
   if (now - last > 40) { last = now; flush(); }
   requestAnimationFrame(frame);
 });

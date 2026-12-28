@@ -18,6 +18,9 @@ nav button[aria-pressed=true]::after { content: ""; position: absolute; inset: 0
 [data-color="13"] { background: radial-gradient(circle at 30% 32%, #e5322d 19%, #0000 20%), radial-gradient(circle at 70% 32%, #2f7de0 19%, #0000 20%), radial-gradient(circle at 30% 70%, #23964a 19%, #0000 20%), radial-gradient(circle at 70% 70%, #ff8a1f 19%, #0000 20%), #fffdf7; }
 #app nav .tool { background: #dfe6e4; border-radius: 24%; }
 nav .wide { grid-column: span 2; }
+body.lively nav .wide { grid-column: auto; }
+body:not(.lively) [data-play] { display: none; }
+#app nav [data-play] { background: #ffd21f; }
 svg { width: 62%; height: 62%; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 nav .wide svg { width: auto; height: 62%; }
 .tool i { width: var(--s); aspect-ratio: 1; border-radius: 50%; background: #22262b; }
