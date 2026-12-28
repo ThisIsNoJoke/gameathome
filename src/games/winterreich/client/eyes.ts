@@ -1,13 +1,15 @@
 // client/eyes.ts — Kampf durch die Augen eines Kämpfers, auf dem Fernseher.
 // Der Server schickt nur den Ausschnitt um ihn herum, ohne zu sagen, wo das ist (siehe ../battle.ts).
 // Die Landschaft dazu ist erfunden, damit niemand die Stelle an Wald oder Gold erkennt.
-import { FIELD, type FightMsg } from "../battle";
-import { TEAM_COLORS, unitName, UNITS, type UnitType } from "../defs";
+import { EYE_EVERY, FIELD, type FightMsg } from "../battle";
+import { TEAM_COLORS, TICK_RATE, unitName, UNITS, type UnitType } from "../defs";
 import type { Scene } from "./scene";
 import type { State, VUnit } from "./state";
 import type { Television } from "./tv";
 
 const HOME = document.body;
+/** Kennung des erfundenen Geländes */
+const LAND = 7_000_001;
 
 export class Eyes {
   open = false;
@@ -18,6 +20,8 @@ export class Eyes {
   /** Lage des Kopfs zum Körper, geglättet, damit das Bild nicht wackelt */
   private head: { ahead: number; side: number; up: number } | null = null;
   private dt = 0;
+  /** Feld → Baum */
+  private trees = new Map<number, number>();
   private dead = 0;
   private hit = 0;
   private hitAt = 0;
@@ -40,16 +44,23 @@ export class Eyes {
       const { players, stats, tick } = S;
       S.start({ t: "start", mv: m.mv, peace: 0, you: -1, size: FIELD, terrain, nodes, starts: [], players, explored: "", seed: m.seed });
       S.stats = stats; S.tick = tick;
-      scene.loadMap(FIELD, terrain, [], nodes, m.seed);
+      S.lag = EYE_EVERY * (1000 / TICK_RATE) + 15;
+      // Das Gelände selbst ist immer dasselbe: neu berechnen würde bei jedem Schnitt stocken
+      if (scene.seed !== LAND) scene.loadMap(FIELD, terrain, [], nodes, LAND); else scene.plant(nodes);
+      this.trees = new Map(nodes.map(([id, , x, y]) => [y * FIELD + x, id]));
     }
     const here = new Set(m.e.map((a) => a[0])), r = [...S.units.keys(), ...S.buildings.keys()].filter((id) => !here.has(id));
     const built = fresh || r.some((id) => S.buildings.has(id)) || m.e.some((a) => a[1] === 1 && !same(S, a));
     S.apply({ t: "s", k: S.tick, e: m.e, r, n: [], v: [], b: [], pl: S.stats, pause: S.pause }, now);
     // Wo etwas steht oder jemand läuft, wächst kein erfundener Baum
-    for (const [id, n] of scene.nodes) {
-      const x = n.x + 0.5, y = n.y + 0.5;
-      if ([...S.buildings.values()].some((b) => Math.abs(b.x - x) < b.size / 2 + 1 && Math.abs(b.y - y) < b.size / 2 + 1) || [...S.units.values()].some((u) => Math.hypot(u.tx - x, u.ty - y) < 1.6)) scene.removeNode(id);
-    }
+    const clear = (x: number, y: number, r: number) => {
+      for (let j = Math.floor(y - r); j <= y + r; j++) for (let i = Math.floor(x - r); i <= x + r; i++) {
+        const id = this.trees.get(j * FIELD + i);
+        if (id !== undefined) { this.trees.delete(j * FIELD + i); scene.removeNode(id); }
+      }
+    };
+    if (built) for (const b of S.buildings.values()) clear(b.x, b.y, b.size / 2 + 0.6);
+    for (const u of S.units.values()) clear(u.tx + Math.cos(u.tdir) * 1.5, u.ty + Math.sin(u.tdir) * 1.5, 1.4);
     if (fresh || m.hero !== this.hero) {
       this.hero = m.hero; this.ut = m.ut as UnitType; this.dead = this.hit = 0; this.lid = 1;
       const u = S.units.get(m.hero), me = S.players[m.o], color = TEAM_COLORS[me.color];
@@ -83,7 +94,7 @@ export class Eyes {
     this.at.x = u.x; this.at.z = u.y;
     const now = this.scene.self(u.t, age, u.x, u.y, this.at.yaw, this.S.players[u.o].color, clip, p), h = (this.head ??= { ...now }), k = Math.min(1, this.dt * 7);
     h.ahead += (now.ahead - h.ahead) * k; h.side += (now.side - h.side) * k; h.up += (now.up - h.up) * k;
-    this.place(h.up, this.ut === "elephant" ? -0.32 : -0.2, 0);
+    this.place(h.up, this.ut === "elephant" ? -0.32 : -0.2 + u.walk * 0.09, 0);
     return true;
   }
 
@@ -128,7 +139,7 @@ function wilds(seed: number): number[][] {
   let s = (seed % 2147483646) + 1;
   const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647, out: number[][] = [], c = FIELD / 2;
   for (let y = 1; y < FIELD - 1; y++) for (let x = 1; x < FIELD - 1; x++) {
-    const d = Math.hypot(x - c, y - c), dense = d < 9 ? 0 : d < 17 ? 0.02 : 0.05 + Math.min(0.3, (d - 17) * 0.025);
+    const d = Math.hypot(x - c, y - c), dense = d < 9 ? 0 : d < 17 ? 0.02 : 0.05 + Math.min(0.17, (d - 17) * 0.016);
     if (rnd() < dense) out.push([out.length + 1, 0, x, y]);
   }
   return out;
