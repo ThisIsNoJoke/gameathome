@@ -67,6 +67,13 @@ Sobald es spielbar ist, `ready: true` in `src/games/turbo-kartel/server.ts` setz
 - [x] Bildschirm zeigt das ganze Meer, Handys das eigene Schiff von oben
 - [ ] Probespiel auf echten Handys, danach Balancing in `src/games/breitseite/defs.ts`
 
+## Asphaltfieber
+
+- [x] Zweites Rennspiel: 3D-Bild auf den Handys, Fernseher nur Vogelperspektive des vorderen Felds und Streckenplan
+- [x] Drei Strecken, Computerfahrer, Fahrhilfen, Vorausrechnen am Handy, drei Grafikstufen mit selbsttätiger Auflösung, Tests
+- [ ] Probespiel auf echten Handys: Bildrate, Wärme und Akku messen, danach Stufen in `client/stage.ts` und `client/main.ts` nachstellen
+- [ ] Zweites Automodell
+
 ## Malen und Raten
 
 - [x] Regeln, Begriffe in 20 Kategorien, Malen am Handy, Galerie, Tests
