@@ -26,17 +26,17 @@ export const PATHS = [
 export type Hull = {
   name: string; /** Kurz für die Karte, mehr steht im Info-Fenster */ text: string; info: string;
   /** Nummer in PATHS, -1 = Anfang */ path: number; /** Von diesem Schiff aus baubar, -1 = Anfang */ from: number;
-  price: number; hp: number; speed: number; turn: number; slots: number; ability: Ability; len: number; wid: number; masts: number; steel?: boolean;
+  price: number; hp: number; speed: number; turn: number; slots: number; ability: Ability; len: number; wid: number; /** Trefferfläche, falls sie nicht zur Länge passt: Schlanke Schiffe sollen nicht leichter zu treffen sein */ r?: number; masts: number; steel?: boolean;
 };
 /** Die Reihenfolge ist Teil des Protokolls, Neues hinten anhängen */
 export const HULLS: Hull[] = [
   { name: "Schaluppe", text: "Dein erstes Schiff", info: "Klein und flink. Von hier führen vier Wege weiter.", path: -1, from: -1, price: 0, hp: 650, speed: 5.4, turn: 3.4, slots: 3, ability: "segel", len: 2.3, wid: 0.95, masts: 1 },
-  { name: "Korvette", text: "Schnell, für Jäger", info: "Holt Gegner ein und ist schnell wieder weg. Gut für Nebenaufträge.", path: 0, from: 0, price: 500, hp: 900, speed: 6.3, turn: 3.6, slots: 4, ability: "segel", len: 2.7, wid: 0.95, masts: 2 },
+  { name: "Korvette", text: "Schnell, für Jäger", info: "Holt Gegner ein und ist schnell wieder weg. Gut für Nebenaufträge.", path: 0, from: 0, price: 500, hp: 900, speed: 6.3, turn: 3.6, slots: 4, ability: "segel", len: 3.2, wid: 0.88, r: 0.97, masts: 2 },
   { name: "Eisenkahn", text: "Fängt Treffer ab", info: "Langsam, aber zäh. Fahr voran und schütz die anderen.", path: 1, from: 0, price: 700, hp: 1500, speed: 4.6, turn: 2.6, slots: 4, ability: "eisen", len: 2.8, wid: 1.3, masts: 1, steel: true },
-  { name: "Fregatte", text: "Fünf Plätze", info: "Ausgewogenes Kampfschiff mit viel Platz für Waffen.", path: 2, from: 0, price: 1000, hp: 1400, speed: 5.4, turn: 2.8, slots: 5, ability: "salve", len: 3.2, wid: 1.2, masts: 2 },
+  { name: "Fregatte", text: "Fünf Plätze", info: "Ausgewogenes Kampfschiff mit viel Platz für Waffen.", path: 2, from: 0, price: 1000, hp: 1400, speed: 5.4, turn: 2.8, slots: 5, ability: "salve", len: 3.5, wid: 1.2, r: 1.15, masts: 2 },
   { name: "Dreimaster", text: "Flutwelle, sechs Plätze", info: "Mitten ins Getümmel: Die Flutwelle trifft alles ringsum.", path: 2, from: 3, price: 2400, hp: 2700, speed: 4.9, turn: 2.3, slots: 6, ability: "welle", len: 3.8, wid: 1.45, masts: 3 },
-  { name: "Klipper", text: "Das schnellste Schiff", info: "Niemand holt dich ein. Ideal für Eilfracht und Überfälle.", path: 0, from: 1, price: 1600, hp: 1350, speed: 7.3, turn: 4, slots: 5, ability: "segel", len: 3.1, wid: 0.95, masts: 3 },
-  { name: "Kaperschiff", text: "Schnell und bissig", info: "Heranfahren, Dauerfeuer zünden, versenken. Hält selbst wenig aus.", path: 0, from: 1, price: 1800, hp: 1550, speed: 6.4, turn: 3.6, slots: 5, ability: "salve", len: 3, wid: 1.05, masts: 2 },
+  { name: "Klipper", text: "Das schnellste Schiff", info: "Niemand holt dich ein. Ideal für Eilfracht und Überfälle.", path: 0, from: 1, price: 1600, hp: 1350, speed: 7.3, turn: 4, slots: 5, ability: "segel", len: 3.8, wid: 0.92, r: 1.12, masts: 3 },
+  { name: "Kaperschiff", text: "Schnell und bissig", info: "Heranfahren, Dauerfeuer zünden, versenken. Hält selbst wenig aus.", path: 0, from: 1, price: 1800, hp: 1550, speed: 6.4, turn: 3.6, slots: 5, ability: "salve", len: 3.4, wid: 1.05, r: 1.08, masts: 2 },
   { name: "Panzerschiff", text: "Die schwimmende Mauer", info: "Mehr Rumpf hat keiner. Steht vor Türmen, damit die Truppen durchkommen.", path: 1, from: 2, price: 2100, hp: 3700, speed: 4.4, turn: 2.2, slots: 5, ability: "eisen", len: 3.5, wid: 1.6, masts: 1, steel: true },
   { name: "Rammbock", text: "Der Bug ist die Waffe", info: "Mit dem Rammstoß durch Truppen und Schiffe pflügen, dann wieder abdrehen.", path: 1, from: 2, price: 1900, hp: 2700, speed: 5.2, turn: 2.8, slots: 5, ability: "ramme", len: 3.2, wid: 1.3, masts: 2, steel: true },
   { name: "Linienschiff", text: "Sieben Plätze", info: "Die meisten Waffen von allen, aber träge. Bleib hinter den anderen.", path: 2, from: 3, price: 2600, hp: 2300, speed: 4.5, turn: 2, slots: 7, ability: "salve", len: 4, wid: 1.5, masts: 3 },
