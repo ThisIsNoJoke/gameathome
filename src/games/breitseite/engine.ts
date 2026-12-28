@@ -1,8 +1,8 @@
 // src/games/breitseite/engine.ts — Spielregeln, ohne Browser und Netzwerk lauffähig
 import { driver, type Match, type Seat, type Settings } from "../../kit/rooms";
 import { captain, type Mind } from "./bots";
-import { ABILITIES, BAY, BEACON, BEAST, BOON, CARGO, CARGO_TIME, DOCK, GEAR, gearPrice, gearValue, HARBOR, HULLS, hullPrice, INCOME, KRAKEN, LANE_MAX, LEVEL_POWER, MAX_LEVEL, NEST, PIRATE, QUEST_FIRST, QUEST_PAUSE, QUEST_STAYS, QUESTS, START_GOLD, TICK_RATE, TOWER, TROOPS, WAVE_EVERY, waveSize } from "./defs";
-import { packBoats, type BoatRow } from "./pack";
+import { ABILITIES, BAY, BEACON, BEAST, BOON, CARGO, CARGO_TIME, DOCK, GEAR, gearPrice, gearValue, HARBOR, HULLS, hullPrice, INCOME, KRAKEN, LANE_MAX, LEVEL_POWER, MAX_LEVEL, NEST, PIRATE, QUEST_FIRST, QUEST_PAUSE, QUEST_STAYS, QUESTS, START_GOLD, TICK_RATE, TOWER, TROOP_GROWTH, TROOPS, WAVE_EVERY, waveSize } from "./defs";
+import { FINE, TURN, type BoatRow } from "./pack";
 import { hullRadius, nudge, Sea, steer, topSpeed } from "./sail";
 import { laneAt, laneGap, laneProgress, MAPS, type SeaMap } from "./maps";
 
@@ -31,8 +31,8 @@ type Shot = { left: number; target: Unit; x: number; y: number; damage: number; 
 export type HeroView = { x: number; y: number; d: number; v: number; q: number; hp: number; mx: number; on: number; bk: number; hl: number; au: number; k: number; n: number; cd: number; ac: number; rc: number; sw: number; dk: number; cg: number; sl: number[] };
 export type Snap = {
   tm: number; over: boolean; win: number; p: HeroView[];
-  /** Truppen, gepackt (pack.ts). Nur in jedem zweiten Stand, das spart Funkverkehr */
-  c?: string;
+  /** Truppen in ganzen Zahlen (pack.ts). Nur in jedem zweiten Takt neu, sonst dieselbe Liste: Das spart Funkverkehr */
+  c: BoatRow[];
   /** Zustand in Prozent: alle Festungen, dann alle Türme */
   f: number[];
   /** Festung angreifbar? */
@@ -64,6 +64,7 @@ export class Breitseite implements Match {
   private marks: Unit[][] = [];
   private readonly sea: Sea;
   private frame = 0;
+  private rows: BoatRow[] = [];
   loot: { id: number; x: number; y: number; kind: number }[] = [];
   readonly quests: Quest[];
   /** So lange kämpft ein Team nach dem Sieg über den Kraken stärker */
@@ -137,7 +138,7 @@ export class Breitseite implements Match {
     if ("x" in m || "y" in m) {
       const n = (v: unknown) => { const q = Number(v); return Number.isFinite(q) ? Math.max(-1, Math.min(1, q)) : 0; };
       h.mx = n(m.x); h.my = n(m.y);
-      if (Number.isInteger(m.q)) h.seq = m.q as number;
+      if (Number.isInteger(m.q) && Math.abs(m.q as number) < 2 ** 30) h.seq = m.q as number;
       if (m.a === 1) h.use = true;
       if (m.b === 1) h.home = true;
     }
@@ -358,7 +359,7 @@ export class Breitseite implements Match {
     this.loot = this.loot.filter((l) => l.id >= 0);
   }
 
-  private strength(): number { return 1 + Math.max(0, this.time) / 60 * 0.15; }
+  private strength(): number { return 1 + Math.max(0, this.time) / 60 * TROOP_GROWTH; }
   private boat(b: Boat): void {
     if (b.team === WILD) return this.wild(b);
     const type = TROOPS[b.kind];
@@ -490,11 +491,10 @@ export class Breitseite implements Match {
       this.nextWave += WAVE_EVERY; this.wave++;
       for (const team of this.out.keys()) if (!this.out[team]) this.share(team).forEach((size, lane) => {
         if (!size) return;
-        const list = Array.from({ length: size }, (_, k) => Number(k % 4 === 3));
-        if (this.wave > 12) list.push(1);
-        if (this.wave % 3 === 0 || this.storm) list.unshift(2);
-        if (this.storm) list.unshift(2);
-        if (this.laneOpen(this.rival(team, lane), lane)) list.unshift(2); // freie Bahn: Verstärkung
+        // Die Zahl der Boote bleibt die ganze Partie gleich. Stärker werden sie durch strength() und weil Galeonen und Mörserboote Kutter ersetzen
+        const list = Array.from({ length: size }, (_, k) => Number(k % 4 === 3)), big = Number(this.wave % 3 === 0 || this.storm) + Number(this.storm) + Number(this.laneOpen(this.rival(team, lane), lane)); // freie Bahn: Verstärkung
+        if (this.wave > 12) list[size - 1] = 1;
+        for (let k = 0; k < Math.min(big, size - 1); k++) list[k] = 2;
         list.forEach((kind, k) => this.queue.push({ at: this.time + (k * 6.4) / Math.max(8, list.length), team, lane, kind }));
       });
     }
@@ -544,14 +544,16 @@ export class Breitseite implements Match {
   snapshot(): Snap {
     const ev = this.events;
     this.events = [];
+    const angle = (d: number) => Math.round(Math.atan2(Math.sin(d), Math.cos(d)) * TURN);
     const pct = (u: Unit) => (u.hp > 0 ? Math.max(1, Math.round((u.hp / u.max) * 100)) : 0);
+    if (this.frame++ % 2 === 0) this.rows = this.boats.map((b): BoatRow => [b.id, b.kind, b.team, Math.round(b.x * FINE), Math.round(b.y * FINE), angle(b.dir), pct(b)]);
     return {
       tm: round(this.time < 0 ? this.time : this.limit - this.time, 10), over: this.over, win: this.winner,
       p: this.heroes.map((h) => ({
         x: round(h.x), y: round(h.y), d: round(h.dir), v: round(h.speed), q: h.seq, hp: Math.ceil(h.hp), mx: h.max, on: Number(h.alive), bk: Math.max(0, Math.ceil(h.back)), hl: h.hull, au: Math.floor(h.gold), k: h.kills, n: h.deaths,
         cd: Math.max(0, Math.ceil(h.cool)), ac: Number(h.active > 0), rc: round(Math.max(0, h.recall), 10), sw: Number(h.slow > 0), dk: Number(this.docked(h)), cg: this.quests.find((q) => q.carrier === h.i)?.target ?? -1, sl: h.slots.map((s) => s.g * 10 + s.level),
       })),
-      c: this.frame++ % 2 ? undefined : packBoats(this.boats.map((b): BoatRow => [b.id, b.kind, b.team, b.x, b.y, b.dir, pct(b)])),
+      c: this.rows,
       f: [...this.harbors, ...this.towers].map(pct), o: this.out.map((_, t) => Number(this.open(t))),
       l: this.loot.map((l) => [l.id, l.x, l.y, l.kind]),
       q: this.quests.flatMap((q, k) => (q.kind < 0 ? [] : [[k, q.kind, q.team, Math.round(Math.max(0, q.progress) * 100), q.carrier]])), bn: this.boon.map(Math.ceil), ev,

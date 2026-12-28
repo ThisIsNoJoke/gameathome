@@ -4,8 +4,8 @@ import type { LobbyMsg } from "../../../kit/rooms";
 import { ABILITIES, BAY, BEAST, CARGO, DOCK, GEAR, HULLS, KRAKEN, LEVEL_POWER, NEST, QUESTS } from "../defs";
 import { BALL, FORT, HARBOR_ID, SHELL, TOWER_ID, TROOP_ID, WILD, type Intro, type Snap } from "../engine";
 import { MAPS, type SeaMap } from "../maps";
-import { box, disc, harbor, hero, kraken, mist, mount, QUEST_COLOR, questIcon, questSpot, sea, tower, troop, type G } from "./art";
-import { unpackBoats } from "../pack";
+import { box, detail, disc, harbor, hero, kraken, mist, mount, QUEST_COLOR, questIcon, questSpot, sea, tower, troop, type G } from "./art";
+import { FINE, TURN, wire, type BoatRow } from "../pack";
 import { Helm } from "./helm";
 import { GEAR_COLOR } from "./icons";
 import { Shop } from "./shop";
@@ -34,7 +34,7 @@ class SeaView implements View<Snap> {
   private news: { text: string; left: number; color: string }[] = [];
   private aims = new Map<number, number[]>(); private kicks = new Map<number, number[]>();
   private clock = 0; private shake = 0; private cam = { x: 0, y: 0, set: false }; private at = { ox: 0, oy: 0, s: 1 }; private heard: Record<string, number> = {};
-  private puff = 0; private boats: number[][] = []; private boatAge = 0; private helm: Helm | null = null; private storm = false;
+  private puff = 0; private boats: number[][] = []; private rows: BoatRow[] | null = null; /** Takte: gezeigter Stand, der davor, Beginn und Dauer der Truppenbewegung */ private n = 0; private was = 0; private from = 0; private span = 2; private rowsAt = 0; private helm: Helm | null = null; private storm = false;
 
   private zoom = savedZoom(); private scale = 0; private base = 25; private fit = 8; private chart = { x: 0, y: 0, w: 0, h: 0 };
 
@@ -49,7 +49,7 @@ class SeaView implements View<Snap> {
   start(i: Intro, l: LobbyMsg): void {
     this.m = MAPS.find((q) => q.id === i.map) ?? MAPS[0]; this.lobby = l; this.ground = this.mini = null; this.cam.set = false; this.scale = 0; this.storm = false;
     this.flights = []; this.rings = []; this.arcs = []; this.pops = []; this.news = []; this.wake.list = []; this.smoke.list = []; this.bits.list = [];
-    this.boats = []; this.boatAge = 0; this.helm = new Helm(this.m); this.pos.clear(); this.before.clear(); this.after.clear(); this.aims.clear(); this.kicks.clear();
+    this.boats = []; this.rows = null; this.n = this.was = this.from = this.rowsAt = 0; this.span = 2; this.helm = new Helm(this.m); this.pos.clear(); this.before.clear(); this.after.clear(); this.aims.clear(); this.kicks.clear();
     shop.hide();
     document.querySelector("#right")?.classList.add("two");
   }
@@ -69,12 +69,13 @@ class SeaView implements View<Snap> {
     this.heard[key] = this.clock; play(v);
   }
 
-  snap(s: Snap, l: LobbyMsg): void {
+  snap(s: Snap, l: LobbyMsg, n: number): void {
     this.lobby = l;
-    // Truppen kommen nur in jedem zweiten Stand und brauchen deshalb zwei Takte von Ort zu Ort
-    this.boatAge++;
-    if (s.c !== undefined) {
-      this.boatAge = 0; this.boats = unpackBoats(s.c);
+    this.was = this.n || n - 1; this.n = n;
+    // Truppen kommen nur in jedem zweiten Takt und brauchen deshalb zwei Takte von Ort zu Ort, nach ausgelassenen Ständen länger
+    if (s.c !== this.rows) {
+      this.rows = s.c; this.span = Math.max(2, Math.min(20, n - (this.rowsAt || n))); this.rowsAt = n; this.from = this.was;
+      this.boats = s.c.map(([id, kind, team, x, y, d, hp]) => [id, kind, team, x / FINE, y / FINE, d / TURN, hp]);
       this.before = this.after; this.after = new Map(this.boats.map((c) => [c[0], c]));
     }
     s.p.forEach((p, i) => { if (!this.pos.has(i)) this.pos.set(i, { x: p.x, y: p.y, d: p.d }); });
@@ -169,7 +170,7 @@ class SeaView implements View<Snap> {
     const { m } = this, l = this.lobby, me = b.p[l.you], ratio = Math.min(2, devicePixelRatio || 1);
     // Orte zwischen zwei Ständen
     b.p.forEach((p, i) => { const o = a.p[i] ?? p, far = Math.hypot(o.x - p.x, o.y - p.y) > 2.5, q = this.pos.get(i)!; q.x = far ? p.x : mix(o.x, p.x, t); q.y = far ? p.y : mix(o.y, p.y, t); q.d = mixAngle(o.d, p.d, t); });
-    const bt = Math.min(1.1, (this.boatAge + t) / 2);
+    const bt = Math.max(0, Math.min(1.1, (mix(this.was, this.n, t) - this.from) / this.span));
     for (const c of this.boats) { const o = this.before.get(c[0]) ?? c, q = this.pos.get(c[0]); if (q) { q.x = mix(o[3], c[3], bt); q.y = mix(o[4], c[4], bt); q.d = mixAngle(o[5], c[5], bt); } }
 
     // Das eigene Schiff folgt dem Daumen sofort, alle anderen sind einen Augenblick alt
@@ -191,7 +192,7 @@ class SeaView implements View<Snap> {
       this.cam.x += (cx - this.cam.x) * k; this.cam.y += (cy - this.cam.y) * k; this.cam.set = true;
       ox = area.x + area.w / 2 - this.cam.x * s; oy = area.y + area.h / 2 - this.cam.y * s;
     }
-    this.at = { ox, oy, s };
+    this.at = { ox, oy, s }; detail(s * ratio);
     const px = Math.min(26, Math.ceil((own ? this.base : s) * ratio)); // Zoomen malt den Hintergrund nicht neu
     if (this.size !== px) { this.ground = null; this.size = px; }
     this.ground ??= layer(Math.round((m.w + EDGE * 2) * px), Math.round((m.h + EDGE * 2) * px), (q) => { q.scale(px, px); q.translate(EDGE, EDGE); sea(q, m); });
@@ -230,9 +231,9 @@ class SeaView implements View<Snap> {
 
     const fade = (list?: number[]) => list?.forEach((v, k) => { list[k] = Math.max(0, v - dt * 6); });
     this.kicks.forEach(fade);
-    m.harbors.forEach((h, k) => harbor(g, h.x, h.y, Number(this.west(h)), this.gone(k, b) ? "#6f6d68" : TEAM[k].color, !!b.o[k] || this.gone(k, b), this.clock));
+    m.harbors.forEach((h, k) => h.x > x0 - 4 && h.x < x1 + 4 && h.y > y0 - 4 && h.y < y1 + 4 && harbor(g, h.x, h.y, Number(this.west(h)), this.gone(k, b) ? "#6f6d68" : TEAM[k].color, !!b.o[k] || this.gone(k, b), this.clock));
     if (Math.random() < dt * 5) m.harbors.forEach((h, k) => { if (this.gone(k, b)) this.smoke.burst(h.x + (Math.random() - 0.5) * 4, h.y + (Math.random() - 0.5) * 4, 1, 0.9, ["rgba(45,43,42,.55)"], 1.6, 2.2); });
-    m.towers.forEach((w, k) => tower(g, w.x, w.y, TEAM[w.team].color, b.f[k + m.harbors.length], this.aims.get(TOWER_ID + k)?.[0] ?? (this.west(w) ? Math.PI : 0), this.kicks.get(TOWER_ID + k)?.[0] ?? 0));
+    m.towers.forEach((w, k) => inside({ ...w, d: 0 }) && tower(g, w.x, w.y, TEAM[w.team].color, b.f[k + m.harbors.length], this.aims.get(TOWER_ID + k)?.[0] ?? (this.west(w) ? Math.PI : 0), this.kicks.get(TOWER_ID + k)?.[0] ?? 0));
     for (const c of this.boats) { const w = this.pos.get(c[0]); if (!w || !inside(w)) continue; g.save(); g.translate(w.x, w.y); if (c[1] === KRAKEN) kraken(g, this.clock); else troop(g, c[1], flag(c[2]), w.d); g.restore(); }
     if (own && me.on) {
       const w = this.pos.get(l.you)!, reach = Math.max(...me.sl.map((z) => GEAR[Math.floor(z / 10)].gun?.range ?? 0)) * (1 + me.sl.reduce((n, z) => n + (GEAR[Math.floor(z / 10)].range ?? 0) * LEVEL_POWER[z % 10], 0));
@@ -274,8 +275,9 @@ class SeaView implements View<Snap> {
     // ---------- Beschriftung in Bildpunkten ----------
     g.save(); g.beginPath(); g.rect(area.x, area.y, area.w, area.h); g.clip();
     const sx = (x: number) => ox + x * s, sy = (y: number) => oy + y * s;
+    const plain = (x: number, y: number, w: number, h: number, v: number, c: string) => { g.fillStyle = "rgba(8,24,32,.8)"; g.fillRect(x - w / 2 - 1.5, y - 1.5, w + 3, h + 3); g.fillStyle = c; g.fillRect(x - w / 2, y, Math.max(2, w * v), h); };
     const bar = (x: number, y: number, w: number, h: number, v: number, c: string) => { box(g, x - w / 2 - 1.5, y - 1.5, w + 3, h + 3, 2, "rgba(8,24,32,.8)"); if (v > 0) box(g, x - w / 2, y, Math.max(2, w * v), h, 1, c); };
-    for (const c of this.boats) { const w = this.pos.get(c[0]); if (w && c[6] < 100 && inside(w)) bar(sx(w.x), sy(w.y) - s * (c[1] === KRAKEN ? 1.9 : c[1] === 2 ? 1 : 0.75), s * (c[1] === KRAKEN ? 3 : c[1] === 2 ? 1.5 : 0.9), Math.max(2, s * 0.1), c[6] / 100, c[2] === WILD ? "#ff7d6b" : flag(c[2])); }
+    for (const c of this.boats) { const w = this.pos.get(c[0]); if (w && c[6] < 100 && inside(w)) plain(sx(w.x), sy(w.y) - s * (c[1] === KRAKEN ? 1.9 : c[1] === 2 ? 1 : 0.75), s * (c[1] === KRAKEN ? 3 : c[1] === 2 ? 1.5 : 0.9), Math.max(2, s * 0.1), c[6] / 100, c[2] === WILD ? "#ff7d6b" : flag(c[2])); }
     m.towers.forEach((w, k) => { if (b.f[k + m.harbors.length]) bar(sx(w.x), sy(w.y) - s * 1.9, s * 2.4, Math.max(3, s * 0.16), b.f[k + m.harbors.length] / 100, TEAM[w.team].color); });
     m.harbors.forEach((h, k) => b.f[k] && bar(sx(h.x), sy(h.y) - s * 4.4, s * 5, Math.max(4, s * 0.24), b.f[k] / 100, TEAM[k].color));
     // Von weit oben gesehen: Aufträge deutlich beschildern
@@ -423,7 +425,7 @@ class SeaView implements View<Snap> {
 const previews = new Map<string, HTMLCanvasElement>();
 const view = new SeaView();
 runGame<Snap>({
-  id: "breitseite", title: "Breitseite", right: "buttons", view: view,
+  id: "breitseite", title: "Breitseite", right: "buttons", view: view, patch: wire.patch,
   how: [
     "Lenk dein Schiff mit dem linken Daumen. <b>Deine Waffen schießen von selbst</b> auf alles in Reichweite.",
     "Deine Truppen segeln ständig zur gegnerischen Festung. Fahr hinter ihnen her: Türme schießen zuerst auf Truppen, dann auf dich.",

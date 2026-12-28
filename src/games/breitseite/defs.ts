@@ -61,6 +61,8 @@ export const TROOPS: Troop[] = [
   { name: "Krake", hp: 2300, damage: 55, reload: 1.6, range: 6, speed: 0, gold: 120, r: 1.7, siege: 1 },
 ];
 export const PIRATE = 3, KRAKEN = 4;
+/** So viel mehr Rumpf und Schaden haben neue Truppen je Minute Spielzeit */
+export const TROOP_GROWTH = 0.24;
 /** Höchstens so viele Truppen fahren je Welle in einer Straße */
 export const LANE_MAX = 10;
 /** Truppen je Welle und Team, sie werden auf alle Straßen verteilt */

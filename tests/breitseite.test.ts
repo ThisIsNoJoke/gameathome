@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
-import { patch } from "../src/kit/delta";
+import { unframe } from "../src/kit/delta";
 import type { Level, Seat } from "../src/kit/rooms";
 import type { Conn } from "../src/games/types";
 import { GEAR, gearPrice, gearValue, HULLS, START_GOLD, TICK_RATE, TOWER } from "../src/games/breitseite/defs";
 import { Breitseite, HARBOR_ID, type Snap } from "../src/games/breitseite/engine";
+import { wire } from "../src/games/breitseite/pack";
 import { laneAt, laneProgress, MAPS } from "../src/games/breitseite/maps";
 import game from "../src/games/breitseite/server";
 
@@ -14,7 +15,7 @@ const run = (g: Breitseite, s: number) => { for (let i = 0; i < s * TICK_RATE &&
 const events = (g: Breitseite) => (g.snapshot() as Snap).ev;
 
 /** Stand, wie ihn ein Handy aus den Nachrichten zusammensetzt */
-const state = (got: any[]) => got.reduce((s, m) => (m.t === "s" ? m.s : m.t === "d" ? patch(s, m.d) : s), null) as Snap;
+const state = (got: any[]) => got.reduce((s, m) => (m.t === "s" ? m.s : m.t === "d" ? wire.patch(s, m.d) : s), null) as Snap;
 
 test("Karten: gespiegelt fair, Fahrrinnen frei von Inseln und Türmen, Türme erreichbar", () => {
   for (const m of MAPS) {
@@ -215,7 +216,7 @@ test("Eilfracht: holen, abliefern, beim Versenken verloren", () => {
 });
 
 test("Über den Raum: beitreten, starten, einkaufen", () => {
-  const got: any[] = [], c = { pid: "pid1", room: "SEE1", name: "Ina", watch: false, send: (d: string | Uint8Array) => { got.push(JSON.parse(d as string)); } };
+  const got: any[] = [], c = { pid: "pid1", room: "SEE1", name: "Ina", watch: false, send: (d: string | Uint8Array) => { got.push(typeof d === "string" ? JSON.parse(d) : { t: "d", ...unframe(d) }); } };
   game.open(c); game.message(c, JSON.stringify({ t: "start" }));
   for (let i = 0; i < 70; i++) game.tick();
   game.message(c, JSON.stringify({ t: "in", gear: 6 })); game.tick();
@@ -267,4 +268,17 @@ test("Aufstellung: Die Karte bestimmt die Zahl der Teams, alle werden gleichmä�
   expect(state(got).f.length).toBe(3 + 12);
   say({ t: "lobby" });
   game.close(c);
+});
+
+test("Wellen bleiben die ganze Partie gleich groß, die Boote werden stärker", () => {
+  const g = make([0, 0], "strassen", "20"), waves = new Map<number, { count: number; hp: number; big: number }>(), seen = new Set<number>();
+  while (!g.over && g.time < 1000) {
+    g.step();
+    for (const t of [...g.towers, ...g.harbors]) t.hp = t.max; // niemand gewinnt
+    for (const b of g.boats) if (b.team < 2 && !seen.has(b.id)) { seen.add(b.id); const k = Math.floor(g.time / 16), w = waves.get(k) ?? { count: 0, hp: 0, big: 0 }; w.count++; w.hp += b.max; w.big += Number(b.kind === 2); waves.set(k, w); }
+  }
+  const all = [...waves.values()].slice(0, -1);
+  expect(all.length).toBeGreaterThan(50);
+  expect(new Set(all.map((w) => w.count)).size).toBe(1);
+  expect(all.at(-1)!.hp).toBeGreaterThan(all[0].hp * 3); expect(all.at(-1)!.big).toBeGreaterThan(all[0].big);
 });

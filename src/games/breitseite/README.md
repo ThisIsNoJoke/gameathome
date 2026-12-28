@@ -4,7 +4,7 @@ Seeschlacht in zwei, drei oder vier Teams, bis zu 16 Heldenschiffe, freie Plätz
 
 Die Karte bestimmt die Zahl der Teams. Bei drei und vier Teams kämpft jedes gegen jedes, zwischen je zwei Festungen gibt es eine Straße. Fällt eine Festung, scheidet ihr Team aus und schaut zu, die Truppen der anderen verteilen sich auf die übrigen Straßen. Die letzte Festung gewinnt.
 
-- **Truppen** segeln die ganze Zeit von beiden Festungen durch die Straßen aufeinander zu: Kutter, Mörserboote, Galeonen. Sie werden mit der Zeit stärker.
+- **Truppen** segeln die ganze Zeit von beiden Festungen durch die Straßen aufeinander zu: Kutter, Mörserboote, Galeonen. Jede Welle ist die ganze Partie über gleich groß. Die Boote selbst werden stärker (`TROOP_GROWTH`), und Galeonen und Mörserboote ersetzen nach und nach Kutter.
 - **Verteilung:** Je mehr Leute mitspielen, desto größer die Wellen, für beide Teams gleich groß. Jede Straße bekommt mindestens drei Boote, der Rest fährt zuerst dorthin, wo am wenigsten eigene Heldenschiffe helfen (`waveSize` in `defs.ts`, `share` in `engine.ts`).
 - **Nebenaufträge in den Buchten:** Wrack bergen und Signalfeuer entzünden (in der Bucht bleiben, Gegner blockieren), Piratennest ausräumen, Eilfracht in eine andere Bucht bringen, ab gut drei Minuten der Krake. Lohn: Gold für Helfer und Team, beim Signalfeuer Galeonen in jeder Straße, beim Kraken 45 Sekunden mehr Schaden. Computer liefern keine Fracht. Der Pfeil am Bildrand zeigt zum nächsten Auftrag.
 - **Heldenschiff:** Man lenkt nur, jede Waffe an Bord schießt von selbst auf das nächste Ziel. Dazu hat jeder Rumpf eine Fähigkeit.
@@ -39,7 +39,7 @@ Am PC: Mausrad zoomt, WASD oder Maustaste halten, Leertaste Fähigkeit, E zum Ha
 | `engine.ts` | Regeln |
 | `bots.ts` | Computerkapitäne |
 | `sail.ts` | wie ein Schiff fährt, gilt für Server und Handy |
-| `pack.ts` | Truppen dicht gepackt übertragen |
+| `pack.ts` | Binärformat der Stände: nur Änderungen, meist ein Byte je Wert |
 | `client/helm.ts` | eigenes Schiff vorausberechnen: es folgt dem Daumen sofort, der Server behält recht |
 | `client/main.ts` | Bildaufbau, Kamera, Ton |
 | `client/art.ts`, `client/icons.ts` | Schiffe, Landschaften (`LOOK`), Festungen, Zeichen |

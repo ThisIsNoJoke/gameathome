@@ -1,5 +1,5 @@
 // client/art.ts — alles Gezeichnete: Meer, Inseln, Festungen, Schiffe. Schiffe zeigen nach rechts, 1 Einheit = 1 Weltmaß
-import { shade } from "../../../kit/client";
+import { layer, shade } from "../../../kit/client";
 import { GEAR, HULLS } from "../defs";
 import type { Land, SeaMap } from "../maps";
 import { GEAR_COLOR } from "./icons";
@@ -8,6 +8,24 @@ export type G = CanvasRenderingContext2D;
 export const disc = (g: G, x: number, y: number, r: number, c: string) => { g.fillStyle = c; g.beginPath(); g.arc(x, y, Math.max(0, r), 0, 7); g.fill(); };
 export const box = (g: G, x: number, y: number, w: number, h: number, r: number, c: string) => { g.fillStyle = c; g.beginPath(); g.roundRect(x, y, w, h, r); g.fill(); };
 const hash = (x: number, y: number) => { const r = Math.sin(x * 127.1 + y * 311.7) * 43758.5; return r - Math.floor(r); };
+
+// ---------- Fertige Bilder ----------
+// Ein Schiff besteht aus Dutzenden Formen, spät in der Partie sind über hundert unterwegs. Was sich nicht ändert, wird einmal gemalt.
+const stamps = new Map<string, CanvasImageSource & { width: number; height: number }>();
+let fine = 32;
+/** Bildpunkte je Einheit, in groben Stufen, damit Zoomen nicht ständig neu malt */
+export function detail(px: number): void { fine = Math.min(108, Math.ceil(14 * 1.5 ** Math.max(0, Math.ceil(Math.log(px / 14) / Math.log(1.5))))); }
+/** Als ImageBitmap zeichnet der Browser schneller. Ältere iPhones können das nicht, dort bleibt es ein Canvas */
+function frozen(c: HTMLCanvasElement) {
+  try { const o = new OffscreenCanvas(c.width, c.height); o.getContext("2d")!.drawImage(c, 0, 0); return o.transferToImageBitmap(); } catch { return c; }
+}
+/** Bild von w mal h Einheiten, Mitte im Ursprung */
+function stamp(g: G, key: string, w: number, h: number, paint: (g: G) => void): void {
+  const name = `${key} ${fine}`;
+  let c = stamps.get(name);
+  if (!c) { if (stamps.size > 300) stamps.clear(); stamps.set(name, (c = frozen(layer(Math.ceil(w * fine), Math.ceil(h * fine), (q) => { q.scale(fine, fine); q.translate(w / 2, h / 2); paint(q); })))); }
+  g.drawImage(c, -w / 2, -h / 2, c.width / fine, c.height / fine);
+}
 
 type Look = { water: string; dark: string; light: string; lane: string; shallow: string[]; surf: string; bank: string; bank2: string; ground: string; ground2: string };
 const LOOK: Record<Land, Look> = {
@@ -137,10 +155,12 @@ export function kraken(g: G, clock: number): void {
 export function tower(g: G, x: number, y: number, c: string, hp: number, aim: number, kick: number): void {
   g.save(); g.translate(x, y);
   if (!hp) { for (let k = 0; k < 9; k++) disc(g, Math.cos(k * 2.4) * (0.3 + (k % 3) * 0.35), Math.sin(k * 2.4) * (0.3 + (k % 3) * 0.35), 0.24 + (k % 2) * 0.12, k % 2 ? "#6d6f6c" : "#8c8f8a"); g.restore(); return; }
+  stamp(g, `turm ${c}`, 3, 3, (g) => {
   disc(g, 0.18, 0.22, 1.2, "rgba(0,0,0,.28)");
   disc(g, 0, 0, 1.18, "#77766e");
   for (let k = 0; k < 10; k++) { g.save(); g.rotate((k / 10) * Math.PI * 2); box(g, 0.86, -0.2, 0.36, 0.4, 0.05, "#a9a79b"); g.restore(); }
   disc(g, 0, 0, 0.92, "#c2bfb0"); disc(g, 0, 0, 0.72, shade(c, -0.25)); disc(g, 0, 0, 0.6, c);
+  });
   g.rotate(aim); box(g, 0.05 - kick * 0.2, -0.17, 1.15, 0.34, 0.08, "#24292d"); box(g, 0.05 - kick * 0.2, -0.17, 1.12, 0.14, 0.06, "#59636a"); disc(g, 0, 0, 0.32, "#30373c");
   g.restore();
 }
@@ -189,8 +209,10 @@ function gunShape(g: G, w: number, kick: number): void {
 export type HeroLook = { hull: number; sl: number[]; color: string; own: string; dir: number; aims: number[]; kicks: number[]; speed: number; iron: boolean; frozen: boolean };
 export function hero(g: G, o: HeroLook, clock: number): void {
   const h = HULLS[o.hull], steel = o.hull === 2, l = h.len, w = h.wid;
-  g.save(); g.translate(0.14, 0.2); g.rotate(o.dir); hullPath(g, l, w); g.fillStyle = "rgba(4,34,48,.38)"; g.fill(); g.restore();
+  g.save(); g.translate(0.14, 0.2); g.rotate(o.dir); stamp(g, `schatten ${o.hull}`, l + 0.2, w + 0.2, (g) => { hullPath(g, l, w); g.fillStyle = "rgba(4,34,48,.38)"; g.fill(); }); g.restore();
   g.save(); g.rotate(o.dir);
+  const planks = o.sl.some((s) => Math.floor(s / 10) === 6);
+  stamp(g, `rumpf ${o.hull} ${o.color} ${planks}`, l * 1.3, w * 1.2, (g) => {
   hullPath(g, l, w); g.fillStyle = steel ? "#3d464c" : "#4b2f1b"; g.fill();
   g.save(); g.scale(0.94, 0.86); hullPath(g, l, w); g.fillStyle = o.color; g.fill(); g.restore();
   g.save(); g.scale(0.87, 0.7); hullPath(g, l, w); g.fillStyle = steel ? "#8d989e" : "#c08d57"; g.fill(); g.clip();
@@ -203,13 +225,14 @@ export function hero(g: G, o: HeroLook, clock: number): void {
   // Bugspriet
   g.strokeStyle = "#5b3a20"; g.lineWidth = 0.08; g.beginPath(); g.moveTo(l * 0.42, 0); g.lineTo(l * 0.6, 0); g.stroke();
   // Eichenplanken sieht man am Rumpf
-  if (o.sl.some((s) => Math.floor(s / 10) === 6)) { g.strokeStyle = "#d8a566"; g.lineWidth = 0.1; g.setLineDash([0.3, 0.1]); for (const q of [-1, 1]) { g.beginPath(); g.moveTo(-l * 0.38, q * w * 0.45); g.lineTo(l * 0.05, q * w * 0.5); g.stroke(); } g.setLineDash([]); }
-  const blow = 0.22 + Math.min(0.3, o.speed * 0.06), big = o.sl.some((s) => Math.floor(s / 10) === 7) ? 1.15 : 1;
-  for (let k = 0; k < h.masts; k++) sail(g, l * (h.masts === 1 ? 0.02 : 0.2 - (k / (h.masts - 1)) * 0.42), w * (h.masts === 3 && k === 1 ? 0.74 : 0.62) * big, blow, shade(o.color, 0.22));
+  if (planks) { g.strokeStyle = "#d8a566"; g.lineWidth = 0.1; g.setLineDash([0.3, 0.1]); for (const q of [-1, 1]) { g.beginPath(); g.moveTo(-l * 0.38, q * w * 0.45); g.lineTo(l * 0.05, q * w * 0.5); g.stroke(); } g.setLineDash([]); }
+  });
+  const puff = Math.round(Math.min(0.3, o.speed * 0.06) / 0.05), blow = 0.22 + puff * 0.05, big = o.sl.some((s) => Math.floor(s / 10) === 7) ? 1.15 : 1;
+  stamp(g, `segel ${o.hull} ${o.color} ${big} ${puff}`, l * 1.4, w * 2, (g) => { for (let k = 0; k < h.masts; k++) sail(g, l * (h.masts === 1 ? 0.02 : 0.2 - (k / (h.masts - 1)) * 0.42), w * (h.masts === 3 && k === 1 ? 0.74 : 0.62) * big, blow, shade(o.color, 0.22)); });
   o.sl.forEach((s, k) => {
     const n = Math.floor(s / 10), p = mount(o.hull, k), lv = s % 10;
     g.save(); g.translate(p.x, p.y); g.scale(0.9 + lv * 0.14, 0.9 + lv * 0.14);
-    if (GEAR[n].gun) { disc(g, 0, 0, 0.27, "rgba(20,16,12,.55)"); g.rotate((o.aims[k] ?? o.dir) - o.dir); gunShape(g, n, o.kicks[k] ?? 0); }
+    if (GEAR[n].gun) { disc(g, 0, 0, 0.27, "rgba(20,16,12,.55)"); g.rotate((o.aims[k] ?? o.dir) - o.dir); const kick = o.kicks[k] ?? 0; if (kick) gunShape(g, n, kick); else stamp(g, `waffe ${n}`, 1.4, 0.7, (g) => gunShape(g, n, 0)); }
     else if (n > 7) { box(g, -0.15, -0.15, 0.3, 0.3, 0.05, "#3b2a1c"); box(g, -0.11, -0.11, 0.22, 0.22, 0.04, GEAR_COLOR[n]); }
     g.restore();
   });
@@ -222,13 +245,15 @@ export function hero(g: G, o: HeroLook, clock: number): void {
 /** Kutter, Mörserboot, Galeone, Pirat */
 export function troop(g: G, kind: number, c: string, dir: number): void {
   const [l, w] = [[1.35, 0.6], [1.3, 0.75], [2.1, 1], [1.7, 0.75]][kind];
-  g.save(); g.translate(0.09, 0.13); g.rotate(dir); hullPath(g, l, w); g.fillStyle = "rgba(4,34,48,.35)"; g.fill(); g.restore();
+  g.save(); g.translate(0.09, 0.13); g.rotate(dir); stamp(g, `bootsschatten ${kind}`, l + 0.2, w + 0.2, (g) => { hullPath(g, l, w); g.fillStyle = "rgba(4,34,48,.35)"; g.fill(); }); g.restore();
   g.save(); g.rotate(dir);
+  stamp(g, `boot ${kind} ${c}`, l + 0.8, 2, (g) => {
   hullPath(g, l, w); g.fillStyle = "#4b2f1b"; g.fill();
   g.save(); g.scale(0.84, 0.72); hullPath(g, l, w); g.fillStyle = "#a9794a"; g.fill(); g.restore();
   if (kind === 1) { box(g, -l * 0.42, -w * 0.38, l * 0.3, w * 0.76, 0.05, c); disc(g, 0.12, 0, 0.22, "#23292d"); disc(g, 0.16, 0, 0.13, "#0f1214"); }
   else if (kind === 0) sail(g, 0.02, 0.4, 0.34, c);
   else if (kind === 3) { sail(g, 0.05, 0.55, 0.4, c); disc(g, 0.2, 0, 0.12, "#f4efe4"); }
   else { sail(g, 0.42, 0.5, 0.34, c); sail(g, -0.25, 0.62, 0.38, c); for (const q of [-1, 1]) for (const k of [-0.5, 0, 0.35]) box(g, k, q * w * 0.4 - 0.05, 0.12, 0.1, 0.02, "#20262a"); }
+  });
   g.restore();
 }

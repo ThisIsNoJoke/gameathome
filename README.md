@@ -134,8 +134,8 @@ Hinweis fürs eigene Handy: `127.0.0.1` funktioniert nur lokal auf dem Host-Ger�
 **Es ruckelt bei den Mitspielern?** Der Server braucht kaum Rechenleistung, fast immer ist es das Funknetz.
 - In Termux vor dem Start `termux-wake-lock` ausführen und Termux in den Android-Einstellungen unter Akku auf „Nicht eingeschränkt“ stellen. Sonst bremst Android den Server und das WLAN, sobald eine andere App vorn ist.
 - 5-GHz-WLAN oder Hotspot mit 5 GHz benutzen, nah beieinander sitzen.
-- In Breitseite, Kistenkracher und Querschläger zeigt Menü → „Netz-Anzeige einblenden“ auf jedem Handy Ping, längste Lücke, Puffer und Bilder je Sekunde. Lange Lücken heißen: Funk oder gebremster Server. Wenige Bilder je Sekunde heißen: Dieses Gerät kommt mit dem Zeichnen nicht nach.
-- `bun run perf` misst Server, Datenmenge und Ruckler in vier nachgestellten Netzen, auch direkt in Termux. Mehr dazu oben in `scripts/perf.ts`.
+- In Breitseite, Kistenkracher und Querschläger zeigt Menü → „Netz-Anzeige einblenden“ auf jedem Handy Ping, längste Lücke, Puffer, Datenmenge und Bilder je Sekunde. Lange Lücken heißen: Funk oder gebremster Server. Wenige Bilder je Sekunde heißen: Dieses Gerät kommt mit dem Zeichnen nicht nach.
+- `bun run perf` misst Server, Datenmenge und Ruckler in fünf nachgestellten Netzen, auch direkt in Termux. Mehr dazu oben in `scripts/perf.ts`.
 
 **Wi-Fi Direct** ist aus Termux ohne Root bzw. separate Android-App nicht steuerbar — Mobile Hotspot ist die praktische Alternative mit denselben P2P-Eigenschaften (kein Router/Internet nötig).
 
