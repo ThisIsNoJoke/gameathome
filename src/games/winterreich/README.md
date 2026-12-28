@@ -96,6 +96,9 @@ aus der Familie, die allen offenstehen. Es gibt immer nur einen je Spieler. Fäl
 
 - Die Aura wirkt von selbst auf alle eigenen und verbündeten Truppen im Umkreis (`AURAS`)
 - Die Fähigkeit löst man mit dem Knopf aus, danach braucht sie 70 Sekunden (`POWERS`, Wirkung in `usePower` in `sim.ts`)
+- Friederike ist ein eigener Weg zum Sieg (`PEACE`, `worldPeace` und `advent` in `sim.ts`): Weltfrieden stoppt 40 Sekunden lang jeden
+  Kampf auf der Karte, schickt alle Heere heim und entzündet eine Adventskerze. Die vierte geht ab der Ritterzeit. Danach sieht jeder,
+  wo sie steht, und wenn sie eine Minute überlebt, gewinnt ihr Team. Stirbt sie, erlischt eine Kerze
 - Namen, Werte und Christophs Wortschatz stehen in `defs.ts` unter `HEROES`, `FAMILY` und `WORDS`
 - Modelle: `world/h0` bis `h5` je Volk, `world/hx` für die Familie. Sie laden erst nach dem Start der Partie
 

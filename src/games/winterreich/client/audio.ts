@@ -81,6 +81,17 @@ export function play(s: Sound, vol = 1): void {
   }
 }
 
+// ---------- Weltfrieden ----------
+/** „Stille Nacht“ (Gruber, 1818) als Glockenspiel. Zahlen: Halbtöne über C, Achtel */
+const NIGHT = [7, 3, 9, 1, 7, 2, 4, 6, 7, 3, 9, 1, 7, 2, 4, 6, 14, 4, 14, 2, 11, 6, 12, 4, 12, 2, 7, 6, 9, 4, 9, 2, 12, 3, 11, 1, 9, 2, 7, 3, 9, 1, 7, 2, 4, 6, 9, 4, 9, 2, 12, 3, 11, 1, 9, 2, 7, 3, 9, 1, 7, 2, 4, 6, 14, 4, 14, 2, 17, 3, 14, 1, 11, 2, 12, 6, 16, 6, 12, 3, 7, 1, 4, 2, 7, 3, 5, 1, 2, 2, 0, 6];
+let nightAt = -99;
+export function silentNight(vol = 1): void {
+  if (!ctx || muted || ctx.state !== "running" || ctx.currentTime - nightAt < 38) return;
+  nightAt = ctx.currentTime;
+  let t = ctx.currentTime + 0.8;
+  for (let i = 0; i < NIGHT.length; i += 2) { const f = 523.25 * 2 ** (NIGHT[i] / 12), d = NIGHT[i + 1] * 0.29; bell(f, t, 0.17 * vol, 1.6 + d); tone(f / 2, t, d * 0.95, 0.045 * vol, "triangle"); t += d; }
+}
+
 // ---------- Techno ----------
 const BPM = 132, STEP = 60 / BPM / 4;
 let hall: GainNode | null = null, clock = 0, next = 0, stepNo = 0, began = 0;

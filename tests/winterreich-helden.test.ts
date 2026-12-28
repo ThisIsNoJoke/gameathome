@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { AURAS, FAMILY, HEROES, HERO_REST, heroesOf, heroMight, POWERS, POWER_EVERY, UNITS, type UnitType } from "../src/games/winterreich/defs";
+import { AURAS, FAMILY, HEROES, HERO_REST, PEACE, heroesOf, heroMight, POWERS, POWER_EVERY, UNITS, type UnitType } from "../src/games/winterreich/defs";
 import { Game } from "../src/games/winterreich/sim";
 
 function arena(faction = 0) {
@@ -64,13 +64,12 @@ test("Jede Fähigkeit tut, was sie sagt, und braucht danach Zeit", () => {
     const gold = p.gold, hp = foe.map((u) => u.hp), count = g.units.length;
     p.cap = 80;
     g.command(0, { c: "power" });
-    expect(p.powerAt).toBeCloseTo(g.time + POWER_EVERY, 5);
-    const all = (l: typeof own, k: "rage" | "ward" | "weak" | "stun" | "calm" | "daze") => l.every((u) => u[k] > g.time);
+    expect(p.powerAt).toBeCloseTo(g.time + (key === "peace" ? PEACE.every : POWER_EVERY), 5);
+    const all = (l: typeof own, k: "rage" | "ward" | "weak" | "stun" | "daze") => l.every((u) => u[k] > g.time);
     if (key === "rally") expect(all(own, "rage")).toBe(true);
     if (key === "shield") expect(all(own, "ward")).toBe(true);
     if (key === "fear") expect(all(foe, "weak")).toBe(true);
     if (key === "quake") { expect(all(foe, "stun")).toBe(true); expect(foe.every((u, i) => u.hp < hp[i])).toBe(true); }
-    if (key === "peace") { expect(all(foe, "calm") && all(own, "calm")).toBe(true); const now = foe.map((u) => u.hp); run(g, 5); expect(foe.map((u) => u.hp)).toEqual(now); }
     if (key === "chaos") { expect(all(foe, "daze")).toBe(true); const at = foe.map((u) => u.x); run(g, 2); expect(foe.some((u, i) => Math.abs(u.x - at[i]) > 0.5)).toBe(true); }
     if (key === "word") expect(all(foe, "stun")).toBe(true);
     if (key === "riches") expect(p.gold).toBeGreaterThan(gold);
@@ -79,4 +78,36 @@ test("Jede Fähigkeit tut, was sie sagt, und braucht danach Zeit", () => {
     if (key === "plan") expect(all(own, "rage") && all(own, "ward")).toBe(true);
     const at = p.powerAt; g.command(0, { c: "power" }); expect(p.powerAt).toBe(at);
   }
+});
+
+test("Weltfrieden: niemand kämpft, Heere kehren heim, eigene Leute sind geheilt", () => {
+  const { g, p, own, foe } = duel(3), start = g.map.starts[1], far = (l: typeof foe) => l.reduce((a, u) => a + Math.hypot(u.x - start.x, u.y - start.y), 0);
+  run(g, 1.5);
+  for (const u of own) u.hp = u.mhp * 0.3;
+  g.command(0, { c: "power" });
+  expect([p.candles, g.calm, own.every((u) => u.hp === u.mhp)]).toEqual([1, true, true]);
+  const hp = foe.map((u) => u.hp), way = far(foe);
+  run(g, POWERS.peace.sec - 2);
+  expect(foe.every((u, i) => u.hp >= hp[i])).toBe(true);
+  expect(far(foe)).toBeLessThan(way);
+  run(g, 3);
+  expect(g.calm).toBe(false);
+});
+
+test("Vier Kerzen und eine Minute am Leben: Frieden auf Erden", () => {
+  const { g, p } = duel(3, [], []);
+  p.candles = 3; p.age = 3;
+  g.command(0, { c: "power" }); expect(p.candles).toBe(3);
+  p.age = 4; g.command(0, { c: "power" });
+  expect([p.candles, p.finale, g.calm]).toEqual([4, PEACE.finale, false]);
+  run(g, PEACE.finale - 2); expect(g.winner).toBe(-1);
+  run(g, 3); expect(g.winner).toBe(0);
+});
+
+test("Stirbt Friederike vorher, erlischt eine Kerze und der Sieg ist weg", () => {
+  const { g, p, h } = duel(3, [], []);
+  p.candles = 3; g.command(0, { c: "power" }); run(g, 5);
+  (g as unknown as { hurt(e: unknown, d: number, by: number): void }).hurt(h, 1e6, 1);
+  run(g, PEACE.finale + 5);
+  expect([p.candles, p.finale, g.winner]).toEqual([3, 0, -1]);
 });

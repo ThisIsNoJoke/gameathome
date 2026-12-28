@@ -263,6 +263,8 @@ export const HERO_REACH = 8;
 /** Sekunden, bis die Fähigkeit wieder bereit ist, und bis ein gefallener Held ersetzt werden kann */
 export const POWER_EVERY = 70;
 export const HERO_REST = 60;
+/** Friederike: Pause zwischen zwei Kerzen, Pause bis zur ersten, Kerzen bis zum Sieg, Epoche für die letzte, Sekunden bis zum Sieg */
+export const PEACE = { every: 210, first: 90, candles: 4, age: 4, finale: 60 };
 /** Was die Aura Kämpfern in der Nähe bringt, auch denen der Verbündeten */
 export const AURAS = {
   dmg: { bit: 1, info: "Kämpfer in der Nähe machen 15 % mehr Schaden" },
@@ -281,7 +283,8 @@ export const POWERS = {
   quake: { sec: 2.5, info: "Wirft Feinde ringsum zu Boden: Schaden und 2,5 Sekunden betäubt" },
   heal: { sec: 0, info: "Heilt Truppen in der Nähe sofort um die Hälfte" },
   fear: { sec: 9, info: "Feinde in der Nähe sind 9 Sekunden lang langsam und schlagen nur halb so hart zu" },
-  peace: { sec: 8, info: "8 Sekunden lang kämpft ringsum niemand, eigene Truppen heilen dabei" },
+  /** Wirkt auf der ganzen Karte, siehe worldPeace in sim.ts */
+  peace: { sec: 40, info: "40 Sekunden Frieden auf der ganzen Karte: Alle Heere kehren heim, Feuer erlöschen, deine Leute werden geheilt. Jedes Mal brennt eine Adventskerze mehr. Bei der vierten beginnt „Frieden auf Erden“: Überlebt Friederike eine Minute, hast du gewonnen" },
   chaos: { sec: 6, info: "Feinde in der Nähe rennen 6 Sekunden lang kopflos durcheinander" },
   riches: { sec: 0, info: "Lässt Nahrung, Holz und Gold regnen. Je später das Zeitalter, desto mehr" },
   word: { sec: 4, info: "Ruft ein Wort, das es nicht gibt. Feinde grübeln 4 Sekunden lang reglos darüber" },
@@ -302,7 +305,7 @@ export const HEROES: Hero[][] = [
 ].map((l) => l.map((h, i) => ({ ...h, age: i + 2 })));
 /** Die Familie. Steht jedem Volk offen. Modelle in world/hx, gleiche Reihenfolge */
 export const FAMILY: Hero[] = [
-  { ...hero("Friederike", "Die Friedensgöttin", "heroFoot", "regen", "peace", "Waffenstillstand"), age: 2 },
+  { ...hero("Friederike", "Die Friedensgöttin", "heroFoot", "regen", "peace", "Weltfrieden"), age: 2 },
   { ...hero("Christoph", "Der Erfinder neuer Worte", "heroFoot", "rate", "word", "Neues Wort"), age: 2 },
   { ...hero("Julia", "Die Göttin des Wohlstands", "heroFoot", "wealth", "riches", "Geldregen"), age: 2 },
   { ...hero("Maximilian", "Der Flinke", "heroHorse", "speed", "flurry", "Wirbelwind"), age: 3 },

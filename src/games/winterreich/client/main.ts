@@ -1,12 +1,12 @@
 // client/main.ts — Ablauf im Browser: Startseite, Lobby, Steuerung, Anzeige
 import {
-  AGE_INFO, AGE_NAMES, BOT_LEVELS, LANDS, PACES, unitName, BRANCHES, BUILD_TABS, CASTLE_NAMES, AURAS, HERO_REACH, POWERS, heroCost, heroesOf, type Hero, RAVE_SECONDS, SHOT, SPARTAN, buildCost, buyGold, FACTIONS, GATE_NAMES, PATHS, pathsFor, sellGold, techCost, modsOf, TOWER_NAMES, TRADE_LOT, trainsOf, unitAge, unitCost, wallLine, wallRing, WALL_NAMES, BUILDINGS, NODES, SHOUTS, TEAM_COLORS, TECHS, UNITS, WONDER_SECONDS, TICK_RATE,
+  AGE_INFO, AGE_NAMES, BOT_LEVELS, LANDS, PACES, unitName, BRANCHES, BUILD_TABS, CASTLE_NAMES, AURAS, HERO_REACH, PEACE, POWERS, heroCost, heroesOf, type Hero, RAVE_SECONDS, SHOT, SPARTAN, buildCost, buyGold, FACTIONS, GATE_NAMES, PATHS, pathsFor, sellGold, techCost, modsOf, TOWER_NAMES, TRADE_LOT, trainsOf, unitAge, unitCost, wallLine, wallRing, WALL_NAMES, BUILDINGS, NODES, SHOUTS, TEAM_COLORS, TECHS, UNITS, WONDER_SECONDS, TICK_RATE,
   type BuildingType, type Cost, type PathId, type TechType, type UnitType,
 } from "../defs";
 import type { LobbyMsg, SnapMsg, StartMsg, TvMsg } from "../host";
 import type { FightMsg } from "../battle";
 import type { Command } from "../sim";
-import { isMuted, play, toggleMute, unlock, type Sound, blackout, hush, techno, warcry } from "./audio";
+import { isMuted, play, toggleMute, unlock, type Sound, blackout, hush, silentNight, techno, warcry } from "./audio";
 import { NEON } from "./rave";
 import { loadPack } from "./assets";
 import { Eyes } from "./eyes";
@@ -319,6 +319,17 @@ function event(v: (string | number)[]): void {
     case "alarm": if (Number(c) && loud(a, b) > 0.25) break; say(Number(c) ? "Deine Truppen kämpfen!" : "Du wirst angegriffen!", "alarm", { x: a, y: b }); play("alarm"); navigator.vibrate?.(80); pings.push({ x: a, y: b, t: scene.time, color: "#ff5a4d" }); break;
     case "warn": say(String(a), ""); play("warn"); break;
     case "hero": { const h = heroesOf(S.players[a].faction)[b]; say(Number(a) === S.you ? `${h.name} führt jetzt deine Truppen` : `${S.players[a].name} ruft ${h.name}, ${h.title}`, "good"); if (Number(a) === S.you || seen(c, d)) { play("horn"); scene.burst(c, d, 30, [1, 0.82, 0.35], 2, 1); } break; }
+    case "truce": {
+      say(Number(a) === S.you ? `Weltfrieden! Die ${["", "erste", "zweite", "dritte"][Number(d)]} Adventskerze brennt.` : `${S.players[a].name} schenkt der Welt Frieden. Alle Heere kehren heim.`, "good");
+      silentNight(); pings.push({ x: b, y: c, t: scene.time, color: "#ffffff" }); peaceShow(b, c); if (Number(a) === S.you) focusOn(b, c);
+      break;
+    }
+    case "finale": {
+      const own = S.ally(a);
+      say(own ? "Die vierte Kerze brennt! Beschützt Friederike eine Minute lang, dann ist Frieden auf Erden." : `${S.players[a].name} entzündet die vierte Kerze. Haltet Friederike auf, sonst ist in einer Minute alles vorbei!`, own ? "good" : "alarm", { x: b, y: c });
+      play(own ? "age" : "alarm"); silentNight(0.8); pings.push({ x: b, y: c, t: scene.time, color: "#ffd05a" }); peaceShow(b, c); navigator.vibrate?.([100, 80, 100]);
+      break;
+    }
     case "news": say(String(a), "good"); break;
     case "rave":
       if (Number(a) !== S.you) break;
@@ -367,7 +378,7 @@ function finish(team: number, why: string): void {
     if (!ended) return;
     hud.hidden = true; noTv();
     const rows = S.players.map((p, i) => `<tr><td><span class="sw" style="background:${TEAM_COLORS[p.color]}"></span>${esc(p.name)}</td>${[3, 4, 5, 6].map((k) => `<td>${S.stats[i]?.[k] ?? 0}</td>`).join("")}</tr>`).join("");
-    screen.innerHTML = `<div class="card one"><h2>${won ? "Gewonnen!" : partied ? "Durchgefeiert" : S.you >= 0 ? "Verloren" : `${esc(names)} gewinnt`}</h2>
+    screen.innerHTML = `<div class="card one"><h2>${/Frieden auf Erden/.test(why) ? "Frieden auf Erden" : won ? "Gewonnen!" : partied ? "Durchgefeiert" : S.you >= 0 ? "Verloren" : `${esc(names)} gewinnt`}</h2>
       <p class="hint" style="margin:0 0 6px">${esc(why)}.${won ? "" : S.you >= 0 ? ` Sieger: ${esc(names)}.` : ""}</p>
       <table><tr><th></th><th>Gesammelt</th><th>Besiegt</th><th>Verloren</th><th>Geschenke</th></tr>${rows}</table>
       <div class="acts"><button class="plain" data-a="leave">Beenden</button>${lobby?.boss ? `<button class="cta" data-a="again">Nochmal spielen</button>` : `<p class="hint">Der Spielleiter startet die nächste Runde.</p>`}</div></div>`;
@@ -764,6 +775,7 @@ function act(a: string): void {
       screen.innerHTML = ""; play("done");
       break;
     }
+    case "dove": { const u = [...S.units.values()].find((q) => q.tier >= 0 && S.stats[q.o]?.[10] > 0); if (u) focusOn(u.x, u.y); break; }
     case "power": if (S.me.powerIn) { say(`Bereit in ${S.me.powerIn} Sekunden`); play("warn"); } else send({ c: "power" }); break;
     case "hero": { const h = myHero(); if (h) { select([h.id]); focusOn(h.x, h.y); play("tap"); } break; }
     case "auto": send({ c: "auto", id: selB, u: S.own.get(selB)?.auto ? null : (v as UnitType) }); play("tap"); break;
@@ -834,7 +846,7 @@ function drawPanel(): void {
     h = `<div class="head"><div class="who">${[...by].map(([t, n]) => `<span><img src="${chief && t === chief.t ? icons[`hero${chief.tier + 1}`] ?? "" : icons[t]}" alt="${UNITS[t].name}">${n > 1 ? `<b>${n}</b>` : ""}</span>`).join("")}</div>
       <div class="sp"><h3>${one ? hd ? hd.name : unitName(us[0].t, S.me.age) : "Truppe"}</h3>${vs === us.length ? `<div class="tabs">${BUILD_TABS.map((t, n) => `<button class="${n === tab ? "on" : ""}" data-a="tab:${n}">${t.name}</button>`).join("")}</div>` : ""}<p>${vs === us.length ? "" : one ? hd ? `${hd.title}. ${AURAS[hd.aura].info}.` : one.info : hd ? `Angeführt von ${hd.name}` : `${us.length} Figuren`}</p></div>
       <div class="acts">${hd ? `<button class="txt power ${S.me.powerIn ? "" : "on"}" data-a="power">${hd.call}${S.me.powerIn ? ` ${S.me.powerIn}` : ""}</button>` : ""}${us.length > 1 ? `<button class="txt" data-a="half">Hälfte</button>` : ""}${groups.some((q) => q.length === us.length && us.every((u) => q.includes(u.id))) ? "" : `<button class="txt" data-a="keep">Merken</button>`}${vs < us.length ? `<button class="txt ${us.every((u) => holding.has(u.id)) ? "on" : ""}" data-a="hold">Halten</button><button class="txt" data-a="retreat">Rückzug</button>` : ""}</div>${xBtn}</div>`;
-    if (hd && one) h += `<p class="deed"><b>${hd.call}:</b> ${POWERS[hd.power].info}</p>`;
+    if (hd && one) h += `<p class="deed"><b>${hd.call}:</b> ${hd.power === "peace" ? `${wreath(S.stats[S.you]?.[9] ?? 0)} ${S.stats[S.you]?.[9] === 3 ? "Die vierte Kerze: Überlebt Friederike danach eine Minute, hast du gewonnen" : "40 Sekunden Frieden auf der ganzen Karte, alle Heere kehren heim. Mit der vierten Kerze gewinnst du"}` : POWERS[hd.power].info}</p>`;
     if (vs) h += `<div class="row">${BUILD_TABS[vs === us.length ? tab : 0].list.map((t) => { const d = { ...BUILDINGS[t], name: t === "wall" ? WALL_NAMES[S.me.walls] : t === "gate" ? GATE_NAMES[S.me.walls] : t === "tower" ? TOWER_NAMES[S.me.towers] : t === "castle" ? CASTLE_NAMES[S.me.castles] : BUILDINGS[t].name, cost: buildCost(t, mods(), S.me.walls) }, lock = S.me.age < d.age; return cookie("build:" + t, t, d.name, lock ? null : d.cost, lock || !canPay(d.cost), lock ? `<span class="c">${AGE_NAMES[d.age]}</span>` : ""); }).join("")}</div>`;
   } else if (b) {
     const d = BUILDINGS[b.t], mine = b.o === S.you, info = S.own.get(b.id);
@@ -914,7 +926,10 @@ let goalHidden = false, soldiersMade = false;
 function drawGoal(): void {
   const el = $("goal");
   let t = "";
-  if (S.wonder) {
+  const sun = S.stats.findIndex((s) => s[10] > 0), rest = truce();
+  if (sun >= 0) t = `<span><b>Frieden auf Erden in ${S.stats[sun][10]} s</b>${S.ally(sun) ? "Beschützt Friederike!" : `Haltet Friederike von ${esc(S.players[sun].name)} auf!`}</span>${wreath(S.stats[sun][9])}<button data-a="dove">Hin</button>`;
+  else if (rest > 0) t = `<span><b>Weltfrieden</b>Noch ${rest} Sekunden</span>${wreath(Math.max(...S.stats.map((s) => s[9] ?? 0)))}`;
+  else if (S.wonder) {
     const alive = [...S.buildings.values()].some((b) => b.t === "wonder" && b.o === S.wonder!.o);
     const left = Math.max(0, Math.ceil(WONDER_SECONDS - (S.tick - S.wonder.tick) / TICK_RATE));
     if (!alive && S.you >= 0) S.wonder = null;
@@ -1015,6 +1030,7 @@ function unitFrame(u: VUnit, now: number, dt: number): void {
   }
   scene.hero = u.tier >= 0 ? scene.heroModel(S.players[u.o].faction, u.tier) : "";
   if (!demo && (u.tier >= 0 || u.fx)) aureole(u, now);
+  if (!demo && truce() > 0) lantern(u);
   if (u.tier >= 0 && now < (cheers.get(u.id) ?? 0)) { clip = "cheer"; p = 1 - (cheers.get(u.id)! - now) / 1500; }
   scene.spartan = u.t === "spear" && spartans(u.o) ? (u.id % 3 ? 1 : 2) : 0;
   if (scene.spartan && u.anim > 8) { clip = ["front", "back", "cheer", "talk"][u.anim - 9]; p = u.anim === 11 ? (time / 1.9) % 1 : (time / 3.4) % 1; if (u.anim === 11) p = ((now / 1000) / 1.9 + (u.id % 5) * 0.02) % 1; }
@@ -1097,6 +1113,27 @@ function nameplates(): void {
   }
   for (const [id, el] of plates) if (!live.has(id)) { el.remove(); plates.delete(id); }
 }
+
+// ---------- Weltfrieden ----------
+const truce = (): number => S.stats[0]?.[11] ?? 0;
+/** Lichtwelle, die weit übers Land läuft */
+function peaceShow(x: number, y: number): void {
+  if (!seen(x, y)) return;
+  for (let r = 1; r <= 13; r += 1.5) for (let k = 0; k < 9 + r * 4; k++) {
+    const a = (k / (9 + r * 4)) * 6.283 + r, px = x + Math.cos(a) * r * 0.4, py = y + Math.sin(a) * r * 0.4;
+    scene.puff(px, scene.height(px, py) + 0.4, py, { vx: Math.cos(a) * r * 0.75, vz: Math.sin(a) * r * 0.75, vy: 0.5, max: 2.2, size: 0.2, grow: 0.12, r: 1, g: 0.93, b: 0.7, a: 0.6, lit: true });
+  }
+  scene.burst(x, y, 40, [1, 0.9, 0.55], 2.6, 1.4);
+}
+/** Im Frieden trägt jeder ein Licht */
+function lantern(u: VUnit): void {
+  if (UNITS[u.t].siege) return;
+  const y = scene.height(u.x, u.y), a = u.dir + 0.5, px = u.x + Math.cos(a) * 0.38, py = u.y + Math.sin(a) * 0.38;
+  scene.flame(px, y + (UNITS[u.t].mounted ? 1.7 : 1.05), py, 0.2, u.id, false);
+  if (u.id % 2) scene.light(u.x, u.y, 2.2, 0.34);
+}
+/** Vier Kerzen, so viele brennen */
+const wreath = (n: number) => `<span class="wreath" role="img" aria-label="${n} von ${PEACE.candles} Adventskerzen">${Array.from({ length: PEACE.candles }, (_, k) => `<i class="${k < n ? "lit" : ""}"></i>`).join("")}</span>`;
 
 // ---------- Sprechblasen ----------
 let bubbles: { el: HTMLElement; id: number; until: number }[] = [], talkAt = 0;
@@ -1235,7 +1272,7 @@ function frame(now: number): void {
 }
 function step(now: number, dt: number): void {
   if (!S.size || (mode === "tv" && !eyes.open && !(ended && !S.units.size && $("tv").hidden))) return; // Fernseher: nur Kämpfe und die leere Landschaft hinter dem Ergebnis
-  const cam = scene.target, hour = demo ? 316 : partying(S.you) ? 462 : S.tick / 10;
+  const cam = scene.target, hour = demo ? 316 : partying(S.you) || truce() ? 462 : S.tick / 10;
   scene.dim = !demo && partying(S.you) ? 0.42 : 1;
   scene.clock = Math.abs(scene.clock - hour) > 2 ? hour : scene.clock + (demo || S.pause ? 0 : dt);
   if (demo) { const st = S.starts[0], a = now / 14000; cam.x = st.x + Math.cos(a) * 3.5 + (canvas.clientWidth > 700 ? -4 : 0); cam.z = st.y + Math.sin(a) * 3.5 + (canvas.clientWidth > 700 ? 4 : canvas.clientHeight > canvas.clientWidth ? 5 : 0); if (canvas.clientWidth <= 700) cam.x += 5; }
@@ -1261,6 +1298,7 @@ function step(now: number, dt: number): void {
   eyes.frame(now, dt);
   scene.beginFrame();
   if (!demo) { festival(now, dt); agora(now); chatter(now); nameplates(); }
+  scene.doves(!demo && !eyes.open && (truce() > 0 || S.stats.some((s) => s[10] > 0)), dt);
   for (const u of S.units.values()) {
     unitFrame(u, now, dt);
     const on = sel.has(u.id);

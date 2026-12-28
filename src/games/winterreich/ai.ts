@@ -47,7 +47,7 @@ export class Bot {
     if (!p.alive || g.winner >= 0 || (g.tick + this.i * 3) % L.every !== 0) return;
     const mine = g.units.filter((u) => u.o === this.i);
     const vils = mine.filter((u) => u.t === "villager" && !u.inside);
-    const army = mine.filter((u) => UNITS[u.t].military && u.t !== "scout");
+    const army = mine.filter((u) => UNITS[u.t].military && u.t !== "scout" && !(L.wonder && u.tier >= 0 && heroesOf(p.faction)[u.tier].power === "peace")); // Friederike bleibt im Dorf
     const blds = g.buildings.filter((b) => b.o === this.i);
     const tc = blds.find((b) => b.t === "tc" && b.prog >= 1);
     if (!tc) return;
@@ -274,6 +274,13 @@ export class Bot {
     const danger = close >= 4 && army.length < close;
     if (!p.bell && danger && g.time - this.bellAt > 40) { this.bellAt = g.time; g.command(this.i, { c: "bell" }); }
     else if (p.bell && (!close || g.time - this.bellAt > 30)) { this.bellAt = g.time; g.command(this.i, { c: "bell" }); }
+
+    // Gleich siegt Friederike: alles auf sie
+    const dove = g.players.find((q) => q.finale > 0 && g.enemy(this.i, q.i)), her = dove && g.heroOf(dove.i);
+    if (her && army.length) {
+      if (g.tick % 20 < L.every) g.command(this.i, { c: "target", ids: army.map((u) => u.id), id: her.id });
+      return;
+    }
 
     // Ein fremder Weihnachtsbaum hat Vorrang
     const wonder = g.buildings.find((b) => b.t === "wonder" && b.prog >= 1 && g.enemy(this.i, b.o));

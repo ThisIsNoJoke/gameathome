@@ -5,6 +5,7 @@ import { noise } from "../map";
 import type { Assets, Pack } from "./assets";
 import { Fire } from "./fire";
 import { Rave } from "./rave";
+import { Doves } from "./doves";
 import type { Model } from "./geo";
 import { bannerModel, brazierModel, foodModel, goldModel, woodModel, giftModel, ornamentsModel, scaffoldModel, sleighModel } from "./models";
 
@@ -922,6 +923,13 @@ export class Scene {
     if (!lit) return;
     this.fire.add(x, y + size * 0.4, z, size * (2.4 + night * 1.2), seed, 1);
     this.light(x, z, 2.2 + size * 2.4, (0.22 + 0.55 * night) * Math.min(1.4, 0.7 + size * 0.6) * (0.88 + 0.12 * Math.sin(this.time * 11 + seed * 7)));
+  }
+  private birds: Doves | null = null; private birdK = 0;
+  /** Tauben über dem Bild, solange Weltfrieden herrscht */
+  doves(on: boolean, dt: number): void {
+    this.birdK += ((on ? 1 : 0) - this.birdK) * Math.min(1, dt * 0.9);
+    if (!on && this.birdK < 0.01 && !this.birds) return;
+    (this.birds ??= new Doves(this.scene)).draw(dt, this.birdK, this.target.x, this.target.z, this.dist * 0.75);
   }
   party(): Rave { return (this.rave ??= new Rave(this)); }
   /** Licht auf Boden, Mauern und Figuren in der Nähe */

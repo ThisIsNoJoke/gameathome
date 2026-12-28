@@ -1,6 +1,6 @@
 // src/games/winterreich/sim.ts — komplette Spiellogik. Läuft auf dem Server (Mehrspieler) und im Browser (Solo).
 import {
-  buildCost, classMod, modsOf, trainsOf, unitAge, unitCost, type Mods, buyGold, sellGold, techCost, pathsFor, wallLine, wallRing, BURN, BURN_TIME, CASTLE_ATK, FORT_HP, RAVER, RAVE_SECONDS, AURAS, heroesOf, heroMight, WORDS, HERO_AURA, HERO_REACH, HERO_REST, POWERS, POWER_EVERY, heroCost, isHero, SPARTAN, SPARTAN_MIGHT, SHOT, TECH_KEYS, TOWER_ATK, TRADE_LOT, WALL_CAP,
+  buildCost, classMod, modsOf, trainsOf, unitAge, unitCost, type Mods, buyGold, sellGold, techCost, pathsFor, wallLine, wallRing, BURN, BURN_TIME, CASTLE_ATK, FORT_HP, RAVER, RAVE_SECONDS, AURAS, heroesOf, heroMight, WORDS, PEACE, HERO_AURA, HERO_REACH, HERO_REST, POWERS, POWER_EVERY, heroCost, isHero, SPARTAN, SPARTAN_MIGHT, SHOT, TECH_KEYS, TOWER_ATK, TRADE_LOT, WALL_CAP,
   AGE_BONUS, AGE_NAMES, BUILDINGS, DEFAULT_LAND, DEFAULT_PACE, PACES, CARRY, DT, GATHER_RATE, GIFT_EVERY, GIFT_FIRST, GIFT_LIFE, NODES, POP_CAP,
   TECHS, TICK_RATE, UNITS, WONDER_SECONDS,
   type BotLevel, type BuildingType, type Cost, type NodeType, type PathId, type ResKind, type TechType, type UnitType,
@@ -24,7 +24,7 @@ export type Unit = {
   /** Brennt noch so viele Sekunden, gelegt von Spieler burnBy */ burn: number; burnBy: number;
   /** Welcher der drei Helden, sonst -1 */ tier: number;
   /** Auren in der Nähe, siehe AURAS */ aura: number;
-  /** Bis wann Ansturm, Schildwall, Furcht und Betäubung wirken */ rage: number; ward: number; weak: number; stun: number; /** Waffenstillstand */ calm: number; /** Kopflos */ daze: number;
+  /** Bis wann Ansturm, Schildwall, Furcht und Betäubung wirken */ rage: number; ward: number; weak: number; stun: number; /** Kopflos */ daze: number;
 };
 export type QueueItem = { u?: UnitType; /** Welcher Held */ hero?: number; tech?: TechType; path?: PathId; left: number; total: number };
 export type Building = {
@@ -42,6 +42,7 @@ export type Player = {
   /** Alle Bewohner sind Krieger */ sparta: boolean;
   /** Beginn des Festes in Spielsekunden, 0 = nüchtern */ rave: number;
   /** Ab wann ein neuer Held kommen kann bzw. die Fähigkeit bereit ist */ heroAt: number; powerAt: number;
+  /** Friederikes Adventskerzen und Restzeit bis „Frieden auf Erden“, 0 = läuft nicht */ candles: number; finale: number;
   pop: number; cap: number; alive: boolean; bell: boolean; hurtAt: number;
   stats: { gathered: number; kills: number; lost: number; gifts: number };
 } & Record<(typeof TECH_KEYS)[number], number>;
@@ -143,7 +144,7 @@ export class Game {
     this.players = setups.map((p, i) => ({
       ...p, i, food: 200, wood: 200, gold: 100, age: 1, path: [], faction: p.faction ?? 0, mod: modsOf(p.faction ?? 0, []), pop: 0, cap: 0,
       ...(Object.fromEntries(TECH_KEYS.map((k) => [k, 0])) as Record<(typeof TECH_KEYS)[number], number>),
-      heroAt: 0, powerAt: 0, rave: 0, sparta: false, alive: true, bell: false, hurtAt: -999, stats: { gathered: 0, kills: 0, lost: 0, gifts: 0 },
+      heroAt: 0, powerAt: 0, candles: 0, finale: 0, rave: 0, sparta: false, alive: true, bell: false, hurtAt: -999, stats: { gathered: 0, kills: 0, lost: 0, gifts: 0 },
     }));
     this.players.forEach((_, i) => {
       const st = this.map.starts[i];
@@ -165,7 +166,10 @@ export class Game {
   // ---------- Hilfen ----------
   get time(): number { return this.tick / TICK_RATE; }
   ally(a: number, b: number): boolean { return a >= 0 && b >= 0 && this.players[a].team === this.players[b].team; }
-  enemy(a: number, b: number): boolean { return this.time >= this.peace && a >= 0 && b >= 0 && this.players[a].team !== this.players[b].team; }
+  /** Friedenszeit zu Beginn oder Friederikes Weltfrieden */
+  truce = 0;
+  get calm(): boolean { return this.time < this.peace || this.time < this.truce; }
+  enemy(a: number, b: number): boolean { return !this.calm && a >= 0 && b >= 0 && this.players[a].team !== this.players[b].team; }
   unit(id: number): Unit | undefined { const e = this.ents.get(id); return e?.k === 0 ? e : undefined; }
   building(id: number): Building | undefined { const e = this.ents.get(id); return e?.k === 1 ? e : undefined; }
   node(id: number): Node | undefined { const e = this.ents.get(id); return e?.k === 2 ? e : undefined; }
@@ -234,7 +238,7 @@ export class Game {
     const u: Unit = {
       k: 0, id: this.nextId++, t, o, x: p.x, y: p.y, hp, mhp: hp, order: "idle", target: 0, gx: p.x, gy: p.y,
       path: null, px: -1, py: -1, cd: 0, dir: this.rand() * 6.28, anim: Anim.Idle, carry: 0, ck: "food", job: null, back: false,
-      inside: 0, hx: p.x, hy: p.y, lx: p.x, ly: p.y, stuck: 0, tries: 0, saved: 0, savedJob: null, breach: 0, hold: false, home: 0, seen: 0, burn: 0, burnBy: -1, tier: -1, aura: 0, rage: 0, ward: 0, weak: 0, stun: 0, calm: 0, daze: 0,
+      inside: 0, hx: p.x, hy: p.y, lx: p.x, ly: p.y, stuck: 0, tries: 0, saved: 0, savedJob: null, breach: 0, hold: false, home: 0, seen: 0, burn: 0, burnBy: -1, tier: -1, aura: 0, rage: 0, ward: 0, weak: 0, stun: 0, daze: 0,
     };
     this.ents.set(u.id, u);
     this.units.push(u);
@@ -525,7 +529,7 @@ export class Game {
       if (rest.length) this.groupMove(rest, e.x, e.y, true);
       return;
     }
-    if (this.time < this.peace && e.o >= 0 && !this.ally(i, e.o)) this.say(i, "warn", "Noch herrscht Frieden");
+    if (this.calm && e.o >= 0 && !this.ally(i, e.o)) this.say(i, "warn", "Noch herrscht Frieden");
     if (this.enemy(i, e.o)) {
       for (const u of us) this.setOrder(u, "attack", id);
       return;
@@ -730,7 +734,7 @@ export class Game {
         else {
           u.path = this.finder.find(Math.floor(u.x), Math.floor(u.y), goal, pass);
           // Kein Weg? Dann steht vielleicht eine fremde Mauer dazwischen
-          if (this.finder.failed && UNITS[u.t].military && u.t !== "scout" && (u.order === "amove" || u.order === "attack") && this.time >= this.peace) {
+          if (this.finder.failed && UNITS[u.t].military && u.t !== "scout" && (u.order === "amove" || u.order === "attack") && !this.calm) {
             const q = this.finder.breach(Math.floor(u.x), Math.floor(u.y), goal, pass), w = q >= 0 ? this.building(this.occ[q]) : undefined;
             if (w && this.enemy(u.o, w.o)) { u.breach = w.id; u.path = null; return false; }
           }
@@ -804,6 +808,7 @@ export class Game {
   // ---------- Kampf ----------
   private hurt(e: Ent, dmg: number, by: number): void {
     if (e.k === 2 || e.k === 3 || e.hp <= 0) return;
+    if (by >= 0 && by !== e.o && this.time < this.truce) return; // auch was noch in der Luft ist
     const p = this.players[e.o];
     e.hp -= dmg;
     if (this.time - p.hurtAt > 14 && by >= 0) this.say(e.o, "alarm", Math.round(e.x), Math.round(e.y), e.k === 0 && UNITS[e.t].military ? 1 : 0);
@@ -821,7 +826,7 @@ export class Game {
     const p = this.players[b.o], old = this.heroOf(b.o), h = heroesOf(p.faction)[n];
     if (old) this.kill(old, -1, true);
     this.spawn(b, h.t, n);
-    p.powerAt = this.time + 8;
+    p.powerAt = this.time + (h.power === "peace" ? PEACE.first : 8);
     this.say(-1, "hero", b.o, n, b.x, b.y);
   }
 
@@ -843,7 +848,50 @@ export class Game {
     let foes = 0, hurt = 0;
     this.near(h.x, h.y, HERO_REACH, (u) => { if (this.enemy(o, u.o)) { if (UNITS[u.t].military) foes++; } else if (u.hp < u.mhp * 0.6) hurt++; });
     const key = this.heroDef(h).power;
+    if (key === "peace") return !this.calm && !p.finale && (p.candles < PEACE.candles - 1 || p.age >= PEACE.age);
     return key === "riches" || key === "gadget" || (key === "heal" ? hurt >= 3 : foes >= 4);
+  }
+
+  /** Friederike: Frieden auf der ganzen Karte. Vier Mal, und die Partie ist gewonnen */
+  private worldPeace(p: Player, h: Unit): void {
+    if (this.calm) { this.say(p.i, "warn", "Es herrscht schon Frieden"); return; }
+    if (p.finale) return;
+    if (p.candles >= PEACE.candles - 1 && p.age < PEACE.age) { this.say(p.i, "warn", `Die vierte Kerze brennt erst ab der ${AGE_NAMES[PEACE.age]}`); return; }
+    p.candles++;
+    p.powerAt = this.time + PEACE.every;
+    for (const b of this.buildings) b.burn = 0;
+    this.flames.length = 0;
+    for (const u of this.units) { u.burn = 0; if (!this.enemy(p.i, u.o)) u.hp = u.mhp; }
+    if (p.candles >= PEACE.candles) {
+      p.finale = PEACE.finale;
+      this.say(-1, "finale", p.i, h.x, h.y);
+      return;
+    }
+    this.truce = this.time + POWERS.peace.sec; this.shots.length = 0;
+    this.say(-1, "truce", p.i, h.x, h.y, p.candles);
+    // Alle Heere der Welt ziehen heim
+    for (const q of this.players) {
+      if (!q.alive || q.rave) continue;
+      const away = this.units.filter((u) => u.o === q.i && !u.inside && UNITS[u.t].military && u !== h);
+      for (const u of away) { u.target = 0; u.breach = 0; if (u.order === "attack" || u.order === "amove") { this.setOrder(u, "idle"); u.hx = u.x; u.hy = u.y; } }
+      const far = away.filter((u) => { const t = this.nearestOwn(q.i, u.x, u.y, (b) => b.t === "tc"); return t && Math.hypot(t.x - u.x, t.y - u.y) > 12; });
+      for (const t of this.buildings) if (t.o === q.i && t.t === "tc") {
+        const l = far.filter((u) => this.nearestOwn(q.i, u.x, u.y, (b) => b.t === "tc") === t), a = Math.atan2(this.map.size / 2 - t.y, this.map.size / 2 - t.x);
+        if (l.length) this.groupMove(l, t.x + Math.cos(a) * 5, t.y + Math.sin(a) * 5, false);
+      }
+    }
+  }
+
+  /** Läuft „Frieden auf Erden“ ab, während Friederike lebt und draußen steht, ist die Partie gewonnen */
+  private advent(): void {
+    for (const p of this.players) {
+      if (!p.finale || !p.alive) continue;
+      const h = this.heroOf(p.i);
+      if (!h || this.heroDef(h).power !== "peace") { p.finale = 0; p.candles = Math.min(p.candles, PEACE.candles - 1); continue; }
+      if (h.inside) continue; // Verstecken gilt nicht
+      p.finale = Math.max(0, p.finale - DT);
+      if (!p.finale) this.win(p.team, `${p.name} bringt mit Friederike Frieden auf Erden`);
+    }
   }
 
   private usePower(p: Player): void {
@@ -854,8 +902,9 @@ export class Game {
     const friends: Unit[] = [], foes: Unit[] = [];
     this.near(h.x, h.y, HERO_REACH, (u) => { if (u.hp <= 0 || u.inside || Math.hypot(u.x - h.x, u.y - h.y) > HERO_REACH) return; if (this.enemy(p.i, u.o)) foes.push(u); else friends.push(u); });
     const hostile = ["arrows", "quake", "fear", "chaos", "word", "flurry"].includes(key);
+    if (key === "peace") { this.worldPeace(p, h); return; }
     if (hostile && !foes.length) { this.say(p.i, "warn", "Kein Feind in der Nähe"); return; }
-    if (hostile && this.time < this.peace) { this.say(p.i, "warn", "Es herrscht noch Frieden"); return; }
+    if (hostile && this.calm) { this.say(p.i, "warn", "Es herrscht noch Frieden"); return; }
     if (key === "gadget" && (this.units.filter((u) => u.o === p.i && UNITS[u.t].siege).length >= 3 || p.pop + 2 > p.cap)) { this.say(p.i, "warn", "Kein Platz für noch eine Maschine"); return; }
     p.powerAt = this.time + POWER_EVERY;
     this.events.push({ to: -1, see: true, d: ["power", p.i, h.x, h.y, key, h.tier, key === "word" ? WORDS[Math.floor(this.rand() * WORDS.length)] : ""] });
@@ -863,7 +912,6 @@ export class Game {
     else if (key === "shield") for (const u of friends) u.ward = end;
     else if (key === "heal") for (const u of friends) { u.hp = Math.min(u.mhp, u.hp + u.mhp * 0.5); u.burn = 0; }
     else if (key === "plan") for (const u of friends) { u.rage = end; u.ward = end; }
-    else if (key === "peace") for (const u of [...friends, ...foes]) { u.calm = end; if (!this.enemy(p.i, u.o)) u.hp = Math.min(u.mhp, u.hp + u.mhp * 0.25); }
     else if (key === "chaos") for (const u of foes) { if (!UNITS[u.t].siege) { u.daze = end; u.path = null; u.px = -1; } }
     else if (key === "word") for (const u of foes) { if (!UNITS[u.t].siege) u.stun = end; }
     else if (key === "riches") { const n = 45 + 15 * p.age; p.food += n; p.wood += n; p.gold += n; this.say(p.i, "news", `Julia lässt es regnen: je ${n} Nahrung, Holz und Gold`); }
@@ -938,7 +986,6 @@ export class Game {
   }
 
   private fight(u: Unit, e: Ent): void {
-    if (u.calm > this.time) { u.path = null; u.px = -1; u.anim = Anim.Idle; return; }
     const d = UNITS[u.t];
     const g = this.gap(u, e);
     const reach = d.projectile ? this.reach(u.t, u.o) : 0.85 + d.range;
@@ -971,7 +1018,7 @@ export class Game {
     if (e.k === 0) {
       this.units.splice(this.units.indexOf(e), 1);
       this.events.push({ to: -1, see: true, d: ["die", e.t, e.x, e.y, e.o] });
-      if (e.tier >= 0 && !quiet && p.alive) { p.heroAt = this.time + HERO_REST; this.say(-1, "news", `${this.heroDef(e).name} ist gefallen!`); }
+      if (e.tier >= 0 && !quiet && p.alive) { p.heroAt = this.time + HERO_REST; if (this.heroDef(e).power === "peace" && p.candles) { p.candles--; p.finale = 0; this.say(-1, "news", "Eine Adventskerze erlischt"); } this.say(-1, "news", `${this.heroDef(e).name} ist gefallen!`); }
       return;
     }
     this.buildings.splice(this.buildings.indexOf(e), 1);
@@ -1490,6 +1537,7 @@ export class Game {
         } else if (e && (e.k === 0 || e.k === 1) && !(e.k === 0 && e.inside)) { this.hurt(e, this.strike(s.ut, s.o, s.dmg, e), s.o); if (s.burn) this.ignite(e, s.o, s.burn); }
       }
     }
+    this.advent();
     if (this.tick % 5 === 0) { this.smoulder(); this.inspire(); }
 
     if (now >= this.nextGift) { this.nextGift = now + GIFT_EVERY; this.dropGifts(); }

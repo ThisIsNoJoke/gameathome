@@ -6,7 +6,7 @@ export type VUnit = {
   id: number; t: UnitType; o: number; x: number; y: number; sx: number; sy: number; tx: number; ty: number; at: number;
   dir: number; tdir: number; hp: number; anim: number; carry: number; phase: number; walk: number; beat: number; hurt: number; burn: boolean;
   /** Welcher Held aus heroesOf, sonst -1 */ tier: number;
-  /** 1 Ansturm, 2 Schildwall, 4 Furcht, 8 betäubt, 16 Waffenstillstand, 32 kopflos */ fx: number;
+  /** 1 Ansturm, 2 Schildwall, 4 Furcht, 8 betäubt, 32 kopflos */ fx: number;
 };
 export type VBuilding = { id: number; t: BuildingType; o: number; tx: number; ty: number; size: number; x: number; y: number; hp: number; prog: number; age: number; busy: boolean; hurt: number; burn: boolean;
   /** Ausbaustufe bei Mauern, Toren und Türmen */ lvl: number };
