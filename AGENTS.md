@@ -9,7 +9,7 @@ Sie sehen einander nicht. Diese Datei sorgt dafür, dass sie sich nicht in die Q
 |---|---|---|
 | `winterreich` | Aufbau-Strategie im Winter | `src/games/winterreich/`, `public/games/winterreich/`, `tests/winterreich*` |
 | `turbo-kartel` | Rennspiel | `src/games/turbo-kartel/`, `public/games/turbo-kartel/`, `tests/turbo-kartel*` |
-| eigener Branch | Breitseite, Glutwacht, Kistenkracher, Querschläger, Zappelbude, Malen und Raten | `src/games/<id>/`, `public/games/<id>/`, `tests/<id>*` |
+| eigener Branch | Breitseite, Glutwacht, Kistenkracher, Querschläger, Zappelbude, Malen und Raten, Fingerfarben | `src/games/<id>/`, `public/games/<id>/`, `tests/<id>*` |
 | `basis` | nur Gemeinsames | alles Übrige (siehe unten) |
 
 **Erste Handlung in jeder Sitzung:** `git branch --show-current` ausführen, [PLAN.md](PLAN.md) lesen und nur in den Ordnern dieses Branches arbeiten.
