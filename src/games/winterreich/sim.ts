@@ -1,6 +1,6 @@
 // src/games/winterreich/sim.ts — komplette Spiellogik. Läuft auf dem Server (Mehrspieler) und im Browser (Solo).
 import {
-  buildCost, classMod, modsOf, trainsOf, unitAge, unitCost, type Mods, buyGold, sellGold, techCost, pathsFor, wallLine, wallRing, BURN, BURN_TIME, CASTLE_ATK, FORT_HP, SHOT, TECH_KEYS, TOWER_ATK, TRADE_LOT, WALL_CAP,
+  buildCost, classMod, modsOf, trainsOf, unitAge, unitCost, type Mods, buyGold, sellGold, techCost, pathsFor, wallLine, wallRing, BURN, BURN_TIME, CASTLE_ATK, FORT_HP, RAVER, RAVE_SECONDS, SPARTAN, SPARTAN_MIGHT, SHOT, TECH_KEYS, TOWER_ATK, TRADE_LOT, WALL_CAP,
   AGE_BONUS, AGE_NAMES, BUILDINGS, DEFAULT_LAND, DEFAULT_PACE, PACES, CARRY, DT, GATHER_RATE, GIFT_EVERY, GIFT_FIRST, GIFT_LIFE, NODES, POP_CAP,
   TECHS, TICK_RATE, UNITS, WONDER_SECONDS,
   type BotLevel, type BuildingType, type Cost, type NodeType, type PathId, type ResKind, type TechType, type UnitType,
@@ -9,7 +9,7 @@ import { generateMap, rng, type GameMap } from "./map";
 import { GATE, PathFinder, WALL, type Rect } from "./path";
 
 export type Order = "idle" | "move" | "amove" | "attack" | "gather" | "build" | "shelter" | "trade";
-export const enum Anim { Idle, Walk, Chop, Pick, Mine, Build, Attack }
+export const enum Anim { Idle, Walk, Chop, Pick, Mine, Build, Attack, Dance, Trip, Front, Back, Cheer, Chat }
 
 export type Unit = {
   k: 0; id: number; t: UnitType; o: number; x: number; y: number; hp: number; mhp: number;
@@ -36,6 +36,8 @@ export type Ent = Unit | Building | Node | Gift;
 export type Player = {
   i: number; name: string; team: number; color: number; bot: BotLevel | 0;
   food: number; wood: number; gold: number; age: number; path: PathId[]; faction: number; /** Fraktion und Wege zusammengerechnet */ mod: Mods;
+  /** Alle Bewohner sind Krieger */ sparta: boolean;
+  /** Beginn des Festes in Spielsekunden, 0 = nüchtern */ rave: number;
   pop: number; cap: number; alive: boolean; bell: boolean; hurtAt: number;
   stats: { gathered: number; kills: number; lost: number; gifts: number };
 } & Record<(typeof TECH_KEYS)[number], number>;
@@ -135,7 +137,7 @@ export class Game {
     this.players = setups.map((p, i) => ({
       ...p, i, food: 200, wood: 200, gold: 100, age: 1, path: [], faction: p.faction ?? 0, mod: modsOf(p.faction ?? 0, []), pop: 0, cap: 0,
       ...(Object.fromEntries(TECH_KEYS.map((k) => [k, 0])) as Record<(typeof TECH_KEYS)[number], number>),
-      alive: true, bell: false, hurtAt: -999, stats: { gathered: 0, kills: 0, lost: 0, gifts: 0 },
+      rave: 0, sparta: false, alive: true, bell: false, hurtAt: -999, stats: { gathered: 0, kills: 0, lost: 0, gifts: 0 },
     }));
     this.players.forEach((_, i) => {
       const st = this.map.starts[i];
@@ -178,7 +180,7 @@ export class Game {
 
   private unitHp(t: UnitType, o: number): number {
     const p = this.players[o], d = UNITS[t];
-    return d.hp * this.might(o) * classMod(p.mod, "hp", t) * (d.mounted && t !== "scout" ? 1 + 0.12 * p.horses : 1);
+    return d.hp * (p.sparta && t === "spear" ? SPARTAN_MIGHT : 1) * this.might(o) * classMod(p.mod, "hp", t) * (d.mounted && t !== "scout" ? 1 + 0.12 * p.horses : 1);
   }
   private buildingHp(t: BuildingType, o: number): number {
     const p = this.players[o];
@@ -221,6 +223,7 @@ export class Game {
   }
 
   addUnit(t: UnitType, o: number, x: number, y: number): Unit {
+    if (this.players[o].sparta && !UNITS[t].siege) t = "spear";
     const p = this.nearestFree(x, y, this.pass(o)), hp = this.unitHp(t, o);
     const u: Unit = {
       k: 0, id: this.nextId++, t, o, x: p.x, y: p.y, hp, mhp: hp, order: "idle", target: 0, gx: p.x, gy: p.y,
@@ -276,6 +279,7 @@ export class Game {
   command(i: number, cmd: Command): void {
     const p = this.players[i];
     if (!p || !p.alive || this.winner >= 0) return;
+    if (p.rave && cmd.c !== "resign") return; // Hier hört keiner mehr zu
     const mine = (ids: unknown): Unit[] => {
       if (!Array.isArray(ids)) return [];
       const out: Unit[] = [];
@@ -795,7 +799,7 @@ export class Game {
     if (ut !== "building") {
       const ud = UNITS[ut];
       d *= this.might(o) * (1 + 0.14 * p.weapons) * (ud.projectile === "arrow" ? 1 + 0.08 * p.arrows : 1) * (ud.siege ? 1 + 0.3 * p.siege : 1);
-      d *= classMod(p.mod, "dmg", ut);
+      d *= classMod(p.mod, "dmg", ut) * (p.sparta && ut === "spear" ? SPARTAN_MIGHT : 1);
       d *= e.k === 1 ? ud.bonus.building ?? 1 : e.k === 0 ? ud.bonus[e.t] ?? (ut === "ram" ? 0.2 : 1) : 1;
     }
     if (e.k === 0) {
@@ -835,6 +839,7 @@ export class Game {
     for (const f of this.flames) this.near(f.x, f.y, f.r, (u) => { if (this.enemy(f.o, u.o) && u.hp > 0 && Math.hypot(u.x - f.x, u.y - f.y) <= f.r) this.hurt(u, BURN.ground * H, f.o); });
     for (const u of [...this.units]) if (u.burn > 0 && u.hp > 0) { u.burn -= H; if (!u.inside) this.hurt(u, BURN.unit * H, u.burnBy); }
     for (const b of [...this.buildings]) if (b.burn > 0 && b.hp > 0) {
+      if (this.players[b.o].rave) { b.burn -= H; continue; } // fällt nach eigenem Plan, siehe crumble
       b.burn -= H;
       const p = this.players[b.o], stone = b.t === "castle" || (b.t === "tower" ? p.towers > 0 : (b.t === "wall" || b.t === "gate") && p.walls > 0);
       this.hurt(b, (stone ? BURN.stone : BURN.building) * this.might(b.burnBy) * H, b.burnBy);
@@ -890,11 +895,11 @@ export class Game {
   private defeat(p: Player, by = -1): void {
     if (!p.alive) return;
     p.alive = false;
-    this.say(-1, "news", by >= 0 ? `${this.players[by].name} hat ${p.name} besiegt!` : `${p.name} hat aufgegeben`);
+    this.say(-1, "news", p.rave ? `${p.name} hat sein Dorf in Grund und Boden gefeiert` : by >= 0 ? `${this.players[by].name} hat ${p.name} besiegt!` : `${p.name} hat aufgegeben`);
     this.say(p.i, "lost", 0);
     for (const e of [...this.units, ...this.buildings]) if (e.o === p.i) this.kill(e, -1);
     const teams = new Set(this.players.filter((q) => q.alive).map((q) => q.team));
-    if (teams.size <= 1) this.win([...teams][0] ?? p.team, "Alle gegnerischen Rathäuser sind gefallen");
+    if (teams.size <= 1) this.win([...teams][0] ?? p.team, p.rave ? `${p.name} hat sein Dorf in Grund und Boden gefeiert` : "Alle gegnerischen Rathäuser sind gefallen");
   }
 
   private win(team: number, why: string): void {
@@ -904,8 +909,129 @@ export class Game {
   }
 
   // ---------- Pro Takt ----------
+  // ---------- Sparta ----------
+  private posts = new Map<number, { x: number; y: number; dir: number; anim: Anim; mate: number; since: number }>();
+
+  /** Werkzeug fallen lassen, Schild aufnehmen. Belagerungsgerät bleibt, wie es ist */
+  private startSparta(p: Player, at: Building): void {
+    p.sparta = true; p.bell = false;
+    for (const b of this.buildings) if (b.o === p.i) { b.rallyRes = null; if (b.auto && !UNITS[b.auto].siege) b.auto = null; }
+    for (const u of this.units) if (u.o === p.i && !UNITS[u.t].siege) {
+      if (u.inside && u.t === "villager") this.release(u);
+      u.t = "spear"; u.carry = 0; u.job = null; u.savedJob = null; u.hold = false;
+      u.hp = u.mhp = this.unitHp("spear", p.i);
+      if (!u.inside) { this.setOrder(u, "idle"); u.hx = u.x; u.hy = u.y; }
+    }
+    this.muster(p);
+    this.say(-1, "news", `${p.name} hat aus allen Bewohnern Krieger gemacht`);
+    this.say(-1, "sparta", p.i, at.x, at.y);
+  }
+
+  /** Alle zwölf Sekunden suchen sich Müßige neue Gesellschaft: eine Phalanx oder ein Schwätzchen über Bauchmuskeln */
+  private muster(p: Player): void {
+    const idle = this.units.filter((u) => u.o === p.i && u.t === "spear" && u.order === "idle" && !u.inside && !u.target && !u.hold);
+    for (const id of [...this.posts.keys()]) { const u = this.unit(id); if (!u || (u.o === p.i && !idle.includes(u))) this.posts.delete(id); }
+    const left = new Set(idle);
+    for (const u of idle) {
+      if (!left.has(u)) continue;
+      const near = [...left].filter((v) => Math.hypot(v.x - u.x, v.y - u.y) < 9).sort((a, b) => Math.hypot(a.x - u.x, a.y - u.y) - Math.hypot(b.x - u.x, b.y - u.y));
+      const line = near.length >= 5 && this.rand() < 0.6, n = line ? Math.min(6 + Math.floor(this.rand() * 7), near.length) : Math.min(this.rand() < 0.65 ? 2 : 3, near.length), g = near.slice(0, n);
+      const mx = g.reduce((s, v) => s + v.x, 0) / n, my = g.reduce((s, v) => s + v.y, 0) / n;
+      for (const v of g) left.delete(v);
+      if (line) {
+        // Schulter an Schulter, Blick zur Kartenmitte: von dort kommt der Feind
+        const wide = Math.ceil(n / 2), dir = Math.atan2(this.map.size / 2 - my, this.map.size / 2 - mx) + (this.rand() - 0.5) * 0.7, c = Math.cos(dir), s = Math.sin(dir), o = this.nearestFree(mx + c * 0.5, my + s * 0.5, this.pass(p.i));
+        g.forEach((v, k) => {
+          const row = Math.floor(k / wide), inRow = Math.min(wide, n - row * wide), side = ((k % wide) - (inRow - 1) / 2) * 0.86, back = -row * 0.95, q = this.nearestFree(o.x + c * back - s * side, o.y + s * back + c * side, this.pass(p.i));
+          this.posts.set(v.id, { x: q.x, y: q.y, dir, anim: row ? Anim.Back : Anim.Front, mate: 0, since: this.time });
+        });
+      } else if (n > 1) g.forEach((v, k) => {
+        const a = (k / n) * 6.283 + v.id, q = this.nearestFree(mx + Math.cos(a) * 0.62, my + Math.sin(a) * 0.62, this.pass(p.i));
+        this.posts.set(v.id, { x: q.x, y: q.y, dir: a + Math.PI, anim: Anim.Chat, mate: k + 1, since: this.time });
+      });
+      else this.posts.set(u.id, { x: u.x, y: u.y, dir: u.dir, anim: Anim.Chat, mate: 1, since: this.time });
+    }
+  }
+
+  /** Liefert false, wenn gerade nichts zu tun ist */
+  private laconic(u: Unit): void {
+    const q = this.posts.get(u.id);
+    if (!q) return;
+    u.hx = q.x; u.hy = q.y;
+    if (Math.hypot(u.x - q.x, u.y - q.y) > 0.28 && this.time - q.since < 6) { if (!this.walk(u, { x0: q.x | 0, y0: q.y | 0, x1: q.x | 0, y1: q.y | 0 }, q.x, q.y, true)) return; }
+    u.path = null; u.dir = q.dir;
+    const t = (this.time - q.since) % 6;
+    // Die Phalanx brüllt gemeinsam, im Gespräch spannt reihum einer die Muskeln an
+    u.anim = q.mate ? (Math.floor((this.time - q.since) / 2.4) % 3 === q.mate - 1 ? Anim.Cheer : Anim.Chat) : t > 4.1 ? Anim.Cheer : q.anim;
+  }
+
+  // ---------- Das Fest ----------
+  private guests = new Map<number, { act: "dance" | "trip" | "wreck" | "roam"; until: number; target: number }>();
+  /** Wann welches Gebäude fällt */
+  private doom = new Map<number, number>();
+
+  /** Alle lassen alles stehen. Ab jetzt nimmt das Dorf keine Befehle mehr an */
+  private startRave(p: Player): void {
+    p.rave = this.time; p.bell = false;
+    const mine = this.buildings.filter((b) => b.o === p.i);
+    for (const b of mine) { b.queue.length = 0; b.auto = null; b.rally = null; b.rallyRes = null; }
+    for (const u of this.units) if (u.o === p.i) { if (u.inside) this.release(u); u.carry = 0; u.back = false; this.setOrder(u, "idle"); }
+    // Zuerst Kleinkram, das letzte Rathaus ganz zum Schluss
+    const tcs = mine.filter((b) => b.t === "tc"), rest = mine.filter((b) => b.t !== "tc").sort((a, b) => ((a.id * 7919) % 101) - ((b.id * 7919) % 101));
+    rest.forEach((b, k) => this.doom.set(b.id, p.rave + RAVE_SECONDS * (0.2 + 0.68 * ((k + 1) / rest.length))));
+    tcs.forEach((b, k) => this.doom.set(b.id, p.rave + RAVE_SECONDS * (1 - 0.04 * k)));
+    const home = tcs[0] ?? mine[0];
+    this.say(-1, "news", `Aus dem Dorf von ${p.name} dröhnt plötzlich Musik`);
+    this.say(-1, "rave", p.i, home?.x ?? this.map.size / 2, home?.y ?? this.map.size / 2);
+  }
+
+  private feast(u: Unit): void {
+    const p = this.players[u.o];
+    u.anim = Anim.Idle;
+    let g = this.guests.get(u.id);
+    if (!g || this.time > g.until) {
+      const done = (this.time - p.rave) / RAVE_SECONDS, r = this.rand(), hall = this.nearestOwn(u.o, u.x, u.y, (b) => b.t === "tc");
+      const act = !g ? "dance" : r < 0.2 + done * 0.35 ? "wreck" : r < 0.72 ? "dance" : r < 0.86 ? "trip" : "roam";
+      g = { act, until: this.time + 9 + this.rand() * 9, target: 0 };
+      this.guests.set(u.id, g);
+      u.path = null; u.px = -1; u.cd = 0;
+      if (act === "wreck") {
+        // Am liebsten das, was als Nächstes fällt
+        const l = this.buildings.filter((b) => b.o === u.o).sort((a, b) => (this.doom.get(a.id) ?? 1e9) - (this.doom.get(b.id) ?? 1e9));
+        g.target = l[Math.floor(this.rand() * Math.min(5, l.length))]?.id ?? 0;
+        g.until += 6;
+      } else if (act !== "trip" && hall) {
+        const a = this.rand() * 6.28, d = act === "dance" ? hall.size / 2 + 0.8 + this.rand() * 3.4 : 7 + this.rand() * 7;
+        const q = this.nearestFree(Math.max(2, Math.min(this.map.size - 2, hall.x + Math.cos(a) * d)), Math.max(2, Math.min(this.map.size - 2, hall.y + Math.sin(a) * d)), this.pass(u.o));
+        u.gx = q.x; u.gy = q.y;
+      } else { u.gx = u.x; u.gy = u.y; }
+    }
+    if (g.act === "trip") { u.anim = Anim.Trip; u.dir += 0.05; return; }
+    if (g.act === "wreck") {
+      const b = this.building(g.target);
+      if (!b) { g.until = 0; return; }
+      if (this.arrive(u, b)) { u.path = null; u.px = -1; u.anim = Anim.Attack; u.dir = Math.atan2(b.y - u.y, b.x - u.x); }
+      return;
+    }
+    if (g.target || Math.hypot(u.x - u.gx, u.y - u.gy) < 0.6 || this.walk(u, this.spot(u), u.gx, u.gy, true)) {
+      g.target = 1; u.path = null;
+      if (g.act === "roam") g.until = 0;
+      else { u.anim = Anim.Dance; u.dir += Math.sin(this.time * 1.1 + u.id) * 0.09; }
+    }
+  }
+
+  private crumble(b: Building): void {
+    const p = this.players[b.o], end = this.doom.get(b.id) ?? p.rave + RAVE_SECONDS * 0.5, from = p.rave + 6;
+    if (this.tick % 5) return;
+    const left = Math.max(0, (end - this.time) / Math.max(1, end - from));
+    if (left < 0.42 && b.t !== "farm" && b.t !== "wall") { b.burn = 2; b.burnBy = b.o; }
+    const over = b.hp - b.mhp * Math.min(1, left);
+    if (over > 0) this.hurt(b, over + (left ? 0 : 1), -1);
+  }
+
   private stepUnit(u: Unit): void {
     if (u.cd > 0) u.cd -= DT * this.mv;
+    if (this.players[u.o].rave) { this.feast(u); return; }
     if (u.inside) { if (u.hp < u.mhp) u.hp = Math.min(u.mhp, u.hp + u.mhp * 0.015 * DT); return; }
     const d = UNITS[u.t];
     u.anim = Anim.Idle;
@@ -943,6 +1069,7 @@ export class Game {
         if (!d.military || u.t === "scout") break;
         if ((this.tick + u.id) % 5 === 0) u.target = this.acquire(u, d.sight - 1)?.id ?? 0;
         const e = u.target ? this.ents.get(u.target) : undefined;
+        if (!e && this.players[u.o].sparta && u.t === "spear" && !u.hold) { this.laconic(u); break; }
         const away = Math.hypot(u.x - u.hx, u.y - u.hy);
         if (e && u.hold && this.gap(u, e) > (d.projectile ? this.reach(u.t, u.o) : 0.85 + d.range)) { u.target = 0; break; }
         if (e && away < 11) this.fight(u, e);
@@ -1090,6 +1217,7 @@ export class Game {
   private stepBuilding(b: Building): void {
     const d = BUILDINGS[b.t], p = this.players[b.o];
     b.builders = 0;
+    if (p.rave) { this.crumble(b); return; }
     if (b.prog < 1) return;
     if (d.atk && d.range) {
       b.cd -= DT;
@@ -1115,9 +1243,9 @@ export class Game {
       b.queue.push({ u: b.auto, left: ud.time, total: ud.time });
     }
     // Ohne Dorfbewohner und ohne Nahrung ginge es nie weiter: das Rathaus stellt dann jemanden
-    if (b.t === "tc" && this.tick % 200 === 0 && p.food < UNITS.villager.cost.food! && !b.queue.length && !this.units.some((u) => u.o === b.o && u.t === "villager")) {
+    if (b.t === "tc" && this.tick % (p.sparta ? 400 : 200) === 0 && p.food < UNITS.villager.cost.food! && !b.queue.length && !this.units.some((u) => u.o === b.o && u.t === "villager")) {
       this.spawn(b, "villager");
-      this.say(b.o, "news", "Ein Flüchtling schließt sich deinem Dorf an");
+      this.say(b.o, "news", p.sparta ? "Noch ein Krieger will nach Sparta" : "Ein Flüchtling schließt sich deinem Dorf an");
     }
     const q = b.queue[0];
     if (!q) return;
@@ -1132,6 +1260,8 @@ export class Game {
         if (q.path) { p.path.push(q.path); p.mod = modsOf(p.faction, p.path); this.say(b.o, "path", q.path); }
         this.refit(b.o);
         this.say(-1, "age", b.o, p.age, `${p.name} erreicht die ${AGE_NAMES[p.age]}`);
+        if (!p.rave && !p.bot && RAVER.test(p.name)) { b.queue.shift(); this.startRave(p); return; }
+        if (!p.sparta && !p.bot && SPARTAN(p.name, p.faction)) this.startSparta(p, b);
       } else {
         p[q.tech]++;
         this.refit(b.o);
@@ -1146,7 +1276,8 @@ export class Game {
     const tx = b.rally?.x ?? this.map.size / 2, ty = b.rally?.y ?? this.map.size / 2;
     const a = Math.atan2(ty - b.y, tx - b.x);
     const u = this.addUnit(t, b.o, b.x + Math.cos(a) * (b.size * 0.72 + 0.4), b.y + Math.sin(a) * (b.size * 0.72 + 0.4));
-    this.players[b.o].pop += UNITS[t].pop;
+    this.players[b.o].pop += UNITS[u.t].pop;
+    if (u.t !== t) return; // in Sparta werden alle Krieger
     if (t === "trader") { u.home = b.id; this.startTrade(u); return; }
     if (t === "villager" && b.rallyRes) { this.assignJob(u, b.rallyRes); return; }
     if (b.rally) {
@@ -1232,6 +1363,7 @@ export class Game {
     if (this.peace && this.tick === this.peace * TICK_RATE) this.say(-1, "peace");
     this.countWorkers();
     this.rebucket();
+    if (this.tick % 120 === 0) for (const p of this.players) if (p.sparta && p.alive) this.muster(p);
     // Reihum anfangen, damit bei knapper Rechenzeit nicht immer dieselben warten
     const all = [...this.units], from = (this.tick * 7) % (all.length || 1);
     for (let k = 0; k < all.length; k++) { const u = all[(k + from) % all.length]; if (u.hp > 0) this.stepUnit(u); }

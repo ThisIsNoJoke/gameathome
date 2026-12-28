@@ -4,6 +4,7 @@ import { TEAM_COLORS, type BuildingType, type UnitType, BUILDINGS, CLASS, UNITS 
 import { noise } from "../map";
 import type { Assets, Pack } from "./assets";
 import { Fire } from "./fire";
+import { Rave } from "./rave";
 import type { Model } from "./geo";
 import { bannerModel, brazierModel, foodModel, goldModel, woodModel, giftModel, ornamentsModel, scaffoldModel, sleighModel } from "./models";
 
@@ -139,6 +140,13 @@ s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <comm
     s.fragmentShader = s.fragmentShader
       .replace("#include <color_fragment>", `
         vec3 alb = tx.rgb;
+        ${o.skin ? `bool neon = vTeam.r > 1.5; vec3 lamp = vTeam - vec3(2., 0., 0.);
+        if (neon) {
+          // Partygast: schwarze Kleidung, Haut bleibt Haut, Teamstoff leuchtet
+          float g0 = dot(alb, vec3(.33));
+          bool bare = vFlag < .5 && alb.r > alb.g * 1.22 && alb.g > alb.b * 1.12 && g0 > .09 && g0 < .62;
+          if (!bare) alb = vec3(g0 * .16) + (vFlag > .5 && vFlag < 1.5 ? lamp * (1. - tx.a) * .9 : vec3(0.));
+        } else` : ""}
         if (vFlag > .5 && vFlag < 1.5) alb *= mix(vTeam * 1.25, vec3(1.), tx.a);
         else if (vFlag > 2.5) alb *= mix(vec3(.30, .16, .07), vec3(1.), tx.a);
         ${o.ore ? "float vein = smoothstep(.035, .13, tx.r - tx.b); alb = mix(alb * .8, vec3(1.15, .66, .13), vein);" : ""}
@@ -158,7 +166,8 @@ s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <comm
         reflectedLight.indirectDiffuse *= ${o.leaf ? "mix(.75, 1.12, vAo)" : "ao * 1.18"};
         reflectedLight.directDiffuse *= ${o.leaf ? "1." : "mix(.62, 1.04, vAo)"};
         float rim = pow(1. - clamp(dot(normal, normalize(vViewPosition)), 0., 1.), 3.) * (.35 + .65 * clamp(up, 0., 1.));
-        reflectedLight.indirectDiffuse += diffuseColor.rgb * uHaze * rim * ${o.skin ? "1.5" : ".5"};`)
+        reflectedLight.indirectDiffuse += diffuseColor.rgb * uHaze * rim * ${o.skin ? "1.5" : ".5"};
+        ${o.skin ? "if (neon) reflectedLight.indirectDiffuse += lamp * (rim * 1.5 + (vFlag > .5 && vFlag < 1.5 ? .35 * (1. - tx.a) : 0.));" : ""}`)
       .replace("#include <opaque_fragment>", "#include <opaque_fragment>\n" + MOOD);
   };
   mat.customProgramCacheKey = () => "model" + depth + JSON.stringify({ ...o, snow: 0 });
@@ -360,6 +369,9 @@ const SKY = ([
   [1, "#ffd9ae", 3.7, "#9fbbe8", "#565a68", 1.35, "#a2b0c4", 0],
 ] as [number, string, number, string, string, number, string, number][]).map(([t, sun, si, sky, low, hi, haze, night]) => ({ t, sun: new THREE.Color(sun), si, sky: new THREE.Color(sky), low: new THREE.Color(low), hi, haze: new THREE.Color(haze), night }));
 
+/** Nummer des kleinen Zusatzpakets world/sparta */
+export const SPARTA = 90;
+
 export class Scene {
   renderer: THREE.WebGLRenderer;
   scene = new THREE.Scene();
@@ -408,6 +420,11 @@ export class Scene {
   private brazier: Batch;
   private glow = new Uint8Array(4); private glowTex: THREE.DataTexture | null = null; private glowAt = 0;
   private lights: number[] = [];
+  /** Nur da, wenn ein Dorf feiert */ rave: Rave | null = null;
+  /** Gesetzt, während ein Partygast gezeichnet wird: Farbe, Hüpfhöhe, tanzt er? */ guest: { c: THREE.Color; hop: number; dancing: boolean; id: number; trip: number } | null = null;
+  /** Gesetzt, während ein Spartaner gezeichnet wird: 1 mit Helm, 2 ohne */ spartan = 0;
+  /** Licht herunterdrehen, 1 = normal */ dim = 1;
+  private glowsUp = new THREE.Color();
   private blazes: { x: number; z: number; r: number; until: number }[] = [];
   private dead: { m: string; x: number; z: number; dir: number; team: number; t: number; f: number; side: number }[] = [];
   private falling: { m: string; x: number; z: number; ry: number; team: number; t: number; h: number; size: number }[] = [];
@@ -545,7 +562,7 @@ export class Scene {
   private name(f: number, n: string): string {
     if (this.a.models[`f${f}_${n}`]) return `f${f}_${n}`;
     for (const p of this.packs) if (this.a.models[`f${p}_${n}`]) return `f${p}_${n}`;
-    return this.a.models[n] ? n : "w1_post";
+    return this.a.models[n] ? n : /^spartan/.test(n) ? this.name(1, "spear1") : "w1_post";
   }
 
   private batch(g: THREE.BufferGeometry, cap: number, building = false): Batch {
@@ -830,12 +847,18 @@ export class Scene {
   unit(t: UnitType, age: number, id: number, x: number, z: number, dir: number, team: number, clip: string, p: number, men: number, f = 0): void {
     const put = (model: string, px: number, pz: number, off: number, s: number, d: number) => {
       const c = this.a.models[model].clips!, [start, n] = c[clip] ?? c.idle, q = ((((p + off) % 1) + 1) % 1) * n, i = Math.floor(q);
-      this.models[model].add(px, this.height(px, pz), pz, -d, s, this.teams[team], start + i, start + ((i + 1) % n), q - i, 0);
+      const G = this.guest, y = this.height(px, pz) + (G ? G.hop : 0);
+      this.models[model].add(px, y, pz, -d, s, G ? this.glowsUp.setRGB(G.c.r + 2, G.c.g, G.c.b) : this.teams[team], start + i, start + ((i + 1) % n), q - i, 0);
+      if (!G || !this.rave || UNITS[t].siege || this.crowd > 1) return;
+      const h = headAt(this.a, model, start + i), a = h[0] * s, b = h[2] * s, x1 = px + Math.cos(d) * a - Math.sin(d) * b, z1 = pz + Math.sin(d) * a + Math.cos(d) * b;
+      this.rave.dress(x1, y + h[1] * s, z1, d, G.id + ((off * 10) | 0), G.dancing);
+      if (G.trip >= 0) this.rave.trip(x1, y + h[1] * s, z1, G.id, G.trip);
     };
     const jit = (id * 0.618) % 1;
     this.troops++;
     if (this.crowd > 1) men = Math.min(men, this.crowd > 2 ? 1 : 2);
-    if (t === "villager") put(this.name(f, soldierModel(t, age, id)), x, z, jit, 1.16 + jit * 0.06, dir);
+    if (this.spartan && t === "spear") put(this.name(SPARTA, this.spartan > 1 ? "spartanB" : "spartan"), x, z, /^(front|back|cheer)$/.test(clip) ? jit * 0.08 : jit, 1.24 + jit * 0.08, dir);
+    else if (t === "villager") put(this.name(f, soldierModel(t, age, id)), x, z, jit, 1.16 + jit * 0.06, dir);
     else if (CLASS[t] === "foot" || CLASS[t] === "shot") {
       const c = Math.cos(dir), q = Math.sin(dir);
       const spots = CLASS[t] === "foot" ? [[0.24, 0], [-0.19, 0.31], [-0.19, -0.31]] : [[0.12, 0.24], [0.12, -0.24], [-0.24, 0]];
@@ -849,7 +872,7 @@ export class Scene {
   /** Die Figur, in deren Kopf die Kamera steckt: dasselbe Modell wie sonst, aber allein und genau an der Stelle.
    *  Liefert, wo ihr Kopf gerade ist: nach vorn, zur Seite und über dem Boden */
   self(t: UnitType, age: number, x: number, z: number, dir: number, team: number, clip: string, p: number, fc = 0): { ahead: number; side: number; up: number } {
-    const s = 1.12, name = this.name(fc, soldierModel(t, age));
+    const s = 1.12, name = this.spartan && t === "spear" ? this.name(SPARTA, "spartan") : this.name(fc, soldierModel(t, age));
     const c = this.a.models[name].clips!, [start, n] = c[clip] ?? c.idle, f = (((p % 1) + 1) % 1) * n, i = Math.floor(f);
     this.models[name].add(x, this.height(x, z), z, -dir, s, this.teams[team], start + i, start + ((i + 1) % n), f - i, 0);
     if (UNITS[t].siege) return t === "ram" ? { ahead: -1.1, side: 0, up: 2.5 } : { ahead: -1.7, side: 0.25, up: 1.7 };
@@ -890,21 +913,22 @@ export class Scene {
     this.fire.add(x, y + size * 0.4, z, size * (2.4 + night * 1.2), seed, 1);
     this.light(x, z, 2.2 + size * 2.4, (0.22 + 0.55 * night) * Math.min(1.4, 0.7 + size * 0.6) * (0.88 + 0.12 * Math.sin(this.time * 11 + seed * 7)));
   }
+  party(): Rave { return (this.rave ??= new Rave(this)); }
   /** Licht auf Boden, Mauern und Figuren in der Nähe */
-  light(x: number, z: number, r: number, power: number): void { if (this.lights.length < 4 * 160) this.lights.push(x, z, r, power); }
+  light(x: number, z: number, r: number, power: number, c?: THREE.Color): void { if (this.lights.length < 7 * 160) this.lights.push(x, z, r, power, c?.r ?? 1, c?.g ?? 0.46, c?.b ?? 0.13); }
   private paintLights(): void {
     if (this.time - this.glowAt < 0.07 || !this.glowTex) return;
     this.glowAt = this.time;
     const g = this.glow, s = this.size, L = this.lights;
     g.fill(0);
-    for (let q = 0; q < L.length; q += 4) {
+    for (let q = 0; q < L.length; q += 7) {
       const x = L[q], z = L[q + 1], r = L[q + 2], p = L[q + 3] * 255;
       for (let j = Math.max(0, Math.floor(z - r)); j <= Math.min(s - 1, z + r); j++) for (let i = Math.max(0, Math.floor(x - r)); i <= Math.min(s - 1, x + r); i++) {
         const d = ((i + 0.5 - x) ** 2 + (j + 0.5 - z) ** 2) / (r * r);
         if (d >= 1) continue;
         const v = p * (1 - d) ** 2, k = (j * s + i) * 4;
-        const n = g[k] + v * (1 - g[k] / 255); // viele Feuer nebeneinander sättigen weich
-        g[k] = n; g[k + 1] = n * 0.46; g[k + 2] = n * 0.13;
+        const w = 1 - Math.max(g[k], g[k + 1], g[k + 2]) / 255; // viele Feuer nebeneinander sättigen weich
+        for (let c = 0; c < 3; c++) g[k + c] = Math.min(255, g[k + c] + v * w * L[q + 4 + c]);
       }
     }
     this.glowTex.needsUpdate = true;
@@ -926,7 +950,7 @@ export class Scene {
   /** Gefallene kippen um und bleiben kurz im Schnee liegen */
   fell(t: UnitType, age: number, f: number, x: number, z: number, dir: number, team: number, id: number): void {
     if (this.dead.length > 60 || UNITS[t].siege || t === "trader") return;
-    const m = this.name(f, soldierModel(t, age, id)), c = this.a.models[m].clips!, [start, n] = c.attack ?? c.idle;
+    const m = this.spartan && t === "spear" ? this.name(SPARTA, "spartan") : this.name(f, soldierModel(t, age, id)), c = this.a.models[m].clips!, [start, n] = c.attack ?? c.idle;
     this.dead.push({ m, x, z, dir, team, t: 0, f: start + (id % n), side: id % 2 ? 1 : -1 });
   }
   /** Gebäude stürzt ein: absacken, kippen, Staub, danach liegen Trümmer */
@@ -1070,6 +1094,7 @@ export class Scene {
     this.sun.color.lerpColors(a.sun, b.sun, k); this.sun.intensity = a.si + (b.si - a.si) * k;
     this.hemi.color.lerpColors(a.sky, b.sky, k); this.hemi.groundColor.lerpColors(a.low, b.low, k); this.hemi.intensity = a.hi + (b.hi - a.hi) * k;
     this.u.uHaze.value.lerpColors(a.haze, b.haze, k); this.u.uNight.value = a.night + (b.night - a.night) * k;
+    if (this.dim < 1) { this.sun.intensity *= this.dim; this.hemi.intensity *= this.dim; }
   }
 
   // ---------- Kamera ----------
@@ -1186,6 +1211,7 @@ export class Scene {
     g.getAttribute("iPos").needsUpdate = true; g.getAttribute("iBar").needsUpdate = true;
     this.sortCrowd();
     this.effects(dt);
+    this.rave?.end(dt);
     this.fire.end();
     this.paintLights();
     this.placeCamera();

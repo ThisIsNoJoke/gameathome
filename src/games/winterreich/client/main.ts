@@ -1,16 +1,17 @@
 // client/main.ts — Ablauf im Browser: Startseite, Lobby, Steuerung, Anzeige
 import {
-  AGE_INFO, AGE_NAMES, BOT_LEVELS, LANDS, PACES, unitName, BRANCHES, BUILD_TABS, CASTLE_NAMES, SHOT, buildCost, buyGold, FACTIONS, GATE_NAMES, PATHS, pathsFor, sellGold, techCost, modsOf, TOWER_NAMES, TRADE_LOT, trainsOf, unitAge, unitCost, wallLine, wallRing, WALL_NAMES, BUILDINGS, NODES, SHOUTS, TEAM_COLORS, TECHS, UNITS, WONDER_SECONDS, TICK_RATE,
+  AGE_INFO, AGE_NAMES, BOT_LEVELS, LANDS, PACES, unitName, BRANCHES, BUILD_TABS, CASTLE_NAMES, RAVE_SECONDS, SHOT, SPARTAN, buildCost, buyGold, FACTIONS, GATE_NAMES, PATHS, pathsFor, sellGold, techCost, modsOf, TOWER_NAMES, TRADE_LOT, trainsOf, unitAge, unitCost, wallLine, wallRing, WALL_NAMES, BUILDINGS, NODES, SHOUTS, TEAM_COLORS, TECHS, UNITS, WONDER_SECONDS, TICK_RATE,
   type BuildingType, type Cost, type PathId, type TechType, type UnitType,
 } from "../defs";
 import type { LobbyMsg, SnapMsg, StartMsg, TvMsg } from "../host";
 import type { FightMsg } from "../battle";
 import type { Command } from "../sim";
-import { isMuted, play, toggleMute, unlock, type Sound } from "./audio";
+import { isMuted, play, toggleMute, unlock, type Sound, blackout, hush, techno, warcry } from "./audio";
+import { NEON } from "./rave";
 import { loadPack } from "./assets";
 import { Eyes } from "./eyes";
 import { local, online, roomCode, type Link } from "./net";
-import { Scene } from "./scene";
+import { SPARTA, Scene } from "./scene";
 import { State, type VBuilding, type VUnit } from "./state";
 import { Television } from "./tv";
 
@@ -52,7 +53,7 @@ const fac = () => S.players[S.you]?.faction ?? 0;
 const mods = () => modsOf(fac(), S.me.path);
 let askDelete = false;
 
-const send = (cmd: Command) => link?.send({ t: "cmd", cmd });
+const send = (cmd: Command) => { if (partying(S.you) && cmd.c !== "resign") shrug(); else { link?.send({ t: "cmd", cmd }); if (spartans(S.you) && (cmd.c === "move" || cmd.c === "target")) roar(0.8, true); } };
 
 // ---------- Modellpakete ----------
 const phone = matchMedia("(pointer: coarse)").matches;
@@ -67,6 +68,13 @@ function ensure(f: number, progress?: (p: number) => void): Promise<void> {
     packs.set(f, p);
   }
   return p;
+}
+
+/** Kleines Zusatzpaket für Leonidas. Lädt still, sobald er am Start ist */
+function hoplites(players: { name: string; faction: number }[]): void {
+  if (packs.has(SPARTA) || !players.some((p) => SPARTAN(p.name, p.faction))) return;
+  const p = loadPack("world/", "sparta", phone, sharp()).then((q) => scene.addPack(SPARTA, q));
+  p.catch((e) => { console.error(e); packs.delete(SPARTA); }); packs.set(SPARTA, p);
 }
 
 function noTv(): void { eyes.close(); tv.close(); }
@@ -214,7 +222,7 @@ function begin(m: StartMsg): void {
   scene.u.uFogOn.value = m.you >= 0 ? 1 : 0;
   mode = "game"; screen.innerHTML = ""; hud.hidden = false;
   for (const p of m.players) void ensure(p.faction).catch(() => {});
-  squad = []; groups = [];
+  squad = []; groups = []; partied = false; sober(); hoplites(m.players);
   const team = m.players[Math.max(0, m.you)].color;
   iconTeam = team;
   makeIcons(1);
@@ -225,7 +233,7 @@ function begin(m: StartMsg): void {
 
 /** Fernseher und Zuschauer: Eckdaten und Karte statt 3D-Ansicht */
 function television(m: TvMsg): void {
-  S.you = -1; S.players = m.players; S.stats = m.pl; S.tick = m.k;
+  S.you = -1; S.players = m.players; S.stats = m.pl; S.tick = m.k; hoplites(m.players);
   for (const p of m.players) void ensure(p.faction).catch(() => {});
   if (mode !== "tv") { mode = "tv"; ended = false; screen.innerHTML = ""; hud.hidden = pop.hidden = true; tv.open(); play("tune"); }
   tv.show(m);
@@ -277,15 +285,24 @@ function event(v: (string | number)[]): void {
     case "shot": scene.shoot(a, b, c, d, e, f, Number(e) & SHOT.stone ? 1.2 : S.buildingAt(a, b) ? 2.6 : 0.7); at(Number(e) & SHOT.stone ? "boom" : "arrow", a, b); break;
     case "fire": scene.blaze(b, c, d, e); break;
     case "heal": if (seen(b, c)) for (let i = 0; i < 4; i++) scene.puff(Number(b) + (Math.random() - 0.5) * 0.6, scene.height(b, c) + 0.5, Number(c) + (Math.random() - 0.5) * 0.6, { vy: 0.7, grow: -0.05, max: 0.9, size: 0.13, r: 0.55, g: 1, b: 0.55, a: 0.85 }); break;
-    case "die": { scene.burst(b, c, 8, [0.95, 0.97, 1], 0.8); at("die", b, c); const u = nearest(lost.units, b, c); if (u) scene.fell(u.t, S.stats[u.o]?.[0] ?? 1, S.players[u.o].faction, u.x, u.y, u.dir, S.players[u.o].color, u.id); break; }
+    case "die": { scene.burst(b, c, 8, [0.95, 0.97, 1], 0.8); at("die", b, c); const u = nearest(lost.units, b, c); if (u) { scene.spartan = spartans(u.o) ? 1 : 0; scene.fell(u.t, S.stats[u.o]?.[0] ?? 1, S.players[u.o].faction, u.x, u.y, u.dir, S.players[u.o].color, u.id); scene.spartan = 0; } break; }
     case "fall": { const q = nearest(lost.buildings, b, c); if (q) scene.collapse(q.t, q.age, q.id, q.lvl, S.players[q.o].faction, q.x, q.y, S.players[q.o].color); } for (let i = 0; i < (Number(d) > 1 ? 4 : 1); i++) scene.burst(Number(b) + (Math.random() - 0.5) * Number(d), Number(c) + (Math.random() - 0.5) * Number(d), 14, i % 2 ? [0.5, 0.4, 0.33] : [0.9, 0.93, 1], 2, 0.8); scene.shake = Math.max(scene.shake, 0.25 * loud(b, c)); at("fall", b, c); break;
-    case "sleigh": scene.fly(c); if (!demo) { say("Der Schlitten kommt! Schnapp dir die Geschenke in der Mitte.", "good"); play("sleigh"); pings.push({ x: a, y: b, t: scene.time, color: "#ffd05a" }); } break;
+    case "sleigh": scene.fly(c); if (!demo && !partying(S.you)) { say("Der Schlitten kommt! Schnapp dir die Geschenke in der Mitte.", "good"); play("sleigh"); pings.push({ x: a, y: b, t: scene.time, color: "#ffd05a" }); } break;
   }
   if (demo) return;
   switch (k) {
     case "alarm": if (Number(c) && loud(a, b) > 0.25) break; say(Number(c) ? "Deine Truppen kämpfen!" : "Du wirst angegriffen!", "alarm", { x: a, y: b }); play("alarm"); navigator.vibrate?.(80); pings.push({ x: a, y: b, t: scene.time, color: "#ff5a4d" }); break;
     case "warn": say(String(a), ""); play("warn"); break;
     case "news": say(String(a), "good"); break;
+    case "rave":
+      if (Number(a) !== S.you) break;
+      partied = true; select([]); placing = null; boxMode = false; pop.hidden = true; screen.innerHTML = ""; glide.x = glide.y = 0;
+      scene.dist = Math.min(30, Math.max(24, scene.dist)); scene.target.x = Number(b) - 1; scene.target.z = Number(c) - 1; blackout(); navigator.vibrate?.([60, 60, 60, 60, 400]);
+      break;
+    case "sparta":
+      if (Number(a) === S.you) { select([]); placing = null; pop.hidden = true; goalHidden = true; focusOn(Number(b), Number(c)); navigator.vibrate?.([80, 60, 80, 60, 300]); say("Hier arbeitet keiner mehr. Kämpfen geht aber.", "good"); }
+      roar(1, true); for (const u of S.units.values()) if (u.o === Number(a)) scene.burst(u.x, u.y, 6, [1, 0.8, 0.35], 1.2, 1);
+      break;
     case "peace": say("Die Friedenszeit ist vorbei. Ab jetzt darf gekämpft werden!", "alarm"); play("alarm"); break;
     case "chat": say(`<b style="color:${tint(a)}">${esc(S.players[a].name)}</b> ${esc(String(b))}`, "", undefined, true); if (Number(a) !== S.you) play("tap"); break;
     case "earn": if (loud(b, c) > 0) scene.burst(b, c, 8, [1, 0.8, 0.3], 1, 1.4); break;
@@ -296,7 +313,7 @@ function event(v: (string | number)[]): void {
     case "gift": say(`Im Geschenk: ${String(a)}!`, "good"); play("gift"); scene.burst(b, c, 26, [1, 0.8, 0.3], 1.8); break;
     case "bell": play("bell"); say(Number(a) ? "Alle Dorfbewohner ins Rathaus!" : "Zurück an die Arbeit!", ""); break;
     case "wonder": S.wonder = { o: a, x: b, y: c, tick: S.tick }; say(S.ally(a) ? "Euer Weihnachtsbaum steht! Verteidigt ihn." : `${S.players[a].name} hat den Weihnachtsbaum gebaut. Reißt ihn um!`, S.ally(a) ? "good" : "alarm", { x: b, y: c }); play("age"); break;
-    case "lost": play("lose"); scene.u.uFogOn.value = 0; sel.clear(); selB = 0; if (!ended) say("Dein letztes Rathaus ist gefallen. Du kannst weiter zuschauen.", "alarm"); break;
+    case "lost": play("lose"); scene.u.uFogOn.value = 0; sel.clear(); selB = 0; if (!ended) say(partied ? "Das Dorf ist hin. Aber es war eine gute Party." : "Dein letztes Rathaus ist gefallen. Du kannst weiter zuschauen.", "alarm"); break;
     case "win": finish(Number(a), String(b)); break;
   }
 }
@@ -324,7 +341,7 @@ function finish(team: number, why: string): void {
     if (!ended) return;
     hud.hidden = true; noTv();
     const rows = S.players.map((p, i) => `<tr><td><span class="sw" style="background:${TEAM_COLORS[p.color]}"></span>${esc(p.name)}</td>${[3, 4, 5, 6].map((k) => `<td>${S.stats[i]?.[k] ?? 0}</td>`).join("")}</tr>`).join("");
-    screen.innerHTML = `<div class="card one"><h2>${won ? "Gewonnen!" : S.you >= 0 ? "Verloren" : `${esc(names)} gewinnt`}</h2>
+    screen.innerHTML = `<div class="card one"><h2>${won ? "Gewonnen!" : partied ? "Durchgefeiert" : S.you >= 0 ? "Verloren" : `${esc(names)} gewinnt`}</h2>
       <p class="hint" style="margin:0 0 6px">${esc(why)}.${won ? "" : S.you >= 0 ? ` Sieger: ${esc(names)}.` : ""}</p>
       <table><tr><th></th><th>Gesammelt</th><th>Besiegt</th><th>Verloren</th><th>Geschenke</th></tr>${rows}</table>
       <div class="acts"><button class="plain" data-a="leave">Beenden</button>${lobby?.boss ? `<button class="cta" data-a="again">Nochmal spielen</button>` : `<p class="hint">Der Spielleiter startet die nächste Runde.</p>`}</div></div>`;
@@ -386,6 +403,7 @@ let lastTap = { t: 0, id: 0, n: 0 };
 function tap(px: number, py: number): void {
   if (mode !== "game" || ended || S.you < 0) return;
   pop.hidden = true;
+  if (partying(S.you)) { shrug(); return; }
   const g = scene.ground(px, py);
   if (placing) { movePlacing(g.x, g.y); return; }
   const have = selected(), fight = have.filter((u) => u.t !== "villager"), ids = [...sel], now = performance.now();
@@ -614,6 +632,7 @@ let idleIdx = 0, tcIdx = 0, farmersAt = -9999, hints = 0;
 function act(a: string): void {
   const [k, v] = a.split(":");
   const i = Number(v);
+  if (mode === "game" && partying(S.you) && !SOBER.has(k)) { shrug(); return; }
   switch (k) {
     case "create": joinRoom(roomCode()); break;
     case "join": joinRoom(room); break;
@@ -820,6 +839,7 @@ function drawPanel(): void {
 }
 
 function drawBars(): void {
+  if (partyBars()) return;
   const m = S.me;
   const r = `<span><img src="${icons.food}" alt="Nahrung">${m.food}</span><span><img src="${icons.wood}" alt="Holz">${m.wood}</span><span><img src="${icons.gold}" alt="Gold">${m.gold}</span><span class="${m.pop >= m.cap ? "full" : ""}"><img src="${icons.villager}" alt="Einwohner">${m.pop}/${m.cap}</span>`;
   if (r !== lastRes) $("res").innerHTML = lastRes = r;
@@ -928,7 +948,7 @@ function unitFrame(u: VUnit, now: number, dt: number): void {
   let dd = u.tdir - u.dir;
   dd = Math.atan2(Math.sin(dd), Math.cos(dd));
   u.dir += dd * Math.min(1, dt * 12);
-  const walking = u.anim === 1;
+  const walking = u.anim === 1, high = partying(u.o);
   u.walk += ((walking ? 1 : 0) - u.walk) * Math.min(1, dt * 10);
   if (walking) u.phase += dt * S.mv * UNITS[u.t].speed * (u.t === "elephant" ? 1.9 : UNITS[u.t].mounted ? 3.1 : u.t === "ram" || u.t === "trader" ? 2.4 : 5.2);
   // Laufbild: passender Ablauf und Position darin
@@ -950,10 +970,118 @@ function unitFrame(u: VUnit, now: number, dt: number): void {
       else if (u.anim === 6 && !UNITS[u.t].projectile) { scene.burst(x, y, 3, [1, 0.85, 0.6], 0.8, 0.6); at("sword", x, y); }
     }
   }
+  scene.spartan = u.t === "spear" && spartans(u.o) ? (u.id % 3 ? 1 : 2) : 0;
+  if (scene.spartan && u.anim > 8) { clip = ["front", "back", "cheer", "talk"][u.anim - 9]; p = u.anim === 11 ? (time / 1.9) % 1 : (time / 3.4) % 1; if (u.anim === 11) p = ((now / 1000) / 1.9 + (u.id % 5) * 0.02) % 1; }
+  if (high) {
+    const B = scene.party().beat, odd = u.id % 3;
+    if (u.anim === 7) { clip = u.t === "villager" ? ["build", "chop", "pick"][odd] : "attack"; p = B / 2 + odd * 0.17; u.dir += dt * (odd ? 0.7 : -1.1) * Math.sin(B * 0.4 + u.id); }
+    else if (u.anim === 6 && u.t === "villager") clip = "chop";
+    scene.guest = { c: NEON[(u.id + Math.floor(B / 8)) % 6], hop: u.anim === 7 ? 0.24 * Math.abs(Math.sin(B * Math.PI)) : walking ? 0.1 * Math.abs(Math.sin(B * Math.PI)) : 0, dancing: u.anim === 7, id: u.id, trip: u.anim === 8 ? (now / 4200 + u.id * 0.31) % 1 : -1 };
+  }
   const age = S.stats[u.o]?.[0] ?? 1;
   if (eyes.body(u, age, clip, p) || eyes.hides(u)) return;
   scene.unit(u.t, age, u.id, u.x, u.y, u.dir, S.players[u.o].color, clip, p, Math.max(1, Math.ceil(u.hp / 34)), S.players[u.o].faction);
+  scene.guest = null; scene.spartan = 0;
   if (u.burn) scene.flame(u.x, scene.height(u.x, u.y) + 0.35, u.y, 0.6, u.id, false);
+}
+
+// ---------- Sparta ----------
+// Leonidas mit den Griechen, nach dem ersten Aufstieg (startSparta in sim.ts)
+function spartans(o: number): boolean { return o >= 0 && S.stats[o]?.[8] === 1; }
+const ABS = ["Fühl mal. Granit.", "Ist das ein Achterpack?", "Öl oder Schweiß?", "Bei mir war Beintag. Einmal.", "Hemden sind für Perser", "Spann noch mal an!", "Dein Schatten hat auch Bauchmuskeln", "Nur schwarze Suppe, kein Zucker", "Im Winter oben ohne? Natürlich.", "Respekt, Bruder. Respekt."];
+let roarAt = -9e9, spokeAt = -9e9, cheering = false;
+function roar(v: number, speak = false): void {
+  const now = performance.now();
+  if (now - roarAt < 2200) return;
+  roarAt = now; warcry(v, speak && now - spokeAt > 5000);
+  if (speak && now - spokeAt > 5000) spokeAt = now;
+  for (const u of S.units.values()) if (bubbles.length < 7 && u.t === "spear" && spartans(u.o) && u.anim !== 12 && scene.inView(u.x, u.y, -0.2) && Math.random() < 0.4 && !bubbles.some((b) => b.id === u.id)) bubble(u.id, "Das ist Sparta!", 1700, "loud");
+}
+function agora(now: number): void {
+  let line = false;
+  for (const u of S.units.values()) {
+    if (u.t !== "spear" || !spartans(u.o) || !scene.inView(u.x, u.y, -0.2)) continue;
+    if (u.anim === 11 && [...S.units.values()].some((v) => v !== u && v.anim === 11 && Math.hypot(v.x - u.x, v.y - u.y) < 1.2)) line = true;
+    if (u.anim === 12 && now > talkAt && bubbles.length < 4 && !bubbles.some((b) => b.id === u.id)) { talkAt = now + 1500 + Math.random() * 1500; bubble(u.id, fresh(ABS), 2900); }
+    if (u.anim === 6 && Math.random() < 0.002) roar(0.7);
+  }
+  if (line && !cheering) roar(0.75, true);
+  cheering = line;
+}
+
+// ---------- Sprechblasen ----------
+let bubbles: { el: HTMLElement; id: number; until: number }[] = [], talkAt = 0;
+const fresh = (l: string[]): string => { const t = l.filter((q) => !bubbles.some((b) => b.el.textContent === q)); return t[(Math.random() * t.length) | 0]; };
+function bubble(id: number, text: string, ms: number, cls = ""): void {
+  if (mode !== "game" || ended) return;
+  const el = document.createElement("div");
+  el.className = `talk ${cls}`; el.textContent = text; el.style.transform = "translate(-999px, 0)"; hud.append(el);
+  bubbles.push({ el, id, until: performance.now() + ms });
+}
+function chatter(now: number): void {
+  bubbles = bubbles.filter((b) => {
+    const u = S.units.get(b.id);
+    if (!u || now > b.until) { b.el.remove(); return false; }
+    const p = scene.screen(u.x, 2, u.y);
+    const w = b.el.offsetWidth / 2 + 6, x = Math.max(w, Math.min(canvas.clientWidth - w, p.x));
+    b.el.style.transform = `translate(${x.toFixed(0)}px, ${p.y.toFixed(0)}px) translate(-50%, -100%)`;
+    return true;
+  });
+}
+
+// ---------- Das Fest ----------
+// Wer Agamemnon heißt, erlebt es nach dem ersten Aufstieg (startRave in sim.ts)
+/** Spieler feiert gerade. Der Wert in den Eckdaten sind Zehntelsekunden seit Beginn, plus eins */
+function partying(o: number): boolean { return o >= 0 && (S.stats[o]?.[7] ?? 0) > 0; }
+const SOBER = new Set(["menu", "pause", "mute", "full", "quality", "help", "resign", "resign2", "none2", "shouts", "shout", "leave", "again"]);
+const NOPE = ["Die hören dich nicht. Die Musik ist zu laut.", "„Nur noch dieses eine Lied!“", "Arbeiten? Heute? Hier?", "Dein Befehl steht nicht auf der Gästeliste.", "Der Türsteher sagt: Heute leider nicht.", "Niemand weiß mehr, wer hier regiert.", "Das Dorf hat gerade andere Pläne."];
+const TALK = ["Welcher Tag ist heute?", "Nur noch ein Lied!", "Hat wer Kaugummi?", "Kein Foto!", "Ich liebe euch alle!", "Die Wand atmet", "Wer ist eigentlich Agamemnon?", "Ich höre Farben", "Wo ist die Garderobe?", "Die wirkt gar nicht. Oh. Doch.", "Montag komm ich nicht", "Trink mal Wasser!", "Das Rathaus vibriert so schön", "Brauchen wir das Dach noch?", "Ist das noch Dienstag?", "Hier riecht es nach Nebel", "Schwarz steht dir", "Afterhour im Lager!", "Mein Kiefer tanzt mit", "Ernte? Welche Ernte?"];
+let partied = false, shrugAt = 0, partyT = 0;
+function shrug(): void {
+  if (performance.now() - shrugAt < 900) return;
+  shrugAt = performance.now(); say(NOPE[(Math.random() * NOPE.length) | 0], ""); play("warn");
+}
+function sober(): void { hush(); partyT = 0; for (const b of bubbles) b.el.remove(); bubbles = []; hud.classList.remove("rave"); }
+function festival(now: number, dt: number): void {
+  let vol = 0, any = false;
+  for (let o = 0; o < S.players.length; o++) {
+    if (!partying(o)) continue;
+    any = true;
+    const R = scene.party(), mine = o === S.you;
+    // Erst geht das Licht aus, dann fällt der Bass
+    R.power = Math.max(0, Math.min(1, (S.stats[o][7] / 10 - 1.5) * 4));
+    for (const b of S.buildings.values()) {
+      if (b.o !== o || b.prog < 1 || eyes.open) continue;
+      if (b.t === "tc") { if (mine) vol = 1; else if (seen(b.x, b.y)) vol = Math.max(vol, loud(b.x, b.y)); if (scene.inView(b.x, b.y, 0.6)) R.venue(b.x, b.y, b.size); }
+      else if (b.size > 1 && b.t !== "farm" && b.t !== "gate" && scene.inView(b.x, b.y, 0.3)) R.annex(b.x, b.y, b.size, b.id);
+    }
+    vol *= R.power > 0 ? 1 : 0;
+  }
+  if (!any) { if (partyT) sober(); return; }
+  partyT += dt;
+  const beat = S.pause ? (techno(0), -1) : vol > 0 ? techno(vol * 1.5) : -1, R = scene.party();
+  if (beat >= 0) R.beat = beat; else if (!S.pause) R.beat += dt * 2.2;
+  // Sprechblasen
+  if (now > talkAt && !S.pause && !ended && mode === "game") {
+    talkAt = now + 700 + Math.random() * 900;
+    const l = [...S.units.values()].filter((u) => partying(u.o) && scene.inView(u.x, u.y, -0.25) && !bubbles.some((b) => b.id === u.id));
+    if (l.length && bubbles.length < 4) bubble(l[(Math.random() * l.length) | 0].id, fresh(TALK), 2900);
+  }
+}
+/** Anzeige während des eigenen Fests. Liefert true, wenn sie die normale Leiste ersetzt */
+function partyBars(): boolean {
+  const on = partying(S.you);
+  hud.classList.toggle("rave", on);
+  if (!on) return false;
+  let hp = 0, n = 0, guests = 0;
+  for (const b of S.buildings.values()) if (b.o === S.you && b.t !== "wall") { hp += b.hp; n++; }
+  for (const u of S.units.values()) if (mineU(u)) guests++;
+  const left = Math.max(0, RAVE_SECONDS - S.stats[S.you][7] / 10), whole = n ? Math.round(Math.min(100 * left / RAVE_SECONDS, hp / n)) : 0;
+  const r = `<span>Gäste ${guests}</span><span>Nüchtern 0</span><span>Dorf ${whole} % ganz</span>`;
+  if (r !== lastRes) $("res").innerHTML = lastRes = r;
+  const el = $("goal"), t = S.pause ? `Pause <button data-a="pause">Weiter</button>` : `<b class="club">Club Winterhain</b><small>Geöffnet, bis alles einstürzt</small>`;
+  if (el.dataset.h !== t) { el.dataset.h = t; el.innerHTML = t; hud.classList.add("with-goal"); }
+  return true;
 }
 
 // ---------- Mauern ----------
@@ -1018,7 +1146,8 @@ function frame(now: number): void {
 }
 function step(now: number, dt: number): void {
   if (!S.size || (mode === "tv" && !eyes.open && !(ended && !S.units.size && $("tv").hidden))) return; // Fernseher: nur Kämpfe und die leere Landschaft hinter dem Ergebnis
-  const cam = scene.target, hour = demo ? 316 : S.tick / 10;
+  const cam = scene.target, hour = demo ? 316 : partying(S.you) ? 462 : S.tick / 10;
+  scene.dim = !demo && partying(S.you) ? 0.42 : 1;
   scene.clock = Math.abs(scene.clock - hour) > 2 ? hour : scene.clock + (demo || S.pause ? 0 : dt);
   if (demo) { const st = S.starts[0], a = now / 14000; cam.x = st.x + Math.cos(a) * 3.5 + (canvas.clientWidth > 700 ? -4 : 0); cam.z = st.y + Math.sin(a) * 3.5 + (canvas.clientWidth > 700 ? 4 : canvas.clientHeight > canvas.clientWidth ? 5 : 0); if (canvas.clientWidth <= 700) cam.x += 5; }
   else if (!eyes.open && !ptrs.size) {
@@ -1042,6 +1171,7 @@ function step(now: number, dt: number): void {
 
   eyes.frame(now, dt);
   scene.beginFrame();
+  if (!demo) { festival(now, dt); agora(now); chatter(now); }
   for (const u of S.units.values()) {
     unitFrame(u, now, dt);
     const on = sel.has(u.id);
@@ -1052,7 +1182,7 @@ function step(now: number, dt: number): void {
     if (b.t !== "wall" && b.t !== "gate" && scene.inView(b.x, b.y, 0.25)) scene.building(b.t, b.age, b.tx, b.ty, S.players[b.o].color, b.prog, b.id, b.lvl, S.players[b.o].faction);
     if (b.id === selB) scene.ring(b.x, b.y, b.size * 0.74, b.o === S.you ? "#ffffff" : "#ff8a7a");
     if (!demo && !eyes.open && b.prog < 1) scene.bar(b.x, b.t === "wall" ? 1.4 : 2.6, b.y, b.t === "wall" ? 0.7 : 1.6, b.prog, 2);
-    else if (!demo && !eyes.open && b.hp < 100 && (b.id === selB || (b.hurt && now - b.hurt < 6000))) scene.bar(b.x, b.t === "tc" ? 4.6 : b.t === "wall" ? 2.1 : 2.8, b.y, b.t === "wall" ? 0.9 : 2, b.hp / 100, S.ally(b.o) ? 0 : 1);
+    else if (!demo && !eyes.open && !partying(b.o) && b.hp < 100 && (b.id === selB || (b.hurt && now - b.hurt < 6000))) scene.bar(b.x, b.t === "tc" ? 4.6 : b.t === "wall" ? 2.1 : 2.8, b.y, b.t === "wall" ? 0.9 : 2, b.hp / 100, S.ally(b.o) ? 0 : 1);
     if (b.prog >= 1 && Math.hypot(b.x - cam.x, b.y - cam.z) < scene.dist) {
       const y = scene.height(b.x, b.y);
       if (b.t === "house" && Math.random() < dt * 1.6) scene.smoke(b.x, y + 1.5, b.y);
@@ -1115,4 +1245,4 @@ const part = [0, 0], bar = (k: number) => (f: number) => { part[k] = f; const b 
 void boot();
 
 // Für automatische Tests und Bildschirmfotos
-Object.assign(window, { wr: { S, scene, eyes, ensure, sel, select, act, tap, step, send, get link() { return link; }, get mode() { return mode; } } });
+Object.assign(window, { wr: { S, scene, eyes, ensure, extra: () => packs.get(SPARTA), sel, select, act, tap, step, send, get link() { return link; }, get mode() { return mode; } } });

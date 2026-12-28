@@ -63,7 +63,7 @@ export class State {
         else {
           if (hp < u.hp) u.hurt = now;
           if (Math.hypot(x - u.x, y - u.y) > 4) { u.x = x; u.y = y; }
-          u.sx = u.x; u.sy = u.y; u.tx = x; u.ty = y; u.at = now; u.tdir = d; u.hp = hp; u.anim = anim; u.carry = carry; u.o = o; u.burn = burn === 1;
+          u.sx = u.x; u.sy = u.y; u.tx = x; u.ty = y; u.at = now; u.tdir = d; u.hp = hp; u.anim = anim; u.carry = carry; u.o = o; u.t = UNIT_KEYS[t]; u.burn = burn === 1;
         }
       } else if (a[1] === 1) {
         const [id, , t, o, tx, ty, hp, prog, age, busy, lvl] = a, type = BUILDING_KEYS[t], size = BUILDINGS[type].size, old = this.buildings.get(id);

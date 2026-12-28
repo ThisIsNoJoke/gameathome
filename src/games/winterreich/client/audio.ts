@@ -1,6 +1,8 @@
 // client/audio.ts — alle Töne werden live erzeugt, es gibt keine Dateien
 let ctx: AudioContext | null = null;
 let out: GainNode;
+/** Wohin tone und hiss spielen: sonst direkt in out, beim Fest in dessen eigenen Regler */
+let bus: GainNode;
 let noiseBuf: AudioBuffer;
 let muted = false;
 try { muted = localStorage.getItem("wr-mute") === "1"; } catch { /* egal */ }
@@ -13,6 +15,7 @@ export function unlock(): void {
     out = ctx.createGain();
     out.gain.value = muted ? 0 : 0.5;
     out.connect(ctx.destination);
+    bus = out;
     noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
     const d = noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -30,13 +33,13 @@ function tone(f: number, t: number, dur: number, vol: number, type: OscillatorTy
   const o = ctx!.createOscillator(), g = ctx!.createGain();
   o.type = type; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + dur);
   g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
-  o.connect(g).connect(out); o.start(t); o.stop(t + dur + 0.02);
+  o.connect(g).connect(bus); o.start(t); o.stop(t + dur + 0.02);
 }
 function hiss(t: number, dur: number, vol: number, freq: number, q = 1): void {
   const s = ctx!.createBufferSource(), f = ctx!.createBiquadFilter(), g = ctx!.createGain();
   s.buffer = noiseBuf; f.type = "bandpass"; f.frequency.value = freq; f.Q.value = q;
   g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
-  s.connect(f).connect(g).connect(out); s.start(t, Math.random() * 0.5, dur + 0.02);
+  s.connect(f).connect(g).connect(bus); s.start(t, Math.random() * 0.5, dur + 0.02);
 }
 function bell(f: number, t: number, vol: number, dur = 1.2): void { tone(f, t, dur, vol); tone(f * 2.76, t, dur * 0.4, vol * 0.35); tone(f * 5.4, t, dur * 0.15, vol * 0.2); }
 
@@ -75,4 +78,66 @@ export function play(s: Sound, vol = 1): void {
     case "lose": [392, 349, 311, 262].forEach((f, i) => tone(f, t + i * 0.3, 0.45, 0.16, "triangle")); break;
     case "tune": { let u = t + 0.1; for (const [n, d] of TUNE) { bell(N[n] * 2, u, 0.09, 1.3); u += d * 0.52; } break; }
   }
+}
+
+// ---------- Techno ----------
+const BPM = 132, STEP = 60 / BPM / 4;
+let hall: GainNode | null = null, clock = 0, next = 0, stepNo = 0, began = 0;
+const RIFF = [0, 0, 12, 0, 3, 0, 0, 10, 0, 0, 12, 3, 0, 7, 0, 1];
+/** Sägezahn durch einen Filter, der zuschnappt */
+function acid(f: number, t: number, dur: number, vol: number, cut: number, q: number): void {
+  const o = ctx!.createOscillator(), l = ctx!.createBiquadFilter(), g = ctx!.createGain();
+  o.type = "sawtooth"; o.frequency.value = f; l.type = "lowpass"; l.Q.value = q;
+  l.frequency.setValueAtTime(cut, t); l.frequency.exponentialRampToValueAtTime(Math.max(80, cut * 0.22), t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+  o.connect(l).connect(g).connect(bus); o.start(t); o.stop(t + dur + 0.02);
+}
+/** Jedes Bild aufrufen, solange gefeiert wird: plant die Musik ein kleines Stück voraus. Liefert die Schläge seit Beginn oder -1 ohne Ton */
+export function techno(vol: number): number {
+  if (!ctx || ctx.state !== "running") return -1;
+  const now = ctx.currentTime;
+  if (!hall) { hall = ctx.createGain(); hall.gain.value = 0; hall.connect(out); began = next = now + 0.05; stepNo = 0; clock = window.setInterval(sequence, 60); sequence(); }
+  hall.gain.setTargetAtTime(vol, now, 0.08);
+  return Math.max(0, (now - began) / STEP / 4);
+}
+/** Läuft unabhängig vom Bild, damit der Takt auch bei Rucklern hält */
+function sequence(): void {
+  if (!ctx || !hall) return;
+  const now = ctx.currentTime;
+  if (next < now) { const n = Math.ceil((now - next) / STEP); next += n * STEP; stepNo += n; } // war im Hintergrund
+  bus = hall;
+  while (next < now + 0.3) {
+    const t = next, k = stepNo % 16, bar = Math.floor(stepNo / 16), brk = bar % 16 >= 14, sweep = 0.5 - 0.5 * Math.cos((bar + k / 16) * 0.39);
+    if (k % 4 === 0 && !brk) { tone(165, t, 0.3, 0.95, "sine", 41); hiss(t, 0.018, 0.3, 2800, 0.7); }
+    if (k % 4 === 2) hiss(t, 0.07, 0.24, 9000, 1.2); else hiss(t, 0.025, 0.07, 10500, 2);
+    if (k % 8 === 4 && bar > 1) { hiss(t, 0.13, 0.36, 1700, 1.1); hiss(t + 0.012, 0.1, 0.2, 2300, 1); }
+    if (k % 4 !== 0 && !brk) acid(55, t, STEP * 1.1, 0.3, 380, 3);
+    if (bar > 3 || brk) acid(110 * 2 ** (RIFF[k] / 12), t, STEP * (k % 3 ? 0.9 : 1.6), 0.15, 350 + 3300 * sweep, 13);
+    if (k === 0 && bar % 4 === 2) for (const n of [0, 3, 7, 10]) acid(220 * 2 ** (n / 12), t, 0.5, 0.09, 1900, 2);
+    if (brk) { hiss(t, STEP * 1.2, 0.03 + 0.016 * (k + (bar % 2) * 16), 900 + 240 * (k + (bar % 2) * 16), 1.5); if (bar % 2 && k > 7) hiss(t, 0.06, 0.28, 1700, 1); }
+    next += STEP; stepNo++;
+  }
+  bus = out;
+}
+export function hush(): void { if (!hall || !ctx) return; const h = hall; hall = null; clearInterval(clock); h.gain.setTargetAtTime(0, ctx.currentTime, 0.25); setTimeout(() => h.disconnect(), 2000); }
+/** Strom weg: die Welt leiert aus */
+export function blackout(): void { if (!ctx || muted || ctx.state !== "running") return; const t = ctx.currentTime; tone(520, t, 0.9, 0.25, "sawtooth", 28); hiss(t + 0.85, 0.12, 0.5, 500, 0.7); }
+
+/** Spartanischer Kriegsruf: Trommel und viele raue Kehlen, dazu die Sprachausgabe des Geräts, wenn es eine deutsche Stimme hat */
+export function warcry(loudness: number, speak: boolean): void {
+  if (!ctx || muted || ctx.state !== "running" || loudness < 0.05) return;
+  const t = ctx.currentTime + 0.02;
+  for (const [d, v] of [[0, 1], [0.24, 0.6], [0.5, 1]]) { tone(96, t + d, 0.4, 0.7 * v * loudness, "sine", 36); hiss(t + d, 0.06, 0.3 * v * loudness, 420, 0.8); }
+  // Vier Silben: Das ist Spar-ta
+  for (const [d, len, f, form] of [[0, 0.16, 1, 760], [0.2, 0.16, 1.02, 420], [0.5, 0.34, 1.16, 820], [0.9, 0.62, 0.98, 740]]) for (let k = 0; k < 7; k++) {
+    const o = ctx.createOscillator(), b = ctx.createBiquadFilter(), g = ctx.createGain(), s = t + d + Math.random() * 0.05, p = (92 + k * 9 + Math.random() * 8) * f;
+    o.type = "sawtooth"; o.frequency.setValueAtTime(p * 1.06, s); o.frequency.linearRampToValueAtTime(p * 0.9, s + len);
+    b.type = "bandpass"; b.frequency.value = form * (0.9 + Math.random() * 0.2); b.Q.value = 2.2;
+    g.gain.setValueAtTime(0, s); g.gain.linearRampToValueAtTime(0.3 * loudness, s + 0.03); g.gain.linearRampToValueAtTime(0, s + len);
+    o.connect(b).connect(g).connect(out); o.start(s); o.stop(s + len + 0.02);
+  }
+  if (speak) try {
+    const voice = speechSynthesis.getVoices().find((v) => v.lang.startsWith("de"));
+    if (voice && !speechSynthesis.speaking) { const u = new SpeechSynthesisUtterance("Das ist Sparta!"); u.voice = voice; u.lang = voice.lang; u.pitch = 0.2; u.rate = 0.85; u.volume = Math.min(1, loudness); speechSynthesis.speak(u); }
+  } catch { /* ohne Sprachausgabe bleibt der Chor */ }
 }

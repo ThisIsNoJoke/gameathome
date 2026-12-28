@@ -106,6 +106,14 @@ export const GATE_NAMES = ["Palisadentor", "Steintor", "Festungstor"];
 export const TOWER_NAMES = ["Wachturm", "Wehrturm", "Bergfried"];
 /** Lebenspunkte je Ausbaustufe, bezogen auf die erste Stufe */
 export const CASTLE_NAMES = ["Burg", "Festung", "Zitadelle"];
+/** Kleine Überraschung: Wer so heißt, dessen Dorf feiert nach dem ersten Aufstieg bis zum Einsturz (siehe rave in sim.ts) */
+export const RAVER = /^\s*agamemnon\s*$/i;
+/** Noch eine: Leonidas mit den Griechen. Nach dem ersten Aufstieg gibt es im Dorf nur noch Krieger (sparta in sim.ts) */
+export const SPARTAN = (name: string, faction: number): boolean => faction === 1 && /^\s*leonidas\s*$/i.test(name);
+/** Lebenskraft und Schlagkraft gegenüber einem gewöhnlichen Speerträger */
+export const SPARTAN_MIGHT = 1.6;
+/** So viele Sekunden dauert das Fest */
+export const RAVE_SECONDS = 150;
 export const FORT_HP = { wall: [1, 3, 5.5], tower: [1, 1.8, 2.8], castle: [1, 1.5, 2.2] };
 export const TOWER_ATK = [0, 4, 9];
 export const CASTLE_ATK = [0, 5, 11];
