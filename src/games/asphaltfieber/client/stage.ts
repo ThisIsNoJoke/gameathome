@@ -34,19 +34,22 @@ export class Stage {
   readonly renderer: THREE.WebGLRenderer; readonly scene = new THREE.Scene(); readonly cam = new THREE.PerspectiveCamera(52, 1, 0.12, 2600);
   /** Die Stufe war zu viel für dieses Gerät, hier ist die nächste */
   onDrop: ((now: Level) => void) | null = null;
+  /** Stufe selbst gewählt: nur die Auflösung passt sich an */
+  pinned = false; /** Grafikchip und letzte Auffälligkeit, fürs Menü */ gpu = ""; note = "";
   level: Level; cam3 = 0; fps = 60; scale = 1;
   private kit!: CarKit; private light: Light | null = null; private world: World | null = null; private track: Track | null = null; private bodies: Body[] = []; private fx: Fx | null = null; private post: Post | null = null; private mirror: Mirror | null = null; private newMirror = true; private camWas = -2; private job = 0; private made: Level | null = null;
-  private yaw = 0; private camY = 0; private shake = 0; private w = 0; private h = 0; private seen = 0; private frames = 0; private slowFor = 0; private goodFor = 0; private turn = 0; private pose: Pose = { x: 0, z: 0, h: 0 }; private back = 5.9;
+  private yaw = 0; private camY = 0; private shake = 0; private w = 0; private h = 0; private seen = 0; private frames = 0; private slowFor = 0; private goodFor = 0; private turn = 0; private pose: Pose = { x: 0, z: 0, h: 0 }; private back = 5.9; private warm = 0; private checks = 0;
   constructor(canvas: HTMLCanvasElement, level: Level) {
     this.level = level;
     // Ohne Alpha: sonst scheint an Laubrändern und Autos die Seite durch
     const o = { alpha: false, antialias: true, stencil: true, depth: true, powerPreference: "high-performance" } as const, context = canvas.getContext("webgl2", o) as WebGL2RenderingContext | null; if (!context) throw new Error("WebGL 2 fehlt");
     this.renderer = new THREE.WebGLRenderer({ canvas, context, ...o });
     this.renderer.toneMapping = THREE.CustomToneMapping; this.renderer.info.autoReset = false;
+    const info = context.getExtension("WEBGL_debug_renderer_info"); this.gpu = String(context.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : context.RENDERER));
   }
   get ready(): boolean { return !!this.world; }
 
-  setLevel(l: Level): void { this.level = l; this.scale = 1; this.w = 0; }
+  setLevel(l: Level): void { this.level = l; this.scale = 1; this.w = 0; this.warm = 0; this.checks = 0; this.slowFor = 0; }
   private size(): void {
     const el = this.renderer.domElement, cw = el.clientWidth || innerWidth, ch = el.clientHeight || innerHeight, want = Math.min(devicePixelRatio || 1, Math.sqrt((PIXELS[this.level] * 1e6) / (cw * ch))) * this.scale, w = Math.round(cw * want), h = Math.round(ch * want);
     if (w === this.w && h === this.h) return;
@@ -70,7 +73,7 @@ export class Stage {
     this.bodies = seats.map((s, i) => { const view = new CarView(this.kit, light, s.color, i + 1, this.level !== "sparsam" && (i === you || RANK[this.level] > 1)); this.scene.add(view.root); return { view, roll: 0, pitch: 0, u: 0, r: 0, ax: 0, lit: 1, y: 0 }; });
     this.yaw = track.h[0]; this.camY = track.y[0];
     // Alles vorab auf den Grafikchip, damit unterwegs nichts stockt
-    this.size(); this.newMirror = true; this.setup(); if (this.post) this.renderer.setRenderTarget(this.post.main); const ready = this.renderer.compileAsync(this.scene, this.cam).catch(() => {}); this.renderer.setRenderTarget(null); await ready;
+    this.size(); this.newMirror = true; this.setup(); if (this.post) this.renderer.setRenderTarget(this.post.main); const ready = this.renderer.compileAsync(this.scene, this.cam).catch(() => {}); this.renderer.setRenderTarget(null); await ready; this.warm = 0; this.checks = 0; this.slowFor = 0;
   }
   /** Was die Stufe an Zwischenbildern braucht */
   private setup(): void {
@@ -97,7 +100,7 @@ export class Stage {
   /** Ein Bild. orbit: Kamerafahrt um das Auto (Start, Ziel) mit dieser Stelle 0 bis 1, sonst null. aside: Auto neben die Aufstellung rücken */
   frame(drive: Drive, dt: number, orbit: number | null, lamps: number, aside = false): void {
     const t = this.track, world = this.world, fx = this.fx; if (!t || !world || !fx) return;
-    this.size(); this.watchSpeed(dt); this.turn += dt;
+    this.watchSpeed(dt); this.size(); this.turn += dt;
     const you = Math.max(0, drive.you), me = this.bodies[you];
     this.bodies.forEach((b, i) => {
       const c = drive.cars[i], p = drive.pose(i, this.pose); this.seat(b, c, p);
@@ -134,7 +137,7 @@ export class Stage {
     const mode = orbit !== null ? -1 : this.cam3;
     if (this.mirror) { const was = root.visible, all = (m: THREE.Texture | null) => { for (const b of this.bodies) b.view.reflect(m); }; root.visible = false; all(null); this.mirror.update(r, this.scene, p.x, y + 0.75, p.z, this.newMirror); this.newMirror = false; all(this.mirror.map); root.visible = was; }
     if (this.post) { if (mode !== this.camWas) this.post.cut(); this.post.render(r, this.scene, cam, this.w, this.h, orbit === null ? sp : 0, dt); } else { r.setRenderTarget(null); r.render(this.scene, cam); }
-    this.camWas = mode;
+    this.camWas = mode; if (this.checks < 3 && ++this.checks === 3) this.proof();
   }
   private tyres(i: number, c: Car, p: Pose, b: Body, fx: Fx): void {
     const sh = Math.sin(p.h), ch = Math.cos(p.h), wx = sh * c.u + ch * c.v, wz = ch * c.u - sh * c.v, sp = Math.abs(c.u);
@@ -145,18 +148,27 @@ export class Stage {
       if (c.off && sp > 7 && Math.random() < 0.35) fx.dust(x, b.y, z, wx, wz, Math.abs(c.d) < (c.d > 0 ? this.track!.right : this.track!.left)[c.i] * 0.8);
     }
   }
+  /** Kommt überhaupt ein Bild an? Manche Grafiktreiber scheitern stumm an einer Stufe, dann eine tiefer */
+  private proof(): void {
+    const gl = this.renderer.getContext(), n = 16, p = new Uint8Array(4); let top = 0; this.renderer.setRenderTarget(null);
+    for (let i = 0; i < n * 4 && top < 12; i++) { gl.readPixels(Math.floor(((i % n) + 0.5) / n * this.w), Math.floor((Math.floor(i / n) + 0.5) / 4 * this.h), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, p); top = Math.max(top, p[0], p[1], p[2]); }
+    if (top >= 12 || gl.isContextLost() || this.level === "sparsam") return;
+    this.note = `Stufe ${this.level} blieb schwarz (Fehler ${gl.getError()})`; this.lower();
+  }
+  private lower(): void { const to = (["sparsam", "sparsam", "mittel", "hoch"] as const)[RANK[this.level]]; this.setLevel(to); this.made = to; this.setup(); this.onDrop?.(to); }
   /** Zu langsam: weniger Bildpunkte, später eine Stufe tiefer. Läuft es lange rund, wird es wieder schärfer */
   private watchSpeed(dt: number): void {
     if (dt <= 0 || dt > 0.3) return;
+    // Die ersten Sekunden stockt jedes Handy (Shader, Bilder hochladen): zählt nicht
+    if ((this.warm += dt) < 4) return;
     this.seen += dt; this.frames++;
     if (this.seen < 1) return;
     this.fps = this.frames / this.seen; this.seen = this.frames = 0;
-    const drop = () => { const to: Level = this.level === "ultra" ? "hoch" : "mittel"; this.setLevel(to); this.made = to; this.setup(); this.onDrop?.(to); };
     if (this.fps >= 50) { this.slowFor = 0; if (this.fps > 57 && ++this.goodFor > 12 && this.scale < 1) { this.scale = Math.min(1, this.scale * 1.08); this.goodFor = 0; } return; }
     this.goodFor = 0;
     if (++this.slowFor < 2) return;
     this.slowFor = 0;
-    if (RANK[this.level] > 1 && (this.fps < 32 || this.scale <= 0.62)) drop(); else this.scale = Math.max(0.6, this.scale * (this.fps < 32 ? 0.75 : 0.88));
+    if (RANK[this.level] > 1 && !this.pinned && this.scale <= 0.62) this.lower(); else this.scale = Math.max(0.6, this.scale * (this.fps < 32 ? 0.75 : 0.88));
   }
 
 }

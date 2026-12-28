@@ -7,7 +7,7 @@ import { COUNTDOWN, type Intro, type Snap } from "../race";
 import { clamp, getTrack, TRACKS } from "../track";
 import { Sound } from "./audio";
 import { PAINT } from "./car";
-import { Drive } from "./drive";
+import { Drive, Feed } from "./drive";
 import { CAMS, type Level, Stage } from "./stage";
 import { Tv } from "./tv";
 
@@ -23,16 +23,18 @@ const own = q.get("pid") ?? q.get("partyPid") ?? store.get("pid") ?? random(14, 
 const pid = watch ? "tv" + random(10, "abcdefghijkmnpqrstuvwxyz") : own;
 let name = (q.get("name") ?? store.get("name") ?? "").slice(0, 14);
 
+const strong = !touch || (devicePixelRatio >= 2.5 && (/iPhone|iPad/.test(navigator.userAgent) || (navigator.hardwareConcurrency ?? 4) >= 8));
 /** Einstellungen dieses Geräts */
 const PREFS = {
   hilfe: { label: "Fahrhilfe", values: ["viel", "etwas", "keine"], std: "etwas", hint: "Viel: das Auto lenkt und bremst mit. Etwas: es hält die Spur und bremst, wenn du zu schnell bist." },
   gas: { label: "Gas", values: ["automatisch", "selbst"], std: "automatisch", hint: "" },
   lenkung: { label: "Lenkung", values: ["ruhig", "normal", "direkt"], std: "normal", hint: "" },
   kamera: { label: "Kamera", values: [...CAMS] as string[], std: "Verfolger", hint: "" },
-  grafik: { label: "Grafik", values: ["sparsam", "mittel", "hoch", "ultra"], std: !touch || (devicePixelRatio >= 2.5 && (/iPhone|iPad/.test(navigator.userAgent) || (navigator.hardwareConcurrency ?? 4) >= 8)) ? "ultra" : "hoch", hint: "Wird es zu langsam, rechnet das Spiel von selbst mit weniger Bildpunkten." },
+  grafik: { label: "Grafik", values: ["sparsam", "mittel", "hoch", "ultra"], std: strong ? "ultra" : "hoch", hint: "Wird es zu langsam, rechnet das Spiel von selbst mit weniger Bildpunkten. Eine selbst gewählte Stufe bleibt." },
 };
 type Pref = keyof typeof PREFS;
-const pref = (k: Pref) => { const v = store.get(k), p = PREFS[k]; return v && p.values.includes(v) ? v : p.std; };
+// „grafik“ hieß früher auch die selbsttätig gesenkte Stufe; „stufe“ hat nur ein Mensch gewählt, „auto“ das Spiel gesenkt
+const pref = (k: Pref) => { const p = PREFS[k], v = [k === "grafik" ? store.get("stufe") : store.get(k), k === "grafik" ? store.get("auto") : null].find((x) => x && p.values.includes(x)); return v ?? p.std; };
 
 document.body.classList.toggle("tv", watch);
 document.body.innerHTML = `<canvas id="view"></canvas><div id="hud" hidden>
@@ -49,7 +51,7 @@ if (watch) tv = new Tv(canvas, $("#tower"), $("#feed"));
 else try { stage = new Stage(canvas, pref("grafik") as Level); } catch { broken = "Dieser Browser kann kein WebGL. Bitte Chrome oder Safari in aktueller Fassung nutzen."; }
 
 let ws: WebSocket | null = null, lobby: LobbyMsg | null = null, intro: Intro | null = null, drive: Drive | null = null, snap: Snap | null = null, joinUrl = "", ended = false, loading = false, scene = "", shown: Drive | null = null;
-const send = (m: object) => { if (ws?.readyState === 1) ws.send(JSON.stringify(m)); };
+const feed = new Feed(), send = (m: object) => { if (ws?.readyState === 1) ws.send(JSON.stringify(m)); };
 
 // ---------- Verbindung ----------
 function connect(): void {
@@ -57,9 +59,9 @@ function connect(): void {
   ws.onopen = () => { $("#net").hidden = true; };
   ws.onmessage = (e) => {
     const m = JSON.parse(e.data as string);
-    if (m.t === "lobby") { lobby = m as LobbyMsg; if (!lobby.running) { drive = null; snap = null; intro = null; tv?.stop(); } prepare(); show(); }
-    else if (m.t === "start") { intro = m as Intro; snap = null; ended = false; say(""); tv?.start(intro); if (stage) { drive = new Drive(getTrack(intro.track), lobby!.you, intro.seats.length, send); lastHud = ""; miniPath = null; } prepare(); show(); }
-    else if (m.t === "s") { snap = m as Snap; tv?.snap(snap); if (drive) { drive.snap(snap); events(snap); } if (snap.over !== ended) { ended = snap.over; setTimeout(show, 1800); } }
+    if (m.t === "lobby") { lobby = m as LobbyMsg; if (!lobby.running) { feed.reset(); drive = null; snap = null; intro = null; tv?.stop(); } prepare(); show(); }
+    else if (m.t === "start") { intro = m as Intro; feed.reset(); snap = null; ended = false; say(""); tv?.start(intro); if (stage) { drive = new Drive(getTrack(intro.track), lobby!.you, intro.seats.length, send); lastHud = ""; miniPath = null; } prepare(); show(); }
+    else { const s = feed.take(m); if (!s) return; snap = s; tv?.snap(snap); if (drive) { drive.snap(snap); events(snap); } if (snap.over !== ended) { ended = snap.over; setTimeout(show, 1800); } }
   };
   ws.onclose = () => { $("#net").hidden = false; setTimeout(connect, 1000); };
 }
@@ -118,7 +120,7 @@ function show(): void {
     ${l.boss ? `<div class="btns"><button class="go" data-do="again">Noch ein Rennen</button><button data-do="lobby">Strecke wechseln</button></div>` : `<p class="soft">Gleich geht es weiter.</p>`}</section>`;
 }
 function openMenu(): void {
-  menu.innerHTML = `<h2>Menü</h2>${prefs()}<div class="btns"><button data-do="mute">Ton ${sound.on ? "ausschalten" : "einschalten"}</button>${document.fullscreenEnabled ? `<button data-do="full">Vollbild</button>` : ""}${lobby?.boss ? `<button data-do="lobby">Rennen abbrechen</button>` : ""}<a href="/" style="align-self:center">Spiel verlassen</a></div><small>${stage ? `${Math.round(stage.fps)} Bilder pro Sekunde, ${stage.renderer.domElement.width} × ${stage.renderer.domElement.height} Bildpunkte` : ""}</small><button data-do="close" class="go">Weiterfahren</button>`;
+  menu.innerHTML = `<h2>Menü</h2>${prefs()}<div class="btns"><button data-do="mute">Ton ${sound.on ? "ausschalten" : "einschalten"}</button>${document.fullscreenEnabled ? `<button data-do="full">Vollbild</button>` : ""}${lobby?.boss ? `<button data-do="lobby">Rennen abbrechen</button>` : ""}<a href="/" style="align-self:center">Spiel verlassen</a></div><small>${stage ? `${Math.round(stage.fps)} Bilder pro Sekunde, ${stage.renderer.domElement.width} × ${stage.renderer.domElement.height} Bildpunkte, Stufe ${stage.level}<br>${esc(stage.gpu)}${stage.note ? `<br>${esc(stage.note)}` : ""}` : ""}</small><button data-do="close" class="go">Weiterfahren</button>`;
   if (!menu.open) menu.showModal();
 }
 document.addEventListener("click", (e) => {
@@ -126,7 +128,7 @@ document.addEventListener("click", (e) => {
   const el = (e.target as Element).closest<HTMLElement>("[data-do],[data-pref],#menuBtn"); if (!el) return; const d = el.dataset;
   if (el.id === "menuBtn") return openMenu();
   if (d.pref) {
-    store.set(d.pref, d.v!); if (stage && d.pref === "grafik") { stage.setLevel(d.v as Level); prepare(); } if (stage && d.pref === "kamera") stage.cam3 = CAMS.indexOf(d.v as (typeof CAMS)[number]);
+    store.set(d.pref === "grafik" ? "stufe" : d.pref, d.v!); if (stage && d.pref === "grafik") { stage.pinned = true; stage.setLevel(d.v as Level); prepare(); } if (stage && d.pref === "kamera") stage.cam3 = CAMS.indexOf(d.v as (typeof CAMS)[number]);
     if (menu.open) { openMenu(); show(); } else show(); return;
   }
   switch (d.do) {
@@ -216,9 +218,14 @@ function loop(now: number): void {
   const intro3 = d.time < -5 ? clamp((d.time + COUNTDOWN) / 2, 0, 1) : null, done = !!snap?.c[d.you]?.[15];
   stage.frame(d, dt, intro3 ?? (done ? 0.5 + 0.45 * Math.sin(turn * 0.3) : null), lamps(d.time)); if (snap) updateHud(now, d, snap); hear(d);
 }
-if (stage) stage.onDrop = (now) => { store.set("grafik", now); scene = scene.replace(/\|(hoch|ultra)\|/, `|${now}|`); };
-// Dem Handy ist der Grafikspeicher ausgegangen: eine Stufe tiefer neu laden, der Server hält den Platz frei
-canvas.addEventListener("webglcontextlost", (e) => { if (!stage) return; e.preventDefault(); const v = PREFS.grafik.values; store.set("grafik", v[Math.max(0, v.indexOf(stage.level) - 1)]); setTimeout(() => location.reload(), 300); });
+if (stage) stage.pinned = !!store.get("stufe");
+if (stage) stage.onDrop = (now) => { if (store.get("stufe")) store.set("stufe", now); else store.set("auto", now); scene = scene.replace(/\|(mittel|hoch|ultra)\|/, `|${now}|`); };
+// Dem Handy ist der Grafikspeicher ausgegangen: eine Stufe tiefer neu laden, der Server hält den Platz frei.
+// Im Hintergrund nimmt Android das Bild auch ohne Not weg: dann in derselben Stufe weiter. Ganz unten nicht endlos neu laden
+canvas.addEventListener("webglcontextlost", (e) => { if (!stage) return; e.preventDefault(); const v = PREFS.grafik.values, i = v.indexOf(stage.level), again = () => setTimeout(() => location.reload(), 300);
+  if (document.hidden) return document.addEventListener("visibilitychange", again, { once: true });
+  if (!i) { broken = "Der Grafikchip ist ausgestiegen. Bitte andere Tabs schließen und die Seite neu laden."; loading = false; stage = null; busy(); return show(); }
+  store.set(store.get("stufe") ? "stufe" : "auto", v[i - 1]); again(); });
 if (stage) stage.cam3 = Math.max(0, CAMS.indexOf(pref("kamera") as (typeof CAMS)[number]));
 requestAnimationFrame(loop);
 (window as any).af = { ctl, send, get drive() { return drive; }, get lobby() { return lobby; }, get snap() { return snap; }, get stage() { return stage; }, get loading() { return loading; } };
