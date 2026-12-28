@@ -47,7 +47,7 @@ jobs:
           trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
 
           for i in $(seq 1 20); do
-            if curl -sf http://127.0.0.1:3999/api/room > /dev/null; then
+            if curl -sf http://127.0.0.1:3999/health > /dev/null; then
               echo "Server started cleanly"
               exit 0
             fi
