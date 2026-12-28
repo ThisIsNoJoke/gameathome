@@ -89,5 +89,16 @@ export function closeGameSocket(ws: ServerWebSocket<unknown>): boolean {
 }
 
 export function startGames(): void {
-  for (const g of [...GAMES, party]) setInterval(() => guard(g, () => g.tick()), g.tickMs);
+  for (const g of [...GAMES, party]) steady(g.tickMs, () => guard(g, () => g.tick()));
+}
+
+/** Wie setInterval, aber ohne nachzugehen: Kommt der Server kurz nicht dran (Android bremst Apps im Hintergrund), holt er bis zu vier Takte nach */
+function steady(ms: number, tick: () => void): void {
+  let due = performance.now() + ms;
+  const run = () => {
+    for (let n = 0; n < 4 && performance.now() >= due - 0.5; n++) { tick(); due += ms; }
+    if (performance.now() > due) due = performance.now() + ms;
+    setTimeout(run, Math.max(1, due - performance.now()));
+  };
+  setTimeout(run, ms);
 }

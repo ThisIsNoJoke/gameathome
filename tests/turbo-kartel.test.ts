@@ -329,3 +329,20 @@ test("Bolzen treffen geradeaus, prallen ab und verschwinden; Öl bleibt liegen u
   expect(s.events.some((e) => e.t === "hit" && e.id === bot.id && e.v === "oel")).toBe(true);
   expect(s.traps).toContain(oil);
 });
+
+test("Mitspieler der Runde bekommen auf jedem Gerät den Controller, Bildschirme nie", async () => {
+  const html = await Bun.file("public/games/turbo-kartel/index.html").text();
+  const script = html.match(/<script>([\s\S]*?)<\/script>/)![1]!;
+  const opens = (search: string, coarse: boolean, width: number, height: number) => {
+    let to = "tv";
+    new Function("location", "matchMedia", "screen", script)({ search, replace: (u: string) => (to = u) }, () => ({ matches: coarse }), { width, height });
+    return to;
+  };
+  const player = "?room=ABCD&party=1&partyPid=p1";
+  expect(opens(player, true, 820, 1180)).toBe("pad.html" + player); // iPad
+  expect(opens(player, false, 1440, 900)).toBe("pad.html" + player); // Laptop
+  expect(opens("?room=ABCD", true, 390, 844)).toBe("pad.html?room=ABCD"); // Handy ohne Runde
+  expect(opens("?watch=1&room=ABCD&party=1", true, 820, 1180)).toBe("tv");
+  expect(opens("?watch=1&room=ABCD&party=1", true, 390, 844)).toBe("tv");
+  expect(opens("", false, 1920, 1080)).toBe("tv");
+});

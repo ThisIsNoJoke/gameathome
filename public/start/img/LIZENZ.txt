@@ -1,3 +1,6 @@
 winterreich.webp, glutwacht.webp: Bildschirmfotos aus Winterreich und Glutwacht. Modelle und Texturen darin stammen aus 0 A.D.
 (Wildfire Games), CC BY-SA 3.0, https://creativecommons.org/licenses/by-sa/3.0/
 Die Bilder stehen unter derselben Lizenz. Einzelheiten: public/games/winterreich/world/LIZENZ.txt
+
+asphaltfieber.webp: Bildschirmfoto aus Asphaltfieber. Automodell "Car Concept" von Eric Chadwick und Unity Fan, CC BY 4.0, verändert.
+Einzelheiten: public/games/asphaltfieber/LIZENZ.txt

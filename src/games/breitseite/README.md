@@ -38,6 +38,9 @@ Am PC: Mausrad zoomt, WASD oder Maustaste halten, Leertaste Fähigkeit, E zum Ha
 | `maps.ts` | Seekarten, nur die linke Hälfte beschreiben; `coast` zieht Küste am Stück, `bays` sind die Buchten, `star` baut Karten für mehr als zwei Teams; die Tests prüfen neue Karten |
 | `engine.ts` | Regeln |
 | `bots.ts` | Computerkapitäne |
+| `sail.ts` | wie ein Schiff fährt, gilt für Server und Handy |
+| `pack.ts` | Truppen dicht gepackt übertragen |
+| `client/helm.ts` | eigenes Schiff vorausberechnen: es folgt dem Daumen sofort, der Server behält recht |
 | `client/main.ts` | Bildaufbau, Kamera, Ton |
 | `client/art.ts`, `client/icons.ts` | Schiffe, Landschaften (`LOOK`), Festungen, Zeichen |
 | `client/shop.ts` | Werft |

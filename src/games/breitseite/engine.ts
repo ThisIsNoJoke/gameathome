@@ -2,11 +2,12 @@
 import { driver, type Match, type Seat, type Settings } from "../../kit/rooms";
 import { captain, type Mind } from "./bots";
 import { ABILITIES, BAY, BEACON, BEAST, BOON, CARGO, CARGO_TIME, DOCK, GEAR, gearPrice, gearValue, HARBOR, HULLS, hullPrice, INCOME, KRAKEN, LANE_MAX, LEVEL_POWER, MAX_LEVEL, NEST, PIRATE, QUEST_FIRST, QUEST_PAUSE, QUEST_STAYS, QUESTS, START_GOLD, TICK_RATE, TOWER, TROOPS, WAVE_EVERY, waveSize } from "./defs";
+import { packBoats, type BoatRow } from "./pack";
+import { hullRadius, nudge, Sea, steer, topSpeed } from "./sail";
 import { laneAt, laneGap, laneProgress, MAPS, type SeaMap } from "./maps";
 
 const DT = 1 / TICK_RATE;
 const RECALL = 3;
-const CELL = 4;
 const NEAR = 10; // Mitverdienen in diesem Umkreis
 /** Kennungen: Heldenschiffe 0 bis 15, Festungen ab 20, Türme ab 30, Truppen ab 100 */
 export const HARBOR_ID = 20, TOWER_ID = 30, TROOP_ID = 100;
@@ -23,14 +24,15 @@ export type Quest = { kind: number; round: number; at: number; until: number; te
 export type Hero = Unit & {
   i: number; dir: number; speed: number; alive: boolean; back: number; hull: number; gold: number; kills: number; deaths: number; dealt: number;
   slots: { g: number; level: number; wait: number }[]; cool: number; active: number; recall: number; quiet: number; push: Map<number, number>;
-  mx: number; my: number; use: boolean; home: boolean; mind: Mind;
+  mx: number; my: number; /** Nummer der letzten Eingabe */ seq: number; use: boolean; home: boolean; mind: Mind;
 };
 type Shot = { left: number; target: Unit; x: number; y: number; damage: number; team: number; hero: number; g: number; siege: number };
-export type HeroView = { x: number; y: number; d: number; hp: number; mx: number; on: number; bk: number; hl: number; au: number; k: number; n: number; cd: number; ac: number; rc: number; sw: number; dk: number; cg: number; sl: number[] };
+/** v: Fahrt, q: letzte verarbeitete Eingabe. Beides braucht das Handy, um das eigene Schiff vorauszuberechnen */
+export type HeroView = { x: number; y: number; d: number; v: number; q: number; hp: number; mx: number; on: number; bk: number; hl: number; au: number; k: number; n: number; cd: number; ac: number; rc: number; sw: number; dk: number; cg: number; sl: number[] };
 export type Snap = {
   tm: number; over: boolean; win: number; p: HeroView[];
-  /** Truppen: Kennung, Art, Team, dann x, y und Richtung als ganze Zahlen (geteilt durch PACK), Zustand in Prozent. Nur in jedem zweiten Stand, das spart Funkverkehr */
-  c?: number[][];
+  /** Truppen, gepackt (pack.ts). Nur in jedem zweiten Stand, das spart Funkverkehr */
+  c?: string;
   /** Zustand in Prozent: alle Festungen, dann alle Türme */
   f: number[];
   /** Festung angreifbar? */
@@ -41,7 +43,6 @@ export type Snap = {
   /** Restzeit der Kraken-Stärke je Team */
   bn: number[]; ev: (string | number)[][];
 };
-export const PACK = 20;
 export type Intro = { map: string };
 
 const round = (v: number, n = 100) => Math.round(v * n) / n;
@@ -61,8 +62,7 @@ export class Breitseite implements Match {
   boats: Boat[] = [];
   /** Schießbare Ziele je Team, zu Beginn jedes Takts gesammelt: Suchen läuft hundertfach pro Takt */
   private marks: Unit[][] = [];
-  /** Inseln nach Feldern von CELL Einheiten sortiert */
-  private readonly shoreGrid = new Map<number, { x: number; y: number; r: number }[]>();
+  private readonly sea: Sea;
   private frame = 0;
   loot: { id: number; x: number; y: number; kind: number }[] = [];
   readonly quests: Quest[];
@@ -84,10 +84,7 @@ export class Breitseite implements Match {
   constructor(readonly seats: readonly Seat[], settings: Settings, readonly random: () => number = Math.random) {
     this.map = MAPS.find((m) => m.id === settings.map) ?? pickMap(random);
     this.boon = this.map.harbors.map(() => 0); this.out = this.map.harbors.map(() => false);
-    for (const q of this.map.isles) for (let u = Math.floor((q.x - q.r - 2) / CELL); u <= (q.x + q.r + 2) / CELL; u++) for (let v = Math.floor((q.y - q.r - 2) / CELL); v <= (q.y + q.r + 2) / CELL; v++) {
-      const key = v * 1000 + u, list = this.shoreGrid.get(key);
-      if (list) list.push(q); else this.shoreGrid.set(key, [q]);
-    }
+    this.sea = new Sea(this.map);
     this.crew = Math.max(...this.map.harbors.map((_, t) => seats.filter((s) => s.team === t).length));
     // Gleichwertige Buchten bekommen dieselbe Reihenfolge, damit kein Team Glück braucht
     this.quests = this.map.rows.map((row) => { return { kind: -1, round: row, at: QUEST_FIRST + row * 9, until: 0, team: -1, progress: 0, carrier: -1, target: -1 }; });
@@ -97,7 +94,7 @@ export class Breitseite implements Match {
     this.towers = this.map.towers.map((t, k) => fort(TOWER_ID + k, t.team, t.lane, t.x, t.y, TOWER));
     this.heroes = seats.map((_, i) => ({
       id: i, i, team: 0, x: 0, y: 0, r: 1, dir: 0, speed: 0, hp: 0, max: 0, alive: false, back: 0, hull: 0, gold: START_GOLD, kills: 0, deaths: 0, dealt: 0, reload: 0, slow: 0,
-      slots: [{ g: 0, level: 1, wait: 0 }], cool: 0, active: 0, recall: 0, quiet: 0, push: new Map(), mx: 0, my: 0, use: false, home: false,
+      slots: [{ g: 0, level: 1, wait: 0 }], cool: 0, active: 0, recall: 0, quiet: 0, push: new Map(), mx: 0, my: 0, seq: 0, use: false, home: false,
       mind: { think: 0, lane: -1, wish: null, back: false, bay: -1, x: 0, y: 0 },
     }));
     this.heroes.forEach((h) => this.launch(h));
@@ -123,7 +120,7 @@ export class Breitseite implements Match {
 
   private refit(h: Hero): void {
     const max = HULLS[h.hull].hp + this.bonus(h, "hp"), share = h.max ? h.hp / h.max : 1;
-    h.max = Math.round(max); h.hp = h.alive ? h.max * share : 0; h.r = HULLS[h.hull].len * 0.36;
+    h.max = Math.round(max); h.hp = h.alive ? h.max * share : 0; h.r = hullRadius(h.hull);
   }
   private launch(h: Hero): void {
     h.team = this.seats[h.i].team;
@@ -140,6 +137,7 @@ export class Breitseite implements Match {
     if ("x" in m || "y" in m) {
       const n = (v: unknown) => { const q = Number(v); return Number.isFinite(q) ? Math.max(-1, Math.min(1, q)) : 0; };
       h.mx = n(m.x); h.my = n(m.y);
+      if (Number.isInteger(m.q)) h.seq = m.q as number;
       if (m.a === 1) h.use = true;
       if (m.b === 1) h.home = true;
     }
@@ -301,30 +299,13 @@ export class Breitseite implements Match {
   }
 
   // ---------- Bewegung ----------
-  /** Aus Inseln, Türmen und Festungen herausschieben, im Meer bleiben */
-  private clear(u: Unit): void {
-    const out = (x: number, y: number, r: number) => { const dx = u.x - x, dy = u.y - y, d = Math.hypot(dx, dy) || 0.01, need = r + u.r * 0.7; if (d < need) { u.x = x + (dx / d) * need; u.y = y + (dy / d) * need; } };
-    for (const q of this.shoreGrid.get(Math.floor(u.y / CELL) * 1000 + Math.floor(u.x / CELL)) ?? []) out(q.x, q.y, q.r);
-    for (const q of this.towers) if (q.hp > 0) out(q.x, q.y, q.r);
-    for (const q of this.harbors) out(q.x, q.y, q.r);
-    u.x = Math.max(u.r, Math.min(this.map.w - u.r, u.x)); u.y = Math.max(u.r, Math.min(this.map.h - u.r, u.y));
-  }
+  private clear(u: Unit): void { this.sea.clear(u, (k) => this.towers[k].hp > 0); }
 
   private sail(h: Hero): void {
-    const hull = HULLS[h.hull], want = Math.min(1, Math.hypot(h.mx, h.my));
-    let top = hull.speed * (1 + this.bonus(h, "speed"));
-    if (h.active > 0 && hull.ability === "segel") top *= 1.75;
-    if (h.slow > 0) { h.slow -= DT; top *= 0.6; }
-    if (this.map.mud.some((q) => dist(q, h) < q.r)) top *= 0.6;
-    if (want > 0.15) {
-      const turn = Math.atan2(Math.sin(Math.atan2(h.my, h.mx) - h.dir), Math.cos(Math.atan2(h.my, h.mx) - h.dir)), most = hull.turn * DT;
-      h.dir += Math.max(-most, Math.min(most, turn));
-      // In engen Kurven langsamer, damit das Schiff nicht seitlich driftet
-      top *= want * (0.35 + 0.65 * Math.max(0, Math.cos(turn)));
-    } else top = 0;
-    h.speed += Math.max(-9 * DT, Math.min(7 * DT, top - h.speed));
-    h.x += Math.cos(h.dir) * h.speed * DT; h.y += Math.sin(h.dir) * h.speed * DT;
-    for (const q of this.heroes) if (q !== h && q.alive) { const d = dist(h, q), need = (h.r + q.r) * 0.9; if (d < need) { const a = d > 0.01 ? Math.atan2(h.y - q.y, h.x - q.x) : h.i; h.x += Math.cos(a) * (need - d) * 0.5; h.y += Math.sin(a) * (need - d) * 0.5; } }
+    const top = topSpeed(h.hull, this.bonus(h, "speed"), h.active > 0, h.slow > 0, this.sea.muddy(h));
+    if (h.slow > 0) h.slow -= DT;
+    steer(h, h.hull, top, h.mx, h.my, DT);
+    for (const q of this.heroes) if (q !== h && q.alive) nudge(h, q, h.i);
     this.clear(h);
   }
 
@@ -567,10 +548,10 @@ export class Breitseite implements Match {
     return {
       tm: round(this.time < 0 ? this.time : this.limit - this.time, 10), over: this.over, win: this.winner,
       p: this.heroes.map((h) => ({
-        x: round(h.x), y: round(h.y), d: round(h.dir), hp: Math.ceil(h.hp), mx: h.max, on: Number(h.alive), bk: Math.max(0, Math.ceil(h.back)), hl: h.hull, au: Math.floor(h.gold), k: h.kills, n: h.deaths,
+        x: round(h.x), y: round(h.y), d: round(h.dir), v: round(h.speed), q: h.seq, hp: Math.ceil(h.hp), mx: h.max, on: Number(h.alive), bk: Math.max(0, Math.ceil(h.back)), hl: h.hull, au: Math.floor(h.gold), k: h.kills, n: h.deaths,
         cd: Math.max(0, Math.ceil(h.cool)), ac: Number(h.active > 0), rc: round(Math.max(0, h.recall), 10), sw: Number(h.slow > 0), dk: Number(this.docked(h)), cg: this.quests.find((q) => q.carrier === h.i)?.target ?? -1, sl: h.slots.map((s) => s.g * 10 + s.level),
       })),
-      c: this.frame++ % 2 ? undefined : this.boats.map((b) => [b.id, b.kind, b.team, Math.round(b.x * PACK), Math.round(b.y * PACK), Math.round(Math.atan2(Math.sin(b.dir), Math.cos(b.dir)) * PACK), pct(b)]),
+      c: this.frame++ % 2 ? undefined : packBoats(this.boats.map((b): BoatRow => [b.id, b.kind, b.team, b.x, b.y, b.dir, pct(b)])),
       f: [...this.harbors, ...this.towers].map(pct), o: this.out.map((_, t) => Number(this.open(t))),
       l: this.loot.map((l) => [l.id, l.x, l.y, l.kind]),
       q: this.quests.flatMap((q, k) => (q.kind < 0 ? [] : [[k, q.kind, q.team, Math.round(Math.max(0, q.progress) * 100), q.carrier]])), bn: this.boon.map(Math.ceil), ev,
