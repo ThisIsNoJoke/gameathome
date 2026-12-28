@@ -2,12 +2,15 @@
 // Am gemalten Bild ändert sich nichts, beim Anhalten kehrt jede Figur an ihren Platz zurück.
 import { AmbientLight, BufferAttribute, BufferGeometry, CanvasTexture, DirectionalLight, DoubleSide, Group, Mesh, MeshPhongMaterial, PerspectiveCamera, Scene, SphereGeometry, SRGBColorSpace, WebGLRenderer } from "three";
 import { H, W, type SheetId } from "../shared";
+import { calm } from "./mood";
+import { SHOWS, type Show } from "./shows";
 import { ACTORS, blobMove, LAWN, LAWNS, moveFor, type Actor, type Move } from "./figures";
 import { PICTURES } from "./pictures";
 import { FLOOR, shadow, Stage } from "./stage";
 import { PAPER } from "./textures";
 import { drive, TRACKS, type Drive } from "./tracks";
 
+const { sin, cos, PI } = Math;
 const STEP = 6, FOV = 35, INK = 9, DARK = "#2f2c36";
 /** Grobes Raster über dem ganzen Blatt, darauf sitzen die Ecken der Figuren */
 const GW = Math.ceil(W / STEP), GH = Math.ceil(H / STEP);
@@ -58,7 +61,7 @@ function inflate(from: Uint8Array, x0: number, y0: number, nx: number, ny: numbe
 type Skin = Mesh<BufferGeometry, MeshPhongMaterial>;
 /** group trägt Drehpunkt und Bewegung, body darin nur die Dicke: So hängt der Löffel am Arm, ohne mitgestaucht zu werden */
 type Bit = { group: Group; body: Group; at: { x: number; y: number }; z: number; move?: Move; time: { value: number }; bend: { value: number }; wave: number };
-type Body = { group: Group; home: { x: number; y: number }; move: Move; bits: Bit[]; puffs: Skin[]; /** Fährt auf der Strecke */ drive?: Drive; shade?: ReturnType<typeof shadow> };
+type Body = { group: Group; home: { x: number; y: number }; move: Move; bits: Bit[]; puffs: Skin[]; /** Fährt auf der Strecke */ drive?: Drive; shade?: ReturnType<typeof shadow>; /** Schatten am Boden für Figuren, die stehen */ blot?: ReturnType<typeof shadow>; ground: number; wide: number };
 type Piece = { shape: Shape; depth: number; z: number; at?: [number, number]; wave: number; move?: Move; pair?: boolean; on?: number; /** Umrisse für gerade Seitenwände */ walls?: string[] };
 
 /** Mitte einer Form auf dem Blatt */
@@ -82,7 +85,7 @@ function build(p: Piece, all: Cells, [px, py]: [number, number], picture: HTMLCa
   const bit: Bit = { group, body, at: { x: 0, y: 0 }, z: p.z, move: p.move, time: { value: 0 }, bend: { value: 0 }, wave: p.wave };
   const map = new CanvasTexture(skin.canvas);
   map.colorSpace = SRGBColorSpace; map.anisotropy = 4;
-  const mat = new MeshPhongMaterial({ map, alphaTest: 0.5, specular: p.walls ? 0x111111 : 0x2a2a2a, shininess: 35 });
+  const mat = new MeshPhongMaterial({ map, alphaTest: 0.5, specular: p.walls ? 0x111111 : 0x303030, shininess: p.walls ? 35 : 48 });
   if (p.walls) { body.add(new Mesh(sheets(x0 * STEP - px, py - y0 * STEP, nx * STEP, ny * STEP, p.depth), mat), walls(p.walls, p.depth, px, py, picture)); return bit; }
 
   const thin = inflate(cells(p.shape.flat).alpha, x0, y0, nx, ny, Math.min(p.depth, 20)), thick = inflate(cells(p.shape.solid).alpha, x0, y0, nx, ny, p.depth);
@@ -101,14 +104,48 @@ function build(p: Piece, all: Cells, [px, py]: [number, number], picture: HTMLCa
   geo.setAttribute("uv", new BufferAttribute(uv, 2));
   geo.setIndex(index);
   geo.computeVertexNormals();
-  const { time, bend } = bit;
+  // Dieselben Ecken, aber nur jede dritte: für kleine Doppelgänger (shows.ts)
+  const rough: number[] = [], R = 3;
+  const inside = (x: number, y: number) => { for (let v = y - 1; v <= y + R + 1; v++) for (let u = x - 1; u <= x + R + 1; u++) if (u >= 0 && v >= 0 && u < GW && v < GH && all.alpha[v * GW + u]) return true; return false; };
+  for (let y = 0; y < ny - 1; y += R) for (let x = 0; x < nx - 1; x += R) if (inside(x + x0, y + y0)) {
+    const x2 = Math.min(nx - 1, x + R), y2 = Math.min(ny - 1, y + R), i = y * nx + x, r = y * nx + x2, d = y2 * nx + x, e = y2 * nx + x2;
+    rough.push(i, d, r, r, d, e, i + n, r + n, d + n, r + n, e + n, d + n);
+  }
+  geo.userData.rough = rough;
+  const { time, bend } = bit, side = new CanvasTexture(seamless(skin.canvas));
+  side.colorSpace = SRGBColorSpace; side.anisotropy = 4;
+  mat.userData.side = side;
   mat.onBeforeCompile = (s) => {
-    s.uniforms.time = time; s.uniforms.bend = bend;
-    s.vertexShader = "uniform float time, bend;\n" + s.vertexShader.replace("#include <begin_vertex>",
-      `#include <begin_vertex>\ntransformed.z += bend * uv.x * uv.x * sin(time * 6.0 - uv.x * 4.0);`);
+    s.uniforms.time = time; s.uniforms.bend = bend; s.uniforms.sideMap = { value: side };
+    // Von vorn der gemalte Umriss, gedreht die Farbe daneben: Sonst zieht sich die Linie als schwarzes Band um die Figur
+    s.fragmentShader = "uniform sampler2D sideMap;\nvarying float vFront;\n" + s.fragmentShader
+      .replace("#include <map_fragment>", "vec4 skin = mix(texture2D(sideMap, vMapUv), texture2D(map, vMapUv), smoothstep(0.80, 0.97, vFront));\ndiffuseColor *= skin;")
+      .replace("#include <opaque_fragment>", "float rim = 1.0 - abs(dot(normal, normalize(vViewPosition)));\noutgoingLight *= 1.0 - 0.55 * smoothstep(0.72, 1.0, rim) * (1.0 - smoothstep(0.80, 0.97, vFront));\n#include <opaque_fragment>");
+    s.vertexShader = "uniform float time, bend;\nvarying float vFront;\n" + s.vertexShader.replace("#include <begin_vertex>",
+      `#include <begin_vertex>\nvFront = abs(dot(normalize((modelViewMatrix * vec4(0.0, 0.0, 1.0, 0.0)).xyz), normalize((modelViewMatrix * vec4(position, 1.0)).xyz)));\ntransformed.z += bend * uv.x * uv.x * sin(time * 6.0 - uv.x * 4.0);`);
   };
   body.add(new Mesh(geo, mat));
   return bit;
+}
+
+/** Dieselbe Haut, aber am Rand ohne Umriss: Die Farbe von innen läuft bis an die Kante */
+function seamless(skin: HTMLCanvasElement): HTMLCanvasElement {
+  const w = skin.width, h = skin.height, inner = canvas(w, h), out = canvas(w, h), dirs = Array.from({ length: 8 }, (_, i) => [cos(i * PI / 4), sin(i * PI / 4)]);
+  inner.drawImage(skin, 0, 0);
+  inner.globalCompositeOperation = "destination-in";
+  for (const [x, y] of dirs) inner.drawImage(skin, x * 13, y * 13);
+  out.drawImage(inner.canvas, 0, 0);
+  out.globalCompositeOperation = "destination-over";
+  for (const r of [5, 10, 15]) for (const [x, y] of dirs) out.drawImage(inner.canvas, x * r, y * r);
+  // Dünnes wie Schnurrhaare hat kein Inneres und bleibt, wie es ist
+  out.drawImage(skin, 0, 0);
+  // Ein Hauch über den Rand hinaus, sonst blitzt zwischen Vorder- und Rückseite der Hintergrund durch
+  const g = inner; g.globalCompositeOperation = "copy"; g.drawImage(skin, 0, 0); g.globalCompositeOperation = "source-over";
+  for (const [x, y] of dirs) g.drawImage(skin, x * 4, y * 4);
+  out.globalCompositeOperation = "destination-in";
+  out.drawImage(g.canvas, 0, 0);
+  inner.canvas.width = inner.canvas.height = 0;
+  return out.canvas;
 }
 
 /** Vorder- und Rückseite einer Maschine, beide mit der Bemalung */
@@ -195,7 +232,7 @@ function puff(o: Skin, t: number, k: number, i: number): void {
   o.scale.setScalar(Math.max(0.001, k * Math.min(1, t) * 52 * Math.sin(Math.PI * Math.sqrt(age))));
 }
 
-function assemble(at: [number, number] | undefined, move: Move, pieces: Piece[], picture: HTMLCanvasElement, exhaust?: [number, number], road?: Drive): Body {
+function assemble(at: [number, number] | undefined, move: Move, pieces: Piece[], picture: HTMLCanvasElement, exhaust?: [number, number], road?: Drive, ground?: [number, number]): Body {
   const group = new Group(), areas = pieces.map((p) => cells((g) => p.shape.paint(g, INK))), [cx, cy] = at ?? middle(areas[0]);
   const bits: Bit[] = [], pivots: [number, number][] = [], first: Bit[] = [];
   pieces.forEach((p, i) => {
@@ -222,8 +259,10 @@ function assemble(at: [number, number] | undefined, move: Move, pieces: Piece[],
   if (puffs.length) group.add(...puffs);
   const shade = road && shadow((Math.max(...areas.map((c) => c.x + c.w)) - Math.min(...areas.map((c) => c.x))) * STEP * 0.5, Math.max(...pieces.map((p) => p.depth + Math.abs(p.z))) * 1.15);
   if (shade) group.add(shade);
+  const blot = ground && shadow(1, 1);
+  if (blot) { blot.rotation.x = 0; blot.frustumCulled = false; }
   group.traverse((m) => { m.frustumCulled = false; });
-  return { group, home: { x: cx - W / 2, y: H / 2 - cy - (road ? FLOOR : 0) }, move, bits, puffs, drive: road, shade };
+  return { group, home: { x: cx - W / 2, y: H / 2 - cy - (road ? FLOOR : 0) }, move, bits, puffs, drive: road, shade, blot, ground: ground ? H / 2 - ground[0] : 0, wide: ground?.[1] ?? 0 };
 }
 
 /** Teile eines Ausmalbilds */
@@ -341,6 +380,8 @@ export class Alive {
   private bodies: Body[] = [];
   private track = TRACKS[0];
   private stage: Stage | null = null;
+  private show: Show | null = null;
+  private props: { group: Group; frame(t: number, k: number): void } | null = null;
   private from = 0;
   private stopAt = 0;
   private last = 0;
@@ -365,16 +406,21 @@ export class Alive {
   start(sheet: SheetId, picture: HTMLCanvasElement, variant: number): void {
     this.clear();
     try { this.gl ??= new WebGLRenderer({ canvas: this.view, alpha: true, antialias: true }); } catch { return; }
-    const actors = ACTORS[sheet];
-    const cast = actors ? actors.map((a, i) => ({ at: a.at, move: moveFor(a, variant, i), puffs: a.puffs, drive: a.drive, pieces: pieces(sheet, a) }))
-      : blobs(picture).map((p, i) => ({ at: undefined, puffs: undefined, drive: undefined, move: blobMove(variant, i), pieces: [p] }));
+    const actors = ACTORS[sheet], list = SHOWS[sheet], show = this.show = list ? list[variant % list.length] : null;
+    const cast = actors ? actors.map((a, i) => ({ at: a.at, move: show ? show.moves?.[i] ?? a.move : moveFor(a, variant, i), ground: a.ground, puffs: a.puffs, drive: a.drive, pieces: pieces(sheet, a) }))
+      : blobs(picture).map((p, i) => ({ at: undefined, ground: undefined, puffs: undefined, drive: undefined, move: blobMove(variant, i), pieces: [p] }));
     if (!cast.length) return;
-    this.bodies = cast.map((c) => assemble(c.at, c.move, c.pieces, picture, c.puffs, c.drive));
+    this.bodies = cast.map((c) => assemble(c.at, c.move, c.pieces, picture, c.puffs, c.drive, c.ground));
     seen = null;
     const lead = cast.find((c) => c.drive)?.drive;
-    this.track = TRACKS[variant % TRACKS.length];
-    if (lead) this.scene.add((this.stage = new Stage(this.track, lead.surface ?? "road", picture, LAWNS[sheet] ?? LAWN)).group);
-    for (const b of this.bodies) (b.drive ? this.stage!.group : this.scene).add(b.group);
+    this.track = TRACKS[(show ? show.track ?? 0 : variant) % TRACKS.length];
+    if (lead) this.scene.add((this.stage = new Stage(this.track, lead.surface ?? "road", picture, LAWNS[sheet] ?? LAWN, Boolean(show?.own))).group);
+    for (const b of this.bodies) { (b.drive ? this.stage!.group : this.scene).add(b.group); if (b.blot) this.scene.add(b.blot); }
+    if (show?.props) {
+      const group = new Group();
+      (lead ? this.stage!.group : this.scene).add(group);
+      this.props = { group, frame: show.props({ figures: this.bodies.map((b) => b.group), homes: this.bodies.map((b) => b.home), place: group }) };
+    }
     this.page.drawImage(picture, 0, 0);
     for (const c of cast) for (const p of c.pieces) (p.shape.wipe ?? p.shape.paint)(this.page, 13);
     if (actors) heal(this.page, (g) => { for (const c of cast) for (const p of c.pieces) p.shape.paint(g, 30); });
@@ -388,11 +434,11 @@ export class Alive {
   stop(): void { if (this.running) this.stopAt = performance.now(); }
   /** Sofort weg, ohne Rückweg */
   clear(): void {
-    for (const o of [...this.bodies.map((b) => b.group), ...(this.stage ? [this.stage.group] : [])]) {
-      o.traverse((m) => { if (m instanceof Mesh) { const q = m as Skin; q.geometry.dispose(); q.material.map?.dispose(); q.material.dispose(); } });
+    for (const o of [...this.bodies.map((b) => b.group), ...this.bodies.flatMap((b) => b.blot ? [b.blot] : []), ...(this.props ? [this.props.group] : []), ...(this.stage ? [this.stage.group] : [])]) {
+      o.traverse((m) => { if (m instanceof Mesh) { const q = m as Skin; q.geometry.dispose(); q.material.map?.dispose(); (q.material.userData.side as CanvasTexture | undefined)?.dispose(); q.material.dispose(); } });
       o.removeFromParent();
     }
-    this.stage = null;
+    this.stage = this.props = this.show = null;
     this.bodies = [];
     this.from = this.stopAt = 0;
     this.hide();
@@ -414,9 +460,16 @@ export class Alive {
     this.stage?.frame(k, t);
     for (const b of this.bodies) {
       b.group.position.set(b.home.x, b.home.y, 0);
-      const trip = b.drive && drive(b.group, this.track, b.drive, t, k, b.home);
+      calm();
+      const trip = b.drive && (this.show?.own ? this.show.own(b.group, t, k, b.home) : drive(b.group, this.track, b.drive, t, k, b.home));
       if (!trip) b.move(b.group, t, k, b.home);
       if (b.shade) b.shade.material.opacity = 0.32 * k;
+      if (b.blot) {
+        // Schatten bleibt am Boden und wird blasser, je höher die Figur springt
+        const high = Math.max(0, b.group.position.y - b.home.y), s = b.group.scale.x / (1 + high / 500), z = b.group.position.z, far = 1903 / (1903 - z);
+        b.blot.position.set(b.group.position.x, b.ground + (far - 1) * 90 * Math.sign(z), z - 230 * s);
+        b.blot.scale.set(b.wide * s, 34 * s, 1); b.blot.material.opacity = 0.26 * k / (1 + high / 160);
+      }
       for (const [i, c] of b.bits.entries()) {
         // Flach liegen alle Teile fast aufeinander: der Reihe nach stapeln, sonst flimmern sie durcheinander
         c.group.position.set(c.at.x, c.at.y, c.z * k + (1 - k) * 3 * i * (c.group.userData.side as number));
@@ -426,6 +479,7 @@ export class Alive {
       }
       b.puffs.forEach((m, i) => puff(m, t, k, i));
     }
+    this.props?.frame(t, k);
     const w = this.view.clientWidth, h = this.view.clientHeight, ratio = Math.min(2, devicePixelRatio);
     if (w && (this.view.width !== Math.floor(w * ratio) || this.view.height !== Math.floor(h * ratio))) { this.gl.setPixelRatio(ratio); this.gl.setSize(w, h, false); }
     this.gl.render(this.scene, this.camera);

@@ -15,6 +15,8 @@ export type SheetId = (typeof SHEETS)[number];
 
 /** So viele Bewegungen gibt es beim Zauberstab. 0 = die typische des Bilds, der Rest passt auf alle. */
 export const VARIANTS = 6;
+/** Bilder mit eigenen Nummern (client/shows.ts): so viele gibt es. Alle anderen haben VARIANTS. */
+export const SHOWS: Partial<Record<SheetId, number>> = { bagger: 4, feuerwehr: 4, rennwagen: 4, dino: 4, katze: 4, fisch: 4, rakete: 4, eis: 4, auto: 4, schmetterling: 4 };
 
 /** Obergrenze für die Fläche eines Ausmalbilds */
 export const MAX_REGION = 60;

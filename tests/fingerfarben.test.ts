@@ -2,7 +2,8 @@ import { expect, test } from "bun:test";
 import { ACTORS } from "../src/games/fingerfarben/client/figures";
 import { PICTURES } from "../src/games/fingerfarben/client/pictures";
 import { Room } from "../src/games/fingerfarben/room";
-import { FREE, MAX_REGION, SHEETS, UNDO_WINDOW, VARIANTS, type ServerMsg, type Stroke } from "../src/games/fingerfarben/shared";
+import { SHOWS as ACTS } from "../src/games/fingerfarben/client/shows";
+import { FREE, MAX_REGION, SHEETS, SHOWS, UNDO_WINDOW, VARIANTS, type ServerMsg, type Stroke } from "../src/games/fingerfarben/shared";
 import type { Conn } from "../src/games/types";
 
 function table(max?: number) {
@@ -152,7 +153,10 @@ test("Zauberstab: erst die typische Bewegung, dann gewürfelt, nie zweimal gleic
   for (let i = 0; i < 200; i++) { a.send({ t: "play", on: true }); a.send({ t: "play", on: false }); }
   const seen = b.of("play").filter((m) => m.on).map((m) => m.variant);
   expect(seen[0]).toBe(0);
-  expect(new Set(seen).size).toBe(VARIANTS);
+  const n = SHOWS.bagger!;
+  // Wie aus einem Beutel: in den ersten Runden kommt alles einmal dran, bevor sich etwas wiederholt
+  expect(new Set(seen.slice(0, n)).size).toBe(n);
+  expect(new Set(seen).size).toBe(n);
   expect(seen.every((v, i) => !i || v !== seen[i - 1])).toBe(true);
   expect(a.of("play")).toEqual(b.of("play"));
 });
@@ -180,4 +184,15 @@ test("Allein: Der Fernseher zeigt das Tablet, das zuletzt gezaubert hat, Gemeins
   expect(a.of("mirror").at(-1)).toEqual({ t: "mirror", on: false });
   c.send({ t: "solo", wand: false }); // Cleo malt jetzt auch allein, Anna hat zuletzt gezaubert
   expect(a.of("mirror").at(-1)).toEqual({ t: "mirror", on: true });
+});
+
+test("Jedes Bild mit eigenen Nummern hat mindestens drei, und der Raum kennt die richtige Anzahl", () => {
+  for (const [id, n] of Object.entries(SHOWS)) {
+    const list = ACTS[id as keyof typeof ACTS]!;
+    expect(list).toHaveLength(n);
+    expect(n).toBeGreaterThanOrEqual(3);
+    expect(n).toBeLessThanOrEqual(VARIANTS);
+    expect(new Set(list.map((s) => s.name)).size).toBe(n);
+  }
+  expect(Object.keys(ACTS).toSorted()).toEqual(Object.keys(SHOWS).toSorted());
 });

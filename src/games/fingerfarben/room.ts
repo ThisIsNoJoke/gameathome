@@ -1,9 +1,9 @@
 // src/games/fingerfarben/room.ts — Ein Raum mit allen Blättern. Merkt sich Striche, keine Pixel.
 import type { Conn } from "../types";
-import { COLORS, ERASER, FREE, H, MAX_REGION, MAX_SHEET, MAX_STROKE, RAINBOW, SHEETS, SIZES, UNDO_WINDOW, VARIANTS, W, type MirrorMsg, type ServerMsg, type SheetId, type Stroke } from "./shared";
+import { COLORS, ERASER, FREE, H, MAX_REGION, MAX_SHEET, MAX_STROKE, RAINBOW, SHEETS, SIZES, UNDO_WINDOW, SHOWS, VARIANTS, W, type MirrorMsg, type ServerMsg, type SheetId, type Stroke } from "./shared";
 
 type Kept = Stroke & { pid: string; by: Conn };
-type Sheet = { strokes: Kept[]; numbers: number; playing: boolean; /** Letzte Bewegung, -1 = noch keine */ variant: number };
+type Sheet = { strokes: Kept[]; numbers: number; playing: boolean; /** Letzte Bewegung, -1 = noch keine */ variant: number; /** Schon gezeigte dieser Runde */ seen: number[] };
 /** So viele Finger zugleich je Gerät */
 const MAX_FINGERS = 20;
 
@@ -126,10 +126,13 @@ export class Room {
     }
   }
 
-  /** Erst die typische Bewegung, danach gewürfelt, nie zweimal dieselbe. Die typische kommt öfter dran. */
-  private next(last: number): number {
-    if (last < 0 || (last > 0 && this.random() < 0.3)) return 0;
-    const rest = Array.from({ length: VARIANTS - 1 }, (_, i) => i + 1).filter((v) => v !== last);
+  /** Wie aus einem Beutel gezogen: Erst wenn alle Nummern dran waren, geht es von vorn los. Nie zweimal dieselbe hintereinander. Die typische kommt zuerst. */
+  private next(key: SheetId, sheet: Sheet): number {
+    if (sheet.variant < 0) return 0;
+    const all = Array.from({ length: SHOWS[key] ?? VARIANTS }, (_, i) => i);
+    sheet.seen.push(sheet.variant);
+    let rest = all.filter((v) => !sheet.seen.includes(v));
+    if (!rest.length) { sheet.seen = [sheet.variant]; rest = all.filter((v) => v !== sheet.variant); }
     return rest[Math.floor(this.random() * rest.length)];
   }
 
@@ -137,7 +140,7 @@ export class Room {
     const sheet = this.sheet(key);
     if (sheet.playing === on) return;
     sheet.playing = on;
-    if (on) sheet.variant = this.next(sheet.variant);
+    if (on) sheet.variant = this.next(key, sheet);
     this.cast({ t: "play", on, variant: Math.max(0, sheet.variant) }, key);
   }
 
@@ -177,7 +180,7 @@ export class Room {
 
   private sheet(key: SheetId): Sheet {
     let s = this.sheets.get(key);
-    if (!s) this.sheets.set(key, (s = { strokes: [], numbers: 0, playing: false, variant: -1 }));
+    if (!s) this.sheets.set(key, (s = { strokes: [], numbers: 0, playing: false, variant: -1, seen: [] }));
     return s;
   }
 

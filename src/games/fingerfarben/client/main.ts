@@ -1,5 +1,5 @@
 // src/games/fingerfarben/client/main.ts — Malen mit allen Fingern, Verbindung und Werkzeuge
-import { COLORS, ERASER, FREE, H, RAINBOW, SHEETS, SIZES, TEXTURES, W, type ClientMsg, type ServerMsg, type SheetId, type Stroke } from "../shared";
+import { COLORS, ERASER, FREE, H, RAINBOW, SHEETS, SHOWS, SIZES, TEXTURES, W, type ClientMsg, type ServerMsg, type SheetId, type Stroke } from "../shared";
 import type { Conn } from "../../types";
 import { Room } from "../room";
 import { Alive } from "./alive";
@@ -112,7 +112,7 @@ let busy = 0;
 /** Höchstens so lange auf Server und Aufbau warten */
 const WAIT_MS = 6000;
 /** So lange läuft eine Animation mindestens, und so lange dauert der Rückweg */
-const SHOW_MS = 5000, BACK_MS = 1200;
+const SHOW_MS = 5000, /** Eigene Nummern erzählen etwas, das braucht länger */ STORY_MS = 7000, BACK_MS = 1200;
 function hush(ms: number, loading = false): void {
   clearTimeout(busy);
   busy = window.setTimeout(ready, ms);
@@ -143,7 +143,7 @@ function play(on: boolean, variant = 0): void {
       if (turn !== show) return;
       alive.start(paper.sheet, paper.picture(), variant);
       $("[data-play]").setAttribute("aria-pressed", String(alive.running));
-      if (alive.running) { hush(SHOW_MS); sound.magic(paper.sheet); } else ready();
+      if (alive.running) { hush(SHOWS[paper.sheet] ? STORY_MS : SHOW_MS); sound.magic(paper.sheet); } else ready();
     }));
     return;
   }
