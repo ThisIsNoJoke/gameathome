@@ -176,6 +176,7 @@ function dragonModel(): Model {
   const plates = (pts: P4[], n: number, from: number, to: number, wide: number, o: Opt) => {
     for (let i = 0; i < n; i++) {
       const t = (i + 0.5) / n, { p, a } = walk(pts, t), w = o.part ? a - Math.PI / 2 : from + (to - from) * t, hit = surface(body, [p[0], p[1], 0], [Math.cos(w), Math.sin(w), 0]).p, R = p[3] * wide;
+      if (o.part && hit[0] > p[0] + p[3] * 1.35) continue; // hier beginnt schon der Kiefer
       m.ball(R, i % 2 ? "#d9e4eb" : belly, hit[0] - Math.cos(w) * R * 0.2, hit[1] - Math.sin(w) * R * 0.2, 0, { ...o, s: [0.3, 0.5, 1], rot: [0, 0, w + 0.22] });
     }
   };
