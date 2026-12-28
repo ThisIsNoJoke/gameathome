@@ -5,10 +5,10 @@ Malen für Kinder, mit allen Fingern gleichzeitig und auf mehreren Tablets. Kein
 - 12 Farben, Regenbogen und „jeder Finger eine andere Farbe“. 12 Muster (Wachsmalstift, Glitzer, Sterne, Fell, Mauer …), drei Pinsel, Radierer, Rückgängig.
 - 38 Ausmalbilder und zwei leere Blätter, darunter Baumaschinen, Rennwagen, Polizei, Krankenwagen, Bus, Motorrad, Monstertruck, Müllauto, Güterzug und Hubschrauber, dazu Tiere und ein Roboter. Zwei Knöpfe stellen ein, wie gemalt wird: **in den Formen** (jeder Finger bleibt in der Fläche, in der er angefangen hat) oder **frei** über alle Linien.
 - Tablets auf demselben Blatt malen zusammen, auf verschiedenen Blättern malt jedes für sich. Rote Punkte im Bilderbuch zeigen, wo andere sind.
-- **Allein oder Zusammen**, Auswahl beim Start: Allein malt jedes Kind nur für sich, auch ohne WLAN, und die Bilder bleiben auf dem Tablet gespeichert. Wechseln können Erwachsene im Menü.
+- **Allein oder Zusammen**, Auswahl beim Start: Allein malt jedes Kind nur für sich, auch ohne WLAN, und die Bilder bleiben auf dem Tablet gespeichert. Der Fernseher schaut trotzdem zu. Wechseln können Erwachsene im Menü.
 - **Zauberstab:** Die ausgemalten Figuren lösen sich in 3D vom Blatt, schwimmen, fliegen, fahren oder hüpfen, der Hintergrund schließt sich hinter ihnen. Auf den leeren Blättern steht jeder selbst gemalte Klecks auf. Aufs Bild tippen holt alle zurück. Beim ersten Mal kommt die typische Bewegung, danach würfelt der Server (`next` in `room.ts`), nie zweimal dieselbe hintereinander. Nach dem Antippen ist alles außer dem Schloss gesperrt, bis die Animation geladen ist und 5 Sekunden lief (`SHOW_MS` in `client/main.ts`).
 - **Strecken:** Fahrzeuge fahren auf Straße, Rennbahn, Feldweg oder Schienen, immer vorwärts in Fahrtrichtung, und hüpfen nicht. Sechs Strecken: Rundkurs, S-Kurve, Acht mit Brücke, Serpentinen, Hügel, weite Kurve. Die Wiese daneben hat die Farbe, mit der die Kinder den Boden ausgemalt haben. Wer arbeitet (Bagger, Kipper, Feuerwehr …), hält dafür nach jeder Runde an.
-- Umblättern löscht nichts. Der Fernseher (`watch=1`) zeigt das Blatt, an dem die meisten malen.
+- Umblättern löscht nichts. Der Fernseher (`watch=1`) zeigt das Blatt, an dem die meisten malen. Malen alle allein, zeigt er das Tablet, das zuletzt gezaubert hat.
 
 ## Kindersicherung
 
@@ -25,6 +25,6 @@ Die Anleitung steht auch im Spiel, auf dem Startbild und im Erwachsenen-Menü.
 - Neues Ausmalbild: Kennung in `SHEETS`, Formen von hinten nach vorn in `client/pictures.ts`. Jede geschlossene Form ist eine Fläche.
 - Lebendige Figuren: `client/alive.ts` bläst Formen auf und nimmt die Bemalung als Haut. Maschinen (`box`) bekommen stattdessen gerade Seitenwände und einzelne Räder. Wer sich wie bewegt, steht in `client/figures.ts`; Teile können aneinander hängen (`on`), etwa Löffel an Stiel an Ausleger.
 - Strecken: `client/tracks.ts` rechnet Weg, Richtung und Neigung (ohne Browser, `tests/fingerfarben-strecken.test.ts`), `client/stage.ts` baut Wiese, Fahrbahn, Brücke und Bäume. Ein neues Fahrzeug braucht in `figures.ts` nur `vehicle(...)` mit Tempo und Achsabstand und muss im Bild nach rechts schauen, Räder auf y = 1005.
-- Allein: `room.ts` läuft dann im Browser statt auf dem Server und speichert nach `localStorage` (`ff-solo`), sobald die Seite in den Hintergrund geht.
+- Allein: `room.ts` läuft dann im Browser statt auf dem Server und speichert nach `localStorage` (`ff-solo`), sobald die Seite in den Hintergrund geht. Für den Fernseher bittet der Server das passende Tablet um Übertragung (`direct` in `room.ts`), er selbst merkt sich davon nichts.
 - Gemeinsame Bilder liegen im Arbeitsspeicher des Servers: weg bei Server-Neustart oder eine Stunde, nachdem der Letzte gegangen ist. Sehr volle Blätter verlieren für Nachzügler die ältesten Striche (`MAX_SHEET`).
 - „Auf allen beenden“ drückt den Knopf aus `public/start/party.js` (`#yes`). Wird der umbenannt, muss `quit()` in `client/main.ts` mit.
