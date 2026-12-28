@@ -4,9 +4,9 @@ import { BUILDING_KEYS, UNIT_KEYS, type SnapMsg, type StartMsg } from "../host";
 
 export type VUnit = {
   id: number; t: UnitType; o: number; x: number; y: number; sx: number; sy: number; tx: number; ty: number; at: number;
-  dir: number; tdir: number; hp: number; anim: number; carry: number; phase: number; walk: number; beat: number; hurt: number;
+  dir: number; tdir: number; hp: number; anim: number; carry: number; phase: number; walk: number; beat: number; hurt: number; burn: boolean;
 };
-export type VBuilding = { id: number; t: BuildingType; o: number; tx: number; ty: number; size: number; x: number; y: number; hp: number; prog: number; age: number; busy: boolean; hurt: number;
+export type VBuilding = { id: number; t: BuildingType; o: number; tx: number; ty: number; size: number; x: number; y: number; hp: number; prog: number; age: number; busy: boolean; hurt: number; burn: boolean;
   /** Ausbaustufe bei Mauern, Toren und Türmen */ lvl: number };
 export type VGift = { id: number; x: number; y: number };
 export type OwnInfo = { queue: [string, number][]; rally: [number, number] | 0; rallyRes: string | 0; auto: string | 0; held: number };
@@ -55,18 +55,18 @@ export class State {
     for (const id of m.r) { this.units.delete(id); this.buildings.delete(id); this.gifts.delete(id); this.own.delete(id); }
     for (const a of m.e as number[][]) {
       if (a[1] === 0) {
-        const [id, , t, o, x32, y32, hp, anim, dir, carry] = a;
+        const [id, , t, o, x32, y32, hp, anim, dir, carry, burn] = a;
         const x = x32 / 32, y = y32 / 32, d = (dir / 64) * 6.2832;
         const u = this.units.get(id);
-        if (!u) this.units.set(id, { id, t: UNIT_KEYS[t], o, x, y, sx: x, sy: y, tx: x, ty: y, at: now, dir: d, tdir: d, hp, anim, carry, phase: id, walk: 0, beat: 0, hurt: 0 });
+        if (!u) this.units.set(id, { id, t: UNIT_KEYS[t], o, x, y, sx: x, sy: y, tx: x, ty: y, at: now, dir: d, tdir: d, hp, anim, carry, phase: id, walk: 0, beat: 0, hurt: 0, burn: burn === 1 });
         else {
           if (hp < u.hp) u.hurt = now;
           if (Math.hypot(x - u.x, y - u.y) > 4) { u.x = x; u.y = y; }
-          u.sx = u.x; u.sy = u.y; u.tx = x; u.ty = y; u.at = now; u.tdir = d; u.hp = hp; u.anim = anim; u.carry = carry; u.o = o;
+          u.sx = u.x; u.sy = u.y; u.tx = x; u.ty = y; u.at = now; u.tdir = d; u.hp = hp; u.anim = anim; u.carry = carry; u.o = o; u.burn = burn === 1;
         }
       } else if (a[1] === 1) {
         const [id, , t, o, tx, ty, hp, prog, age, busy, lvl] = a, type = BUILDING_KEYS[t], size = BUILDINGS[type].size, old = this.buildings.get(id);
-        this.buildings.set(id, { id, t: type, o, tx, ty, size, x: tx + size / 2, y: ty + size / 2, hp, prog: prog / 100, age, busy: busy === 1, lvl, hurt: old && hp < old.hp ? now : old?.hurt ?? 0 });
+        this.buildings.set(id, { id, t: type, o, tx, ty, size, x: tx + size / 2, y: ty + size / 2, hp, prog: prog / 100, age, busy: (busy & 1) === 1, burn: (busy & 2) === 2, lvl, hurt: old && hp < old.hp ? now : old?.hurt ?? 0 });
       } else if (a[1] === 3) this.gifts.set(a[0], { id: a[0], x: a[4] / 32, y: a[5] / 32 });
     }
     for (const b of m.b) this.own.set(b[0] as number, { queue: b[1] as [string, number][], rally: b[2] as [number, number] | 0, rallyRes: b[3] as string | 0, auto: b[4] as string | 0, held: b[5] as number });

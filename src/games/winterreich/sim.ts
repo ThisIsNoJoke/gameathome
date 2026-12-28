@@ -1,6 +1,6 @@
 // src/games/winterreich/sim.ts — komplette Spiellogik. Läuft auf dem Server (Mehrspieler) und im Browser (Solo).
 import {
-  buildCost, classMod, modsOf, trainsOf, unitAge, unitCost, type Mods, buyGold, sellGold, techCost, pathsFor, wallLine, wallRing, FORT_HP, TECH_KEYS, TOWER_ATK, TRADE_LOT, WALL_CAP,
+  buildCost, classMod, modsOf, trainsOf, unitAge, unitCost, type Mods, buyGold, sellGold, techCost, pathsFor, wallLine, wallRing, BURN, BURN_TIME, CASTLE_ATK, FORT_HP, SHOT, TECH_KEYS, TOWER_ATK, TRADE_LOT, WALL_CAP,
   AGE_BONUS, AGE_NAMES, BUILDINGS, DEFAULT_LAND, DEFAULT_PACE, PACES, CARRY, DT, GATHER_RATE, GIFT_EVERY, GIFT_FIRST, GIFT_LIFE, NODES, POP_CAP,
   TECHS, TICK_RATE, UNITS, WONDER_SECONDS,
   type BotLevel, type BuildingType, type Cost, type NodeType, type PathId, type ResKind, type TechType, type UnitType,
@@ -21,12 +21,13 @@ export type Unit = {
   /** Stellung halten */ hold: boolean;
   /** Heimatmarkt eines Händlers */ home: number;
   /** Bauzustand der Karte, für den der Weg berechnet wurde */ seen: number;
+  /** Brennt noch so viele Sekunden, gelegt von Spieler burnBy */ burn: number; burnBy: number;
 };
 export type QueueItem = { u?: UnitType; tech?: TechType; path?: PathId; left: number; total: number };
 export type Building = {
   k: 1; id: number; t: BuildingType; o: number; x: number; y: number; tx: number; ty: number; size: number;
   hp: number; mhp: number; prog: number; queue: QueueItem[]; rally: { x: number; y: number; n: number } | null;
-  rallyRes: ResKind | null; auto: UnitType | null; cd: number; builders: number; workers: number; since: number; held: number;
+  rallyRes: ResKind | null; auto: UnitType | null; cd: number; builders: number; workers: number; since: number; held: number; burn: number; burnBy: number;
 };
 export type Node = { k: 2; id: number; t: NodeType; o: -1; x: number; y: number; tx: number; ty: number; amt: number; workers: number; hp: number };
 export type Gift = { k: 3; id: number; o: -1; x: number; y: number; until: number; hp: number };
@@ -94,7 +95,9 @@ export class Game {
   private pathBudget = 0;
   /** Zählt hoch, wenn etwas den Weg versperrt */
   private built = 0;
-  private shots: { at: number; from: number; o: number; ut: UnitType | "building"; target: number; x: number; y: number; dmg: number; splash: number }[] = [];
+  private shots: { at: number; from: number; o: number; ut: UnitType | "building"; target: number; x: number; y: number; dmg: number; splash: number; burn: number }[] = [];
+  /** Brennender Boden */
+  private flames: { x: number; y: number; r: number; o: number; until: number }[] = [];
   private nextGift = GIFT_FIRST;
   /** Marktpreise, gelten für alle */
   rates = { food: 100, wood: 100 };
@@ -179,7 +182,7 @@ export class Game {
   }
   private buildingHp(t: BuildingType, o: number): number {
     const p = this.players[o];
-    return BUILDINGS[t].hp * this.might(o) * p.mod.buildHp * (t === "wall" || t === "gate" ? FORT_HP.wall[p.walls] * p.mod.fortHp : t === "tower" ? FORT_HP.tower[p.towers] * p.mod.fortHp : t === "castle" ? p.mod.fortHp : 1);
+    return BUILDINGS[t].hp * this.might(o) * p.mod.buildHp * (t === "wall" || t === "gate" ? FORT_HP.wall[p.walls] * p.mod.fortHp : t === "tower" ? FORT_HP.tower[p.towers] * p.mod.fortHp : t === "castle" ? FORT_HP.castle[p.castles] * p.mod.fortHp : 1);
   }
   /** Nach Forschung und Aufstieg: Höchstwerte neu berechnen, der Zustand in Prozent bleibt */
   private refit(o: number): void {
@@ -222,7 +225,7 @@ export class Game {
     const u: Unit = {
       k: 0, id: this.nextId++, t, o, x: p.x, y: p.y, hp, mhp: hp, order: "idle", target: 0, gx: p.x, gy: p.y,
       path: null, px: -1, py: -1, cd: 0, dir: this.rand() * 6.28, anim: Anim.Idle, carry: 0, ck: "food", job: null, back: false,
-      inside: 0, hx: p.x, hy: p.y, lx: p.x, ly: p.y, stuck: 0, tries: 0, saved: 0, savedJob: null, breach: 0, hold: false, home: 0, seen: 0,
+      inside: 0, hx: p.x, hy: p.y, lx: p.x, ly: p.y, stuck: 0, tries: 0, saved: 0, savedJob: null, breach: 0, hold: false, home: 0, seen: 0, burn: 0, burnBy: -1,
     };
     this.ents.set(u.id, u);
     this.units.push(u);
@@ -233,7 +236,7 @@ export class Game {
     const d = BUILDINGS[t], hp = this.buildingHp(t, o);
     const b: Building = {
       k: 1, id: this.nextId++, t, o, tx, ty, size: d.size, x: tx + d.size / 2, y: ty + d.size / 2, hp: hp * (prog >= 1 ? 1 : 0.1), mhp: hp, prog,
-      queue: [], rally: null, rallyRes: null, auto: null, cd: 0, builders: 0, workers: 0, since: this.time, held: 0,
+      queue: [], rally: null, rallyRes: null, auto: null, cd: 0, builders: 0, workers: 0, since: this.time, held: 0, burn: 0, burnBy: -1,
     };
     this.ents.set(b.id, b);
     this.buildings.push(b);
@@ -803,11 +806,39 @@ export class Game {
     return Math.max(1, d);
   }
 
-  private shoot(ut: UnitType | "building", from: { id: number; x: number; y: number; o: number }, e: Ent, atk: number, splash: number, kind: number): void {
-    const d = Math.hypot(e.x - from.x, e.y - from.y);
-    const t = kind === 1 ? 0.5 + d * 0.11 : 0.12 + d * 0.055;
-    this.shots.push({ at: this.time + t, from: from.id, o: from.o, ut, target: e.id, x: e.x, y: e.y, dmg: atk, splash });
-    this.events.push({ to: -1, see: true, d: ["shot", from.x, from.y, e.x, e.y, kind, t] });
+  private shoot(ut: UnitType | "building", from: { id: number; x: number; y: number; o: number }, e: Ent, atk: number, splash: number): void {
+    const p = this.players[from.o], stone = ut !== "building" && UNITS[ut].projectile === "boulder", hot = stone ? p.blaze > 0 : p.fire > 0 && ut !== "skirm";
+    const d = Math.hypot(e.x - from.x, e.y - from.y), t = stone ? 0.5 + d * 0.11 : 0.12 + d * 0.055;
+    this.shots.push({ at: this.time + t, from: from.id, o: from.o, ut, target: e.id, x: e.x, y: e.y, dmg: atk, splash, burn: hot ? (stone ? BURN_TIME.boulder : BURN_TIME.arrow) : 0 });
+    this.events.push({ to: -1, see: true, d: ["shot", from.x, from.y, e.x, e.y, (stone ? SHOT.stone : 0) + (hot ? SHOT.fire : 0), t] });
+  }
+
+  /** Pfeilhagel: weitere Feinde dicht beim Ziel bekommen auch einen Pfeil ab */
+  private hail(u: Unit, e: Ent, atk: number): void {
+    let left = this.players[u.o].volley;
+    if (left && e.k === 0) this.near(e.x, e.y, 3, (v) => {
+      if (!left || v === e || v.hp <= 0 || !this.enemy(u.o, v.o) || Math.hypot(v.x - e.x, v.y - e.y) > 3) return;
+      left--; this.shoot(u.t, u, v, atk * 0.6, 0);
+    });
+  }
+
+  private ignite(e: Ent, by: number, sec: number): void {
+    if (e.k !== 0 && e.k !== 1) return;
+    if (e.k === 1 && (e.t === "wonder" || e.prog < 0.1)) return;
+    e.burn = Math.max(e.burn, sec); e.burnBy = by;
+  }
+
+  /** Alle halbe Sekunde: was brennt, nimmt Schaden */
+  private smoulder(): void {
+    const H = 0.5;
+    this.flames = this.flames.filter((f) => f.until > this.time);
+    for (const f of this.flames) this.near(f.x, f.y, f.r, (u) => { if (this.enemy(f.o, u.o) && u.hp > 0 && Math.hypot(u.x - f.x, u.y - f.y) <= f.r) this.hurt(u, BURN.ground * H, f.o); });
+    for (const u of [...this.units]) if (u.burn > 0 && u.hp > 0) { u.burn -= H; if (!u.inside) this.hurt(u, BURN.unit * H, u.burnBy); }
+    for (const b of [...this.buildings]) if (b.burn > 0 && b.hp > 0) {
+      b.burn -= H;
+      const p = this.players[b.o], stone = b.t === "castle" || (b.t === "tower" ? p.towers > 0 : (b.t === "wall" || b.t === "gate") && p.walls > 0);
+      this.hurt(b, (stone ? BURN.stone : BURN.building) * this.might(b.burnBy) * H, b.burnBy);
+    }
   }
 
   private fight(u: Unit, e: Ent): void {
@@ -820,7 +851,7 @@ export class Game {
       u.anim = Anim.Attack;
       if (u.cd <= 0) {
         u.cd = d.cd;
-        if (d.projectile) this.shoot(u.t, u, e, d.atk, d.splash ?? 0, d.projectile === "boulder" ? 1 : 0);
+        if (d.projectile) { this.shoot(u.t, u, e, d.atk, d.splash ?? 0); if (d.projectile === "arrow") this.hail(u, e, d.atk); }
         else {
           if (d.splash && e.k === 0) this.near(e.x, e.y, d.splash, (v) => { if (v !== e && v.hp > 0 && this.enemy(u.o, v.o) && Math.hypot(v.x - e.x, v.y - e.y) <= d.splash!) this.hurt(v, this.strike(u.t, u.o, d.atk * 0.5, v), u.o); });
           this.hurt(e, this.strike(u.t, u.o, d.atk, e), u.o);
@@ -1021,6 +1052,7 @@ export class Game {
     u.dir = Math.atan2(b.y - u.y, b.x - u.x);
     u.anim = Anim.Build;
     b.builders++;
+    if (b.burn > 0) b.burn = Math.max(0, b.burn - DT * 2); // Wer repariert, löscht auch
     const f = (b.builders === 1 ? 1 : 0.6) * this.players[b.o].mod.build * this.eco * DT / BUILDINGS[b.t].time;
     if (b.prog < 1) {
       b.prog += f;
@@ -1062,18 +1094,18 @@ export class Game {
     if (d.atk && d.range) {
       b.cd -= DT;
       if (b.cd <= 0) {
-        const wide = d.range + p.arrows * 0.5 + (b.t === "tower" ? p.towers * 0.6 : 0);
-        let best: Unit | null = null, bd = wide + b.size / 2;
+        const wide = d.range + p.arrows * 0.5 + (b.t === "tower" ? p.towers * 0.6 : b.t === "castle" ? p.castles * 0.7 : 0), bd = wide + b.size / 2, aims: [number, Unit][] = [];
         this.near(b.x, b.y, bd, (u) => {
           if (!this.enemy(b.o, u.o)) return;
           const q = Math.hypot(u.x - b.x, u.y - b.y);
-          if (q < bd) { bd = q; best = u; }
+          if (q < bd) aims.push([q, u]);
         });
-        if (best) {
+        if (aims.length) {
+          aims.sort((x, y) => x[0] - y[0]);
           b.cd = 1.7;
-          const n = 1 + (b.t === "tower" ? b.held : b.t === "castle" ? 2 + Math.floor(b.held / 2) : Math.min(6, Math.floor(b.held / 2)));
-          const atk = d.atk + p.age + p.arrows * 1.5 + (b.t === "tower" ? TOWER_ATK[p.towers] : 0);
-          for (let k = 0; k < n; k++) this.shoot("building", { id: b.id, x: b.x, y: b.y, o: b.o }, best, atk, 0, 0);
+          const n = 1 + (b.t === "tower" ? b.held : b.t === "castle" ? 2 + p.castles + Math.floor(b.held / 2) : Math.min(6, Math.floor(b.held / 2))) + (b.t === "tc" ? 0 : p.volley * 2), spread = p.volley ? Math.min(aims.length, 1 + p.volley * 2) : 1;
+          const atk = d.atk + p.age + p.arrows * 1.5 + (b.t === "tower" ? TOWER_ATK[p.towers] : b.t === "castle" ? CASTLE_ATK[p.castles] : 0);
+          for (let k = 0; k < n; k++) this.shoot("building", { id: b.id, x: b.x, y: b.y, o: b.o }, aims[k % spread][1], atk, 0);
         } else b.cd = 0.3;
       }
     }
@@ -1216,10 +1248,15 @@ export class Game {
           const hit = new Set<Ent>();
           this.near(s.x, s.y, s.splash, (u) => { if (this.enemy(s.o, u.o) && Math.hypot(u.x - s.x, u.y - s.y) <= s.splash) hit.add(u); });
           if (e?.k === 1) hit.add(e);
-          for (const h of hit) this.hurt(h, this.strike(s.ut, s.o, s.dmg * (h.k === 0 ? 0.7 : 1), h), s.o);
-        } else if (e && (e.k === 0 || e.k === 1) && !(e.k === 0 && e.inside)) this.hurt(e, this.strike(s.ut, s.o, s.dmg, e), s.o);
+          for (const h of hit) { this.hurt(h, this.strike(s.ut, s.o, s.dmg * (h.k === 0 ? 0.7 : 1), h), s.o); if (s.burn) this.ignite(h, s.o, s.burn); }
+          if (s.burn) {
+            this.flames.push({ x: s.x, y: s.y, r: s.splash, o: s.o, until: now + BURN_TIME.ground });
+            this.events.push({ to: -1, see: true, d: ["fire", 0, s.x, s.y, s.splash, BURN_TIME.ground] });
+          }
+        } else if (e && (e.k === 0 || e.k === 1) && !(e.k === 0 && e.inside)) { this.hurt(e, this.strike(s.ut, s.o, s.dmg, e), s.o); if (s.burn) this.ignite(e, s.o, s.burn); }
       }
     }
+    if (this.tick % 5 === 0) this.smoulder();
 
     if (now >= this.nextGift) { this.nextGift = now + GIFT_EVERY; this.dropGifts(); }
     for (const g of [...this.gifts]) {

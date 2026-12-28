@@ -81,7 +81,7 @@ export class Eyes {
     const turn = Math.atan2(Math.sin(u.dir - this.at.yaw), Math.cos(u.dir - this.at.yaw));
     this.at.yaw += turn * Math.min(1, this.dt * 5); // ruhiger als die Figur von oben
     this.at.x = u.x; this.at.z = u.y;
-    const now = this.scene.self(u.t, age, u.x, u.y, this.at.yaw, this.S.players[u.o].color, clip, p), h = (this.head ??= { ...now }), k = Math.min(1, this.dt * 7);
+    const now = this.scene.self(u.t, age, u.x, u.y, this.at.yaw, this.S.players[u.o].color, clip, p, this.S.players[u.o].faction), h = (this.head ??= { ...now }), k = Math.min(1, this.dt * 7);
     h.ahead += (now.ahead - h.ahead) * k; h.side += (now.side - h.side) * k; h.up += (now.up - h.up) * k;
     this.place(h.up, this.ut === "elephant" ? -0.32 : -0.2, 0);
     return true;

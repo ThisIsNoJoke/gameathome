@@ -47,6 +47,13 @@ Wer länger als 25 Sekunden weg ist, wird vom Computer vertreten und kann jederz
 Figuren, Gebäude, Natur und Bodentexturen stammen aus 0 A.D. von Wildfire Games und stehen unter CC BY-SA 3.0
 (siehe `public/games/winterreich/world/LIZENZ.txt`). Die Nennung auf der Startseite muss erhalten bleiben.
 
+Jede Fraktion hat ein eigenes Modellpaket mit eigenen Häusern, Mauern, Burgen und Kämpfern (`world/f0` bis `f5`, je 5 bis 6 MB).
+Ein Handy lädt nur das Grundpaket `models` und die Völker, die in der Lobby sitzen.
+
+Tag und Nacht wechseln alle elf Minuten (`SKY` in `scene.ts`), das ist nur Optik. Feuer beleuchtet die Umgebung über eine kleine
+Lichtkarte mit einem Punkt je Kachel (`uGlow`), deshalb kosten viele Feuer nicht mehr als eines. Schatten in Ecken und Nischen
+sind in die Modelle eingerechnet.
+
 Speerträger und Bogenschützen erscheinen als Trupp aus drei Leuten und schrumpfen mit ihrer Lebenskraft. Für die Regeln
 ist ein Trupp eine Einheit. Ruckelt ein Handy, schaltet das Spiel stufenweise Schatten und Trupps ab.
 
@@ -60,10 +67,25 @@ Eintrag, keine Änderung an `sim.ts`.
 ## Befestigungen
 
 - Mauern (1 Kachel) und Tore (2×2) in drei Stufen: Palisade, Steinmauer, Festungsmauer. Die Forschung „Mauerbau“ an einer Mauer baut alle aus
-- Türme ebenfalls in drei Stufen. Turm (5) und Burg (20) nehmen Kämpfer als Besatzung auf und schießen dann öfter
+- Türme (Forschung „Turmbau“) und Burgen („Burgbau“) ebenfalls in drei Stufen, bei jeder Fraktion mit eigenem Aussehen. Turm (5) und Burg (20) nehmen Kämpfer als Besatzung auf und schießen dann öfter
 - Wegsuche (`path.ts`): Tore tragen im Raster den Wert `GATE + Team`, Mauern `WALL + Team`. Kommt ein Angreifer nicht durch, sucht
   `breach` die Mauer, die im Weg steht, und er schlägt sie ein
 - Mauern versperren den Weg erst, wenn sie fertig sind
+
+## Feuer
+
+- „Feuerpfeile“ (Schießplatz oder Turm, ab der Römerzeit): Pfeile von Schützen, Türmen und Burgen setzen Ziele in Brand
+- „Pfeilhagel“ in zwei Stufen (ab der Ritterzeit): Schützen treffen mehrere Ziele, Türme und Burgen schießen mehr Pfeile
+- „Brandgeschosse“ (Werkstatt, ab der Ritterzeit): Katapulte schleudern Feuer, auch der Boden brennt kurz
+- Brennende Gebäude verlieren Leben, bis das Feuer ausgeht oder Bauern sie reparieren. Werte: `BURN` und `BURN_TIME` in `defs.ts`
+
+## Auswahl
+
+- Doppelt tippen wählt zehn Einheiten derselben Art in der Nähe, jeder weitere Tipp zehn mehr. Der Bauern-Knopf ebenso, beim zweiten Tipp alle
+- „Merken“ legt die Auswahl als Gruppe ab (bis zu fünf), „Hälfte“ teilt sie
+- Hat die Auswahl schon einen Befehl, zählt ein Tipp knapp neben eine eigene Figur als neue Auswahl (`tap` in `main.ts`)
+- Eigene Gebäude werden immer ausgewählt, auch am Dach. Ausnahme: Bauern bauen, reparieren, bestellen Felder und liefern ab.
+  In Türme und Burgen kommt man über „Besetzen“
 
 ## Leistung
 
@@ -71,12 +93,11 @@ Eintrag, keine Änderung an `sim.ts`.
   Trupps ohne Schatten. Die einfachen Fassungen erzeugt `tools/lod.mjs`
 - Wegsuche: höchstens 30 Wege und rund 9000 besuchte Felder je Takt, der Rest folgt im nächsten
 - Knopfbilder entstehen beim Aufstieg einzeln über mehrere Bilder verteilt
-- Schlacht mit 280 Kämpfern bei mittlerer Grafik: vorher 1,68 Millionen Dreiecke, jetzt 0,26 Millionen
+- Schlacht mit 280 Kämpfern bei mittlerer Grafik: vorher 1,68 Millionen Dreiecke, jetzt rund 0,25 Millionen in 30 Zeichenaufrufen
 
 ## Zeitalter und Tempo
 
-Frühzeit, Griechen, Römer, Ritter, Kaiser. Jedes Zeitalter hat eigene Bauten und Kämpfer (`a1_` bis `a3_` in `world/`, danach ohne
-Vorsilbe) und macht alles 12 % stärker (`AGE_BONUS`). Kosten stehen in `TECHS.age`, das Tempo mit Friedenszeit in `PACES`
+Frühzeit, Griechen, Römer, Ritter, Kaiser. Rathäuser wachsen in drei Schritten, Kämpfer tragen ab der Römerzeit bessere Rüstung. Jedes Zeitalter macht alles 12 % stärker (`AGE_BONUS`). Kosten stehen in `TECHS.age`, das Tempo mit Friedenszeit in `PACES`
 (beides `defs.ts`). Gemessen bei Tempo „Normal“: Griechen nach etwa 6, Römer nach 12, Ritter nach 17, Kaiser nach 25 Minuten.
 
 ## Kartengröße

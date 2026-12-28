@@ -1,13 +1,13 @@
 // client/main.ts — Ablauf im Browser: Startseite, Lobby, Steuerung, Anzeige
 import {
-  AGE_INFO, AGE_NAMES, BOT_LEVELS, LANDS, PACES, unitName, BRANCHES, BUILD_TABS, buildCost, buyGold, FACTIONS, GATE_NAMES, PATHS, pathsFor, sellGold, techCost, modsOf, TOWER_NAMES, TRADE_LOT, trainsOf, unitAge, unitCost, wallLine, wallRing, WALL_NAMES, BUILDINGS, NODES, SHOUTS, TEAM_COLORS, TECHS, UNITS, WONDER_SECONDS, TICK_RATE,
+  AGE_INFO, AGE_NAMES, BOT_LEVELS, LANDS, PACES, unitName, BRANCHES, BUILD_TABS, CASTLE_NAMES, SHOT, buildCost, buyGold, FACTIONS, GATE_NAMES, PATHS, pathsFor, sellGold, techCost, modsOf, TOWER_NAMES, TRADE_LOT, trainsOf, unitAge, unitCost, wallLine, wallRing, WALL_NAMES, BUILDINGS, NODES, SHOUTS, TEAM_COLORS, TECHS, UNITS, WONDER_SECONDS, TICK_RATE,
   type BuildingType, type Cost, type PathId, type TechType, type UnitType,
 } from "../defs";
 import type { LobbyMsg, SnapMsg, StartMsg, TvMsg } from "../host";
 import type { FightMsg } from "../battle";
 import type { Command } from "../sim";
 import { isMuted, play, toggleMute, unlock, type Sound } from "./audio";
-import { loadAssets } from "./assets";
+import { loadPack } from "./assets";
 import { Eyes } from "./eyes";
 import { local, online, roomCode, type Link } from "./net";
 import { Scene } from "./scene";
@@ -54,6 +54,21 @@ let askDelete = false;
 
 const send = (cmd: Command) => link?.send({ t: "cmd", cmd });
 
+// ---------- Modellpakete ----------
+const phone = matchMedia("(pointer: coarse)").matches;
+const sharp = () => Math.min(phone ? 2 : 8, scene.renderer.capabilities.getMaxAnisotropy());
+const packs = new Map<number, Promise<void>>();
+/** Lädt das Paket einer Fraktion. Bis es da ist, zeigt die Szene ein anderes Volk */
+function ensure(f: number, progress?: (p: number) => void): Promise<void> {
+  let p = packs.get(f);
+  if (!p) {
+    p = loadPack("world/", `f${f}`, phone, sharp(), progress).then((q) => { scene.addPack(f, q); if (mode === "game" && !demo && f === fac()) { iconKey = ""; makeIcons(S.me.age); } });
+    p.catch((e) => { console.error(e); packs.delete(f); });
+    packs.set(f, p);
+  }
+  return p;
+}
+
 function noTv(): void { eyes.close(); tv.close(); }
 
 // ---------- Startseite ----------
@@ -86,12 +101,14 @@ function readName(): void {
   try { localStorage.setItem("wr-name", name); } catch { /* egal */ }
 }
 
+/** Volk in der Kulisse, jedes Mal ein anderes */
+let home = (Math.random() * FACTIONS.length) | 0;
 function backdrop(): void {
   // Lebende Kulisse: zwei Computer spielen im Hintergrund
   demo = true;
   link = local("", true, receive);
   const h = link.host!;
-  h.seats = [0, 1].map((i) => ({ pid: null, name: "", color: i * 2, team: i, bot: 5 as const, faction: i * 2, on: true, offAt: 0 }));
+  h.seats = [0, 1].map((i) => ({ pid: null, name: "", color: i * 2, team: i, bot: 5 as const, faction: home, on: true, offAt: 0 }));
   h.start(4242);
   for (let i = 0; i < 1900; i++) { for (const b of h.bots) b.step(); h.game!.step(); }
   h.game!.events = []; h.game!.gone = [];
@@ -123,6 +140,7 @@ declare const qrcode: undefined | ((v: number, l: string) => { addData(s: string
 function drawLobby(): void {
   const l = lobby;
   if (!l || demo) return;
+  for (const q of l.seats) void ensure(q.faction).catch(() => {});
   mode = "lobby"; hud.hidden = true; pop.hidden = true; noTv();
   let qr = "";
   if (!link!.local && joinUrl && typeof qrcode === "function") { const q = qrcode(0, "M"); q.addData(joinUrl); q.make(); qr = q.createSvgTag({ scalable: true, margin: 0 }); }
@@ -153,9 +171,8 @@ function drawLobby(): void {
 
 const traits = (f: (typeof FACTIONS)[number]) => f.good.map((t) => `<span class="plus">${t}</span>`).join("") + f.bad.map((t) => `<span class="minus">${t}</span>`).join("");
 function drawFactions(s: LobbyMsg["seats"][number]): void {
-  iconTeam = s.color; makeIcons(3);
   screen.innerHTML = `<div class="card one wide"><h2>Fraktion für ${esc(s.name)}</h2><div class="factions">${FACTIONS.map((f, i) => `<button class="faction ${i === s.faction ? "on" : ""}" data-a="setfac:${i}">
-    <img src="${icons[f.face]}" alt=""><span><b>${f.name}</b><em>${f.motto}</em>${traits(f)}<span class="own">Eigener Weg: ${PATHS[f.own].name}</span></span></button>`).join("")}</div>
+    <img src="world/face${i}.webp" alt=""><span><b>${f.name}</b><em>${f.motto}</em>${traits(f)}<span class="own">Eigener Weg: ${PATHS[f.own].name}</span></span></button>`).join("")}</div>
     <div class="acts"><button class="plain" data-a="setfac:">Zurück</button></div></div>`;
 }
 /** Aufstieg: erst die Richtung wählen, dann entwickelt sich das Rathaus weiter */
@@ -196,6 +213,8 @@ function begin(m: StartMsg): void {
   if (demo) return;
   scene.u.uFogOn.value = m.you >= 0 ? 1 : 0;
   mode = "game"; screen.innerHTML = ""; hud.hidden = false;
+  for (const p of m.players) void ensure(p.faction).catch(() => {});
+  squad = []; groups = [];
   const team = m.players[Math.max(0, m.you)].color;
   iconTeam = team;
   makeIcons(1);
@@ -207,6 +226,7 @@ function begin(m: StartMsg): void {
 /** Fernseher und Zuschauer: Eckdaten und Karte statt 3D-Ansicht */
 function television(m: TvMsg): void {
   S.you = -1; S.players = m.players; S.stats = m.pl; S.tick = m.k;
+  for (const p of m.players) void ensure(p.faction).catch(() => {});
   if (mode !== "tv") { mode = "tv"; ended = false; screen.innerHTML = ""; hud.hidden = pop.hidden = true; tv.open(); play("tune"); }
   tv.show(m);
   if (!m.fight) eyes.close();
@@ -216,11 +236,11 @@ function television(m: TvMsg): void {
 /** Bilder für Knöpfe passend zum Zeitalter */
 let iconKey = "", iconJobs: (() => void)[] = [];
 function makeIcons(age: number): void {
-  const k = [iconTeam, age, S.me.walls, S.me.towers].join(":");
+  const k = [iconTeam, fac(), scene.hasPack(fac()), age, S.me.walls, S.me.towers, S.me.castles].join(":");
   if (k === iconKey) return;
   iconKey = k;
   const out: Record<string, string> = {};
-  iconJobs = scene.portraits(iconTeam, age, S.me.walls, S.me.towers, out);
+  iconJobs = scene.portraits(iconTeam, age, fac(), S.me, out);
   iconJobs.push(() => { icons = out; lastPanel = lastQuick = lastRes = "neu"; });
   // Während der Partie nach und nach, sonst stockt das Bild beim Aufstieg
   if (Object.keys(icons).length && mode === "game" && S.tick > 20) return;
@@ -228,7 +248,12 @@ function makeIcons(age: number): void {
   lastPanel = lastQuick = lastRes = "neu";
 }
 
+/** Was mit diesem Schnappschuss verschwindet, für Sturz und Einsturz */
+let lost: { units: VUnit[]; buildings: VBuilding[] } = { units: [], buildings: [] };
+const nearest = <T extends { x: number; y: number }>(l: T[], x: number, y: number): T | undefined => { let best: T | undefined, bd = 1.2; for (const q of l) { const d = Math.hypot(q.x - x, q.y - y); if (d < bd) { bd = d; best = q; } } return best; };
 function snap(m: SnapMsg): void {
+  lost = { units: [], buildings: [] };
+  for (const id of m.r) { const u = S.units.get(id), b = S.buildings.get(id); if (u) lost.units.push(u); else if (b) lost.buildings.push(b); }
   S.apply(m, performance.now());
   if (m.me && mode === "game" && !demo) makeIcons(S.me.age);
   if (m.r.length || m.e.some((a) => a[1] === 1)) ramparts();
@@ -249,10 +274,11 @@ let pings: { x: number; y: number; t: number; color: string }[] = [];
 function event(v: (string | number)[]): void {
   const [k, a, b, c, d, e, f] = v as [string, never, never, never, never, never, never];
   switch (k) {
-    case "shot": scene.shoot(a, b, c, d, e, f, Number(e) ? 1.2 : S.buildingAt(a, b) ? 2.4 : 0.7); at(Number(e) ? "boom" : "arrow", a, b); break;
+    case "shot": scene.shoot(a, b, c, d, e, f, Number(e) & SHOT.stone ? 1.2 : S.buildingAt(a, b) ? 2.6 : 0.7); at(Number(e) & SHOT.stone ? "boom" : "arrow", a, b); break;
+    case "fire": scene.blaze(b, c, d, e); break;
     case "heal": if (seen(b, c)) for (let i = 0; i < 4; i++) scene.puff(Number(b) + (Math.random() - 0.5) * 0.6, scene.height(b, c) + 0.5, Number(c) + (Math.random() - 0.5) * 0.6, { vy: 0.7, grow: -0.05, max: 0.9, size: 0.13, r: 0.55, g: 1, b: 0.55, a: 0.85 }); break;
-    case "die": scene.burst(b, c, 12, [0.95, 0.97, 1], 1); at("die", b, c); break;
-    case "fall": for (let i = 0; i < (Number(d) > 1 ? 4 : 1); i++) scene.burst(Number(b) + (Math.random() - 0.5) * Number(d), Number(c) + (Math.random() - 0.5) * Number(d), 14, i % 2 ? [0.5, 0.4, 0.33] : [0.9, 0.93, 1], 2, 0.8); scene.shake = Math.max(scene.shake, 0.25 * loud(b, c)); at("fall", b, c); break;
+    case "die": { scene.burst(b, c, 8, [0.95, 0.97, 1], 0.8); at("die", b, c); const u = nearest(lost.units, b, c); if (u) scene.fell(u.t, S.stats[u.o]?.[0] ?? 1, S.players[u.o].faction, u.x, u.y, u.dir, S.players[u.o].color, u.id); break; }
+    case "fall": { const q = nearest(lost.buildings, b, c); if (q) scene.collapse(q.t, q.age, q.id, q.lvl, S.players[q.o].faction, q.x, q.y, S.players[q.o].color); } for (let i = 0; i < (Number(d) > 1 ? 4 : 1); i++) scene.burst(Number(b) + (Math.random() - 0.5) * Number(d), Number(c) + (Math.random() - 0.5) * Number(d), 14, i % 2 ? [0.5, 0.4, 0.33] : [0.9, 0.93, 1], 2, 0.8); scene.shake = Math.max(scene.shake, 0.25 * loud(b, c)); at("fall", b, c); break;
     case "sleigh": scene.fly(c); if (!demo) { say("Der Schlitten kommt! Schnapp dir die Geschenke in der Mitte.", "good"); play("sleigh"); pings.push({ x: a, y: b, t: scene.time, color: "#ffd05a" }); } break;
   }
   if (demo) return;
@@ -309,74 +335,92 @@ function finish(team: number, why: string): void {
 const mineU = (u: VUnit | undefined) => !!u && u.o === S.you;
 const selected = () => [...sel].map((id) => S.units.get(id)).filter((u): u is VUnit => mineU(u));
 const villagers = () => selected().filter((u) => u.t === "villager");
-function select(ids: Iterable<number>, b = 0): void { sel.clear(); for (const i of ids) sel.add(i); selB = b; placing = null; askDelete = false; row = 0; drawPanel(); }
+/** Letzte Auswahl, bevor ein Gebäude angetippt wurde: kann es mit einem Knopf besetzen */
+let squad: number[] = [];
+/** Hat die Auswahl schon einen Befehl? Dann zählt ein Tipp neben eine Figur eher als neue Auswahl */
+let ordered = false;
+/** Gemerkte Gruppen */
+let groups: number[][] = [];
+/** So viele wählt ein Doppeltipp aus, jeder weitere Tipp noch einmal so viele */
+const SQUAD = 10;
+function select(ids: Iterable<number>, b = 0): void { squad = b ? [...sel].filter((i) => { const u = S.units.get(i); return mineU(u) && u!.t !== "villager"; }) : []; ordered = false; sel.clear(); for (const i of ids) sel.add(i); selB = b; placing = null; askDelete = false; row = 0; drawPanel(); }
 let row = 0;
 
 let markers: { x: number; y: number; t: number; color: string }[] = [];
 const mark = (x: number, y: number, color: string) => { markers.push({ x, y, t: scene.time, color }); };
 
-function pickUnit(px: number, py: number, ok: (u: VUnit) => boolean, r: number): VUnit | null {
-  let best: VUnit | null = null, bd = r;
+/** Abstand zum ganzen Körper von den Füßen bis zum Kopf, nicht nur zu einem Punkt */
+function pickUnit(px: number, py: number, ok: (u: VUnit) => boolean, r: number): { u: VUnit; d: number } | null {
+  let best: { u: VUnit; d: number } | null = null;
   for (const u of S.units.values()) {
     if (!ok(u)) continue;
-    const p = scene.screen(u.x, 0.55, u.y), d = Math.hypot(p.x - px, p.y - py);
-    if (d < bd) { bd = d; best = u; }
+    const a = scene.screen(u.x, 0.1, u.y), b = scene.screen(u.x, u.t === "elephant" ? 2.4 : UNITS[u.t].mounted ? 1.8 : 1.15, u.y);
+    const k = Math.max(0, Math.min(1, ((px - a.x) * (b.x - a.x) + (py - a.y) * (b.y - a.y)) / ((b.x - a.x) ** 2 + (b.y - a.y) ** 2 || 1)));
+    const d = Math.hypot(a.x + (b.x - a.x) * k - px, a.y + (b.y - a.y) * k - py);
+    if (d < (best?.d ?? r)) best = { u, d };
   }
   return best;
 }
 
-/** Hohe Gebäude lassen sich auch am Dach antippen */
+const TALL: Record<BuildingType, number> = { tc: 2.4, house: 1.3, depot: 1.4, farm: 0, barracks: 1.5, range: 1.4, stable: 1.4, workshop: 1.4, smithy: 1.5, tower: 3.4, wonder: 6.5, wall: 1, gate: 1.4, castle: 3, market: 1.1, temple: 1.8 };
+/** Der Blickstrahl von oben nach unten: das erste Gebäude, durch das er geht, ist das angetippte. Auch Dach und Turmspitze zählen */
 function pickBuilding(px: number, py: number): VBuilding | null {
-  const g = scene.ground(px, py);
-  const hit = S.buildingAt(g.x, g.y);
-  if (hit) return hit;
-  for (const k of [1, 2]) { const b = S.buildingAt(g.x + k * 0.9, g.y + k * 0.9); if (b && (b.t === "tc" || b.t === "wonder" || b.t === "tower" || b.t === "castle" || k === 1) && b.t !== "farm") return b; }
+  for (let up = 6.6; up >= 0; up -= 0.3) {
+    const h = Math.max(0, up), p = scene.above(px, py, h);
+    let best: VBuilding | null = null, bd = 1e9;
+    for (const b of S.buildings.values()) {
+      if (TALL[b.t] * Math.max(0.3, b.prog) < h - 0.01) continue;
+      const m = b.t === "wall" || b.t === "farm" ? 0 : b.size <= 2 ? 0.3 : 0.15, dx = Math.abs(p.x - b.x), dy = Math.abs(p.y - b.y);
+      if (dx < b.size / 2 + m && dy < b.size / 2 + m && dx + dy < bd) { bd = dx + dy; best = b; }
+    }
+    if (best) return best;
+  }
   return null;
 }
 
-let lastTap = { t: 0, id: 0 };
+/** Die nächsten n eigenen Einheiten einer Art um einen Punkt */
+const around = (t: UnitType, x: number, y: number, n: number, r: number) => [...S.units.values()].filter((u) => mineU(u) && u.t === t && Math.hypot(u.x - x, u.y - y) <= r).sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y)).slice(0, n).map((u) => u.id);
+function order(cmd: Command, x: number, y: number, color: string): void { send(cmd); mark(x, y, color); play("order"); ordered = true; }
+
+let lastTap = { t: 0, id: 0, n: 0 };
 function tap(px: number, py: number): void {
   if (mode !== "game" || ended || S.you < 0) return;
   pop.hidden = true;
   const g = scene.ground(px, py);
   if (placing) { movePlacing(g.x, g.y); return; }
-  const have = selected(), fight = have.filter((u) => u.t !== "villager");
+  const have = selected(), fight = have.filter((u) => u.t !== "villager"), ids = [...sel], now = performance.now();
 
-  if (have.length) {
-    const foe = pickUnit(px, py, (u) => S.enemy(u.o), 30);
-    if (foe) { send({ c: "target", ids: [...sel], id: foe.id }); mark(foe.x, foe.y, "#ff5a4d"); play("order"); return; }
-  }
-  const own = pickUnit(px, py, mineU, have.length ? 17 : 34);
+  const node = villagers().length ? nodeNear(g.x, g.y) : null;
+  // Mit frischer Auswahl gilt der Tipp eher als Befehl, danach eher als neue Auswahl
+  const own = pickUnit(px, py, mineU, !have.length ? 42 : node ? 15 : ordered ? 36 : 22);
+  const foe = have.length ? pickUnit(px, py, (u) => S.enemy(u.o), 30) : null;
+  if (foe && (!own || foe.d <= own.d)) { order({ c: "target", ids, id: foe.u.id }, foe.u.x, foe.u.y, "#ff5a4d"); return; }
   if (own) {
-    const now = performance.now();
-    if (lastTap.id === own.id && now - lastTap.t < 380) {
-      const w = canvas.clientWidth, h = canvas.clientHeight;
-      select([...S.units.values()].filter((u) => { if (!mineU(u) || u.t !== own.t) return false; const p = scene.screen(u.x, 0, u.y); return p.x > 0 && p.y > 0 && p.x < w && p.y < h; }).map((u) => u.id));
-    } else select([own.id]);
-    lastTap = { t: now, id: own.id };
+    const u = own.u, again = lastTap.n > 0 && now - lastTap.t < 420 && (lastTap.id === u.id || S.units.get(lastTap.id)?.t === u.t);
+    lastTap = { t: now, id: again ? lastTap.id : u.id, n: again ? lastTap.n + 1 : 1 };
+    const c = S.units.get(lastTap.id) ?? u;
+    select(lastTap.n > 1 ? around(c.t, c.x, c.y, SQUAD * (lastTap.n - 1), 10 + lastTap.n * 4) : [u.id]);
     play("tap");
     return;
   }
 
   let gift = null as { id: number; x: number; y: number } | null;
   for (const q of S.gifts.values()) { const p = scene.screen(q.x, 0.4, q.y); if (Math.hypot(p.x - px, p.y - py) < 34) gift = q; }
-  if (gift && have.length) { send({ c: "target", ids: [...sel], id: gift.id }); mark(gift.x, gift.y, "#ffd05a"); play("order"); return; }
+  if (gift && have.length) { order({ c: "target", ids, id: gift.id }, gift.x, gift.y, "#ffd05a"); return; }
 
   const b = pickBuilding(px, py);
   if (have.length) {
-    if (b && S.enemy(b.o)) { send({ c: "target", ids: [...sel], id: b.id }); mark(b.x, b.y, "#ff5a4d"); play("order"); return; }
-    if (b && b.prog >= 1 && S.ally(b.o) && (b.t === "market" || b.t === "tc") && have.some((u) => u.t === "trader")) { send({ c: "target", ids: [...sel], id: b.id }); mark(b.x, b.y, "#ffd05a"); play("order"); return; }
-    // Besatzung: Kämpfer in Turm oder Burg schicken
-    if (b && b.o === S.you && b.prog >= 1 && (b.t === "tower" || b.t === "castle") && fight.length) { send({ c: "target", ids: [...sel], id: b.id }); mark(b.x, b.y, "#8fe08a"); play("order"); return; }
+    if (b && S.enemy(b.o)) { order({ c: "target", ids, id: b.id }, b.x, b.y, "#ff5a4d"); return; }
+    if (b && b.prog >= 1 && S.ally(b.o) && (b.t === "market" || b.t === "tc") && have.every((u) => u.t === "trader")) { order({ c: "target", ids, id: b.id }, b.x, b.y, "#ffd05a"); return; }
     const pass = b && b.prog >= 1 && b.hp >= 100 && (b.t === "wall" || b.t === "gate");
     if (b && b.o === S.you && !pass) {
-      const vs = villagers();
-      if (vs.length && !fight.length && (b.prog < 1 || b.hp < 100 || b.t === "farm" || (BUILDINGS[b.t].drop && vs.some((v) => v.carry)))) { send({ c: "target", ids: [...sel], id: b.id }); mark(b.x, b.y, "#8fe08a"); play("order"); return; }
+      // Bauern bauen, reparieren, bestellen Felder. Alles andere wählt das Gebäude aus
+      const vs = villagers(), work = b.prog < 1 || b.hp < 100 || b.t === "farm", bring = !ordered && BUILDINGS[b.t].drop && vs.every((v) => v.carry);
+      if (vs.length && !fight.length && (work || bring)) { order({ c: "target", ids, id: b.id }, b.x, b.y, "#8fe08a"); return; }
       select([], b.id); play("tap"); return;
     }
-    const n = nodeNear(g.x, g.y);
-    if (n && villagers().length) { send({ c: "target", ids: [...sel], id: n.id }); mark(n.x, n.y, "#8fe08a"); play("order"); return; }
-    send({ c: "move", ids: [...sel], x: g.x, y: g.y }); mark(g.x, g.y, fight.length ? "#ffb27a" : "#ffe2a8"); play("order");
+    if (node) { order({ c: "target", ids, id: node.id }, node.x, node.y, "#8fe08a"); return; }
+    order({ c: "move", ids, x: g.x, y: g.y }, g.x, g.y, fight.length ? "#ffb27a" : "#ffe2a8");
     return;
   }
   if (b) { select([], b.id); play("tap"); return; }
@@ -566,7 +610,7 @@ document.addEventListener("click", (e) => { if (e.detail === 0) { const a = acti
 
 /** Leicht versetzt, damit die Stelle über der unteren Leiste liegt */
 function focusOn(x: number, y: number): void { const o = scene.dist * (canvas.clientHeight < 480 ? 0.13 : 0.08); scene.target.x = x + o; scene.target.z = y + o; }
-let idleIdx = 0, tcIdx = 0;
+let idleIdx = 0, tcIdx = 0, farmersAt = -9999, hints = 0;
 function act(a: string): void {
   const [k, v] = a.split(":");
   const i = Number(v);
@@ -592,8 +636,32 @@ function act(a: string): void {
       break;
     }
     case "farmers": {
-      const l = [...S.units.values()].filter((u) => mineU(u) && u.t === "villager");
-      if (l.length) { select(l.map((u) => u.id)); play("tap"); }
+      // Erst zehn Bauern in der Bildmitte, beim zweiten Tipp alle
+      const c = scene.ground(canvas.clientWidth / 2, canvas.clientHeight / 2), now = performance.now(), all = now - farmersAt < 1800;
+      farmersAt = now;
+      const l = around("villager", c.x, c.y, all ? 999 : SQUAD, 999);
+      if (l.length) { select(l); play("tap"); if (!all && hints++ < 3) say("Zehn Bauern in der Nähe. Noch einmal tippen für alle"); }
+      break;
+    }
+    case "half": { const l = selected(), c = l[0]; if (l.length > 1) select(l.sort((p, q) => Math.hypot(p.x - c.x, p.y - c.y) - Math.hypot(q.x - c.x, q.y - c.y)).slice(0, Math.ceil(l.length / 2)).map((u) => u.id)); play("tap"); break; }
+    case "keep": {
+      const ids = selected().map((u) => u.id);
+      groups = groups.map((q) => q.filter((n) => !ids.includes(n))).filter((q) => q.some((n) => S.units.has(n)));
+      if (groups.length >= 5) groups.shift();
+      groups.push(ids); lastPanel = "neu"; play("done"); drawBars();
+      break;
+    }
+    case "squad": {
+      const l = (groups[i] ?? []).map((q) => S.units.get(q)).filter((u): u is VUnit => mineU(u));
+      if (!l.length) break;
+      const same = l.length === sel.size && l.every((u) => sel.has(u.id));
+      if (same) focusOn(l.reduce((p, u) => p + u.x, 0) / l.length, l.reduce((p, u) => p + u.y, 0) / l.length); else select(l.map((u) => u.id));
+      play("tap");
+      break;
+    }
+    case "man": {
+      const ids = squad.filter((q) => S.units.has(q));
+      if (ids.length) { send({ c: "target", ids, id: selB }); play("order"); squad = []; drawPanel(); }
       break;
     }
     case "group": boxMode = !boxMode; if (boxMode) { placing = null; say("Ziehe jetzt einen Rahmen um deine Leute"); } play("tap"); break;
@@ -653,7 +721,7 @@ function act(a: string): void {
     case "mute": toggleMute(); pop.hidden = true; break;
     case "full": goFull(); pop.hidden = true; break;
     case "quality": autoQ = false; scene.setQuality((scene.quality + 2) % 3); pop.hidden = true; act("menu"); break;
-    case "help": showPop(`<div style="padding:4px 6px;line-height:1.35">Tippen: auswählen oder Befehl geben<br>Doppelt tippen: alle dieser Art<br>Halten und ziehen oder Rahmen-Knopf: Gruppe auswählen<br>Ziehen: Karte bewegen, zwei Finger: Zoom<br><br>Speere schlagen Reiter und Elefanten, Reiter schlagen Schützen, Schützen schlagen Fußsoldaten, Plänkler schlagen Schützen, Schwerter schlagen Speere. Rammböcke und Katapulte brechen Mauern.<br><br>Mauern: Dorfbewohner wählen, „Befestigung“, dann die Enden der Linie ziehen. Tippe auf eine fertige Mauer, um ein Tor einzusetzen oder alle Mauern auszubauen. Kämpfer in Turm oder Burg: auswählen und darauf tippen.<br><br>Du gewinnst, wenn alle gegnerischen Rathäuser fallen oder dein Weihnachtsbaum 2½ Minuten steht.</div>`, "help"); break;
+    case "help": showPop(`<div style="padding:4px 6px;line-height:1.35">Tippen: auswählen oder Befehl geben<br>Doppelt tippen: zehn dieser Art in der Nähe, jeder weitere Tipp zehn mehr<br>Gruppe: Auswahl merken, links wieder abrufen<br>Halten und ziehen oder Rahmen-Knopf: Gruppe auswählen<br>Ziehen: Karte bewegen, zwei Finger: Zoom<br><br>Speere schlagen Reiter und Elefanten, Reiter schlagen Schützen, Schützen schlagen Fußsoldaten, Plänkler schlagen Schützen, Schwerter schlagen Speere. Rammböcke und Katapulte brechen Mauern.<br><br>Mauern: Dorfbewohner wählen, „Befestigung“, dann die Enden der Linie ziehen. Tippe auf eine fertige Mauer, um ein Tor einzusetzen oder alle Mauern auszubauen. Kämpfer in Turm oder Burg: auswählen, Gebäude antippen, dann „Besetzen“.<br><br>Du gewinnst, wenn alle gegnerischen Rathäuser fallen oder dein Weihnachtsbaum 2½ Minuten steht.</div>`, "help"); break;
     case "resign": showPop(`<button data-a="none2">Weiterspielen</button><button class="red" data-a="resign2">Ja, aufgeben</button>`, "resign"); break;
     case "resign2": pop.hidden = true; send({ c: "resign" }); break;
     case "none2": pop.hidden = true; break;
@@ -675,8 +743,8 @@ function missing(c: Cost): string {
 const cost = (c: Cost) => `<span class="c">${c.food ? `<i class="f ${S.me.food < c.food ? "no" : ""}">${c.food}</i>` : ""}${c.wood ? `<i class="w ${S.me.wood < c.wood ? "no" : ""}">${c.wood}</i>` : ""}${c.gold ? `<i class="g ${S.me.gold < c.gold ? "no" : ""}">${c.gold}</i>` : ""}</span>`;
 const cookie = (a: string, img: string, n: string, c: Cost | null, off: boolean, extra = "", cls = "") => `<button class="cookie ${off ? "off" : ""} ${cls}" data-a="${a}"><img src="${icons[img] ?? ""}" alt=""><span class="n">${n}</span>${c ? cost(c) : extra}</button>`;
 function techNext(k: TechType): { cost: Cost; time: number; age: number } | undefined { const n = k === "age" ? S.me.age - 1 : S.me[k], l = TECHS[k].levels[n]; return l && { ...l, cost: techCost(k, n, mods()) }; }
-const TECH_ICON: Record<TechType, string> = { age: "age", tools: "villager", weapons: "sword", armor: "knight", walls: "walls", towers: "towers", plough: "farm", cart: "trader", arrows: "archer", horses: "scout", siege: "ram", medicine: "healer" };
-const titleOf = (b: VBuilding) => (b.t === "wall" ? WALL_NAMES[b.lvl] : b.t === "gate" ? GATE_NAMES[b.lvl] : b.t === "tower" ? TOWER_NAMES[b.lvl] : BUILDINGS[b.t].name);
+const TECH_ICON: Record<TechType, string> = { age: "age", tools: "villager", weapons: "sword", armor: "knight", walls: "walls", towers: "towers", plough: "farm", cart: "trader", arrows: "archer", horses: "scout", siege: "ram", medicine: "healer", castles: "castles", fire: "fire", volley: "volley", blaze: "blaze" };
+const titleOf = (b: VBuilding) => (b.t === "wall" ? WALL_NAMES[b.lvl] : b.t === "gate" ? GATE_NAMES[b.lvl] : b.t === "tower" ? TOWER_NAMES[b.lvl] : b.t === "castle" ? CASTLE_NAMES[b.lvl] : BUILDINGS[b.t].name);
 const xBtn = `<button class="x" data-a="none" aria-label="Auswahl aufheben"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>`;
 
 const price = (c: Cost) => [c.food && `${c.food} Nahrung`, c.wood && `${c.wood} Holz`, c.gold && `${c.gold} Gold`].filter(Boolean).join(", ");
@@ -687,7 +755,7 @@ function ringCost(): string {
   const w = buildCost("wall", mods(), S.me.walls), g = buildCost("gate", mods(), S.me.walls);
   return n + m ? price({ wood: (w.wood ?? 0) * n + (g.wood ?? 0) * m, gold: (w.gold ?? 0) * n + (g.gold ?? 0) * m }) : "steht schon";
 }
-let lastPanel = "", lastQuick = "", lastRes = "";
+let lastPanel = "", lastQuick = "", lastRes = "", lastSquads = "";
 function drawPanel(): void {
   let h = "";
   const us = selected(), b = S.buildings.get(selB);
@@ -706,13 +774,14 @@ function drawPanel(): void {
     const vs = by.get("villager") ?? 0, one = by.size === 1 ? UNITS[us[0].t] : null;
     h = `<div class="head"><div class="who">${[...by].map(([t, n]) => `<span><img src="${icons[t]}" alt="${UNITS[t].name}">${n > 1 ? `<b>${n}</b>` : ""}</span>`).join("")}</div>
       <div class="sp"><h3>${one ? unitName(us[0].t, S.me.age) : "Truppe"}</h3>${vs === us.length ? `<div class="tabs">${BUILD_TABS.map((t, n) => `<button class="${n === tab ? "on" : ""}" data-a="tab:${n}">${t.name}</button>`).join("")}</div>` : ""}<p>${vs === us.length ? "" : one ? one.info : `${us.length} Figuren`}</p></div>
-      ${vs < us.length ? `<button class="txt ${us.every((u) => holding.has(u.id)) ? "on" : ""}" data-a="hold">Halten</button><button class="txt" data-a="retreat">Rückzug</button>` : ""}${xBtn}</div>`;
-    if (vs) h += `<div class="row">${BUILD_TABS[vs === us.length ? tab : 0].list.map((t) => { const d = { ...BUILDINGS[t], name: t === "wall" ? WALL_NAMES[S.me.walls] : t === "gate" ? GATE_NAMES[S.me.walls] : t === "tower" ? TOWER_NAMES[S.me.towers] : BUILDINGS[t].name, cost: buildCost(t, mods(), S.me.walls) }, lock = S.me.age < d.age; return cookie("build:" + t, t, d.name, lock ? null : d.cost, lock || !canPay(d.cost), lock ? `<span class="c">${AGE_NAMES[d.age]}</span>` : ""); }).join("")}</div>`;
+      <div class="acts">${us.length > 1 ? `<button class="txt" data-a="half">Hälfte</button>` : ""}${groups.some((q) => q.length === us.length && us.every((u) => q.includes(u.id))) ? "" : `<button class="txt" data-a="keep">Merken</button>`}${vs < us.length ? `<button class="txt ${us.every((u) => holding.has(u.id)) ? "on" : ""}" data-a="hold">Halten</button><button class="txt" data-a="retreat">Rückzug</button>` : ""}</div>${xBtn}</div>`;
+    if (vs) h += `<div class="row">${BUILD_TABS[vs === us.length ? tab : 0].list.map((t) => { const d = { ...BUILDINGS[t], name: t === "wall" ? WALL_NAMES[S.me.walls] : t === "gate" ? GATE_NAMES[S.me.walls] : t === "tower" ? TOWER_NAMES[S.me.towers] : t === "castle" ? CASTLE_NAMES[S.me.castles] : BUILDINGS[t].name, cost: buildCost(t, mods(), S.me.walls) }, lock = S.me.age < d.age; return cookie("build:" + t, t, d.name, lock ? null : d.cost, lock || !canPay(d.cost), lock ? `<span class="c">${AGE_NAMES[d.age]}</span>` : ""); }).join("")}</div>`;
   } else if (b) {
     const d = BUILDINGS[b.t], mine = b.o === S.you, info = S.own.get(b.id);
     h = `<div class="head"><div class="who"><span><img src="${icons[b.t]}" alt=""></span></div><div class="sp"><h3>${titleOf(b)}${mine ? "" : ` von ${esc(S.players[b.o].name)}`}</h3><p>${b.prog < 1 ? `Im Bau: ${Math.floor(b.prog * 100)} %` : info?.held ? `${info.held} von ${d.hold} Plätzen besetzt` : d.info}</p></div>
+      <div class="acts">${mine && b.prog >= 1 && d.hold && squad.some((q) => S.units.has(q)) ? `<button class="txt on" data-a="man">Besetzen</button>` : ""}
       ${mine && info?.held && b.t !== "tc" ? `<button class="txt" data-a="eject">Ausrücken</button>` : ""}
-      ${mine && (b.t !== "tc" || b.prog < 1) ? `<button class="txt" data-a="del">${askDelete ? "Wirklich?" : b.prog < 1 ? "Abbrechen" : "Abreißen"}</button>` : ""}${xBtn}</div>`;
+      ${mine && (b.t !== "tc" || b.prog < 1) ? `<button class="txt" data-a="del">${askDelete ? "Wirklich?" : b.prog < 1 ? "Abbrechen" : "Abreißen"}</button>` : ""}</div>${xBtn}</div>`;
     if (mine && b.prog >= 1) {
       const q = info?.queue ?? [];
       let c = "";
@@ -764,6 +833,14 @@ function drawBars(): void {
     <button data-a="tc" aria-label="Zum Rathaus"><img src="${icons.tc}" alt=""></button>
     <button class="${m.bell ? "on" : ""}" data-a="bell" aria-label="Alarmglocke: Dorfbewohner ins Rathaus"><svg viewBox="0 0 24 24"><path d="M6 17V11a6 6 0 0112 0v6l2 2H4zM10 21h4"/></svg></button>${w}`;
   if (q !== lastQuick) $("quick").innerHTML = lastQuick = q;
+  const sq = groups.map((l, n) => {
+    const us = l.map((id) => S.units.get(id)).filter((u): u is VUnit => mineU(u)), by = new Map<UnitType, number>();
+    if (!us.length) return "";
+    for (const u of us) by.set(u.t, (by.get(u.t) ?? 0) + 1);
+    const top = [...by].sort((x, y) => y[1] - x[1])[0][0], on = us.length === sel.size && us.every((u) => sel.has(u.id));
+    return `<button class="${on ? "on" : ""}" data-a="squad:${n}" aria-label="Gruppe ${n + 1}"><img src="${icons[top]}" alt=""><i class="n">${us.length}</i></button>`;
+  }).join("");
+  if (sq !== lastSquads) $("squads").innerHTML = lastSquads = sq;
   drawPanel();
   drawGoal();
 }
@@ -875,7 +952,8 @@ function unitFrame(u: VUnit, now: number, dt: number): void {
   }
   const age = S.stats[u.o]?.[0] ?? 1;
   if (eyes.body(u, age, clip, p) || eyes.hides(u)) return;
-  scene.unit(u.t, age, u.id, u.x, u.y, u.dir, S.players[u.o].color, clip, p, Math.max(1, Math.ceil(u.hp / 34)));
+  scene.unit(u.t, age, u.id, u.x, u.y, u.dir, S.players[u.o].color, clip, p, Math.max(1, Math.ceil(u.hp / 34)), S.players[u.o].faction);
+  if (u.burn) scene.flame(u.x, scene.height(u.x, u.y) + 0.35, u.y, 0.6, u.id, false);
 }
 
 // ---------- Mauern ----------
@@ -910,7 +988,12 @@ function ramparts(): void {
     if (!straight || (b.tx + b.ty) % 7 === 0) out.push({ model: w + "post", gate: null, x: b.x, y: b.y, ry: 0, len: 1, b });
   }
   parts = out;
+  // Schattenkarte nur, wenn Gebäude dazukommen oder verschwinden, nicht bei jedem Baufortschritt
+  let key = S.buildings.size;
+  for (const id of S.buildings.keys()) key = (key * 31 + id) | 0;
+  if (key !== shadeKey) { shadeKey = key; scene.shade(S.buildings.values()); }
 }
+let shadeKey = 0;
 
 function frame(now: number): void {
   requestAnimationFrame(frame);
@@ -925,7 +1008,8 @@ function frame(now: number): void {
 }
 function step(now: number, dt: number): void {
   if (!S.size || (mode === "tv" && !eyes.open && !(ended && !S.units.size && $("tv").hidden))) return; // Fernseher: nur Kämpfe und die leere Landschaft hinter dem Ergebnis
-  const cam = scene.target;
+  const cam = scene.target, hour = demo ? 316 : S.tick / 10;
+  scene.clock = Math.abs(scene.clock - hour) > 2 ? hour : scene.clock + (demo || S.pause ? 0 : dt);
   if (demo) { const st = S.starts[0], a = now / 14000; cam.x = st.x + Math.cos(a) * 3.5 + (canvas.clientWidth > 700 ? -4 : 0); cam.z = st.y + Math.sin(a) * 3.5 + (canvas.clientWidth > 700 ? 4 : canvas.clientHeight > canvas.clientWidth ? 5 : 0); if (canvas.clientWidth <= 700) cam.x += 5; }
   else if (!eyes.open && !ptrs.size) {
     if (Math.abs(glide.x) + Math.abs(glide.y) > 0.002) { cam.x += glide.x; cam.z += glide.y; const f = Math.pow(0.02, dt); glide.x *= f; glide.y *= f; }
@@ -955,7 +1039,7 @@ function step(now: number, dt: number): void {
     if (!demo && !eyes.open && (on || (u.hurt && now - u.hurt < 4000)) && u.hp < 100) scene.bar(u.x, u.t === "elephant" ? 2.9 : UNITS[u.t].mounted ? 2.1 : 1.65, u.y, 0.9, u.hp / 100, S.ally(u.o) ? 0 : 1);
   }
   for (const b of S.buildings.values()) {
-    if (b.t !== "wall" && b.t !== "gate" && scene.inView(b.x, b.y, 0.25)) scene.building(b.t, b.age, b.tx, b.ty, S.players[b.o].color, b.prog, b.id, b.lvl);
+    if (b.t !== "wall" && b.t !== "gate" && scene.inView(b.x, b.y, 0.25)) scene.building(b.t, b.age, b.tx, b.ty, S.players[b.o].color, b.prog, b.id, b.lvl, S.players[b.o].faction);
     if (b.id === selB) scene.ring(b.x, b.y, b.size * 0.74, b.o === S.you ? "#ffffff" : "#ff8a7a");
     if (!demo && !eyes.open && b.prog < 1) scene.bar(b.x, b.t === "wall" ? 1.4 : 2.6, b.y, b.t === "wall" ? 0.7 : 1.6, b.prog, 2);
     else if (!demo && !eyes.open && b.hp < 100 && (b.id === selB || (b.hurt && now - b.hurt < 6000))) scene.bar(b.x, b.t === "tc" ? 4.6 : b.t === "wall" ? 2.1 : 2.8, b.y, b.t === "wall" ? 0.9 : 2, b.hp / 100, S.ally(b.o) ? 0 : 1);
@@ -965,10 +1049,10 @@ function step(now: number, dt: number): void {
       if (b.t === "tc" && Math.random() < dt * 2.2) scene.smoke(b.x, y + 2.8, b.y);
       if (b.t === "smithy" && Math.random() < dt * 3) scene.smoke(b.x - 0.3, y + 1.75, b.y - 0.3, true);
       if (b.t === "workshop" && Math.random() < dt * 1.6) scene.smoke(b.x, y + 1.7, b.y, true);
-      if (b.hp < 55 && b.t !== "farm" && Math.random() < dt * 9) scene.puff(b.x + (Math.random() - 0.5) * b.size * 0.6, y + 1.1, b.y + (Math.random() - 0.5) * b.size * 0.6, { vy: 1.3, max: 0.7, size: 0.32, grow: -0.2, r: 1, g: 0.5 + Math.random() * 0.3, b: 0.12, a: 0.9 });
+if (b.burn || (b.hp < 55 && b.t !== "farm")) scene.burning(b.x, b.y, b.size, TALL[b.t] || 0.4, b.id, b.burn ? 1 : (55 - b.hp) / 55, b.t !== "wall");
     }
   }
-  for (const p of parts) if (scene.inView(p.x, p.y, 0.1)) scene.rampart(p.gate && openGates.has(p.gate.id) ? p.model + "_open" : p.model, p.x, p.y, p.ry, p.len, S.players[p.b.o].color, p.b.prog);
+  for (const p of parts) if (scene.inView(p.x, p.y, 0.1)) scene.rampart(p.gate && openGates.has(p.gate.id) ? p.model + "_open" : p.model, p.x, p.y, p.ry, p.len, S.players[p.b.o].color, p.b.prog, S.players[p.b.o].faction);
   for (const g of S.gifts.values()) scene.present(g.x, g.y, g.id);
   const rb = S.own.get(selB);
   if (rb?.rally) { const [x, y] = rb.rally; scene.ring(x, y, 0.35 + Math.sin(scene.time * 5) * 0.06, "#ffd05a"); }
@@ -980,7 +1064,7 @@ function step(now: number, dt: number): void {
   } else if (placing) {
     const n = BUILDINGS[placing.t].size;
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) scene.tile(placing.x + i + 0.5, placing.y + j + 0.5, S.tileFree(placing.x + i, placing.y + j) || (placing.t === "gate" && gateSpot(placing.x + i, placing.y + j)) ? "#7be08a" : "#ff4a3d");
-    scene.building(placing.t, S.me.age, placing.x, placing.y, S.players[S.you].color, 1, 1, placing.t === "tower" ? S.me.towers : S.me.walls);
+    scene.building(placing.t, S.me.age, placing.x, placing.y, S.players[S.you].color, 1, 1, placing.t === "tower" ? S.me.towers : placing.t === "castle" ? S.me.castles : S.me.walls, fac());
   }
   iconJobs.shift()?.();
   scene.render(dt);
@@ -997,12 +1081,13 @@ canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); locatio
 void NODES;
 async function boot(): Promise<void> {
   // Schwächere Handys gleich eine Stufe niedriger starten
-  if (matchMedia("(pointer: coarse)").matches) scene.setQuality(1); else scene.resize();
+  if (phone) scene.setQuality(1); else scene.resize();
   try { hasServer = location.protocol.startsWith("http") && (await fetch("/health", { signal: AbortSignal.timeout(2500) })).ok; } catch { hasServer = false; }
   screen.innerHTML = `<div class="start"><h1>Winterreich</h1><p class="lead">Die Welt wird geladen</p><div class="load"><i id="bar"></i></div></div>`;
   try {
-    const phone = matchMedia("(pointer: coarse)").matches;
-    scene.setAssets(await loadAssets("world/", phone, Math.min(phone ? 2 : 8, scene.renderer.capabilities.getMaxAnisotropy()), (f) => { const b = document.getElementById("bar"); if (b) b.style.width = `${f * 100}%`; }));
+const part = [0, 0], bar = (k: number) => (f: number) => { part[k] = f; const b = document.getElementById("bar"); if (b) b.style.width = `${(part[0] + part[1]) * 50}%`; };
+    const [base] = await Promise.all([loadPack("world/", "models", phone, sharp(), bar(0)).then((p) => { scene.setAssets(p); return p; }), new Promise((ok) => setTimeout(ok, 0)).then(() => ensure(home, bar(1)))]);
+    void base;
   } catch (err) {
     console.error(err);
     screen.innerHTML = `<div class="start"><h1>Winterreich</h1><p class="lead">Die Spielwelt konnte nicht geladen werden. Prüfe die WLAN-Verbindung zum Host-Handy.</p><button class="cta" onclick="location.reload()">Neu laden</button></div>`;
@@ -1019,4 +1104,4 @@ async function boot(): Promise<void> {
 void boot();
 
 // Für automatische Tests und Bildschirmfotos
-Object.assign(window, { wr: { S, scene, eyes, sel, select, act, tap, step, send, get link() { return link; }, get mode() { return mode; } } });
+Object.assign(window, { wr: { S, scene, eyes, ensure, sel, select, act, tap, step, send, get link() { return link; }, get mode() { return mode; } } });

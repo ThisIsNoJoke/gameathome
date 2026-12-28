@@ -21,7 +21,7 @@ test("Karten sind für 2 bis 6 Spieler spielbar und geben jedem Startrohstoffe",
 
 test("eine Partie zwischen Computern läuft bis zum Sieg durch", () => {
   const g = new Game(setup(2), 1077), bots = [0, 1].map((i) => new Bot(g, i, 5));
-  while (g.winner < 0 && g.time < 2400) { for (const b of bots) b.step(); g.step(); }
+  while (g.winner < 0 && g.time < 5400) { for (const b of bots) b.step(); g.step(); }
   expect(g.winner).toBeGreaterThanOrEqual(0);
   for (const p of g.players) for (const r of [p.food, p.wood, p.gold]) expect(r).toBeGreaterThanOrEqual(-0.001);
 }, 60_000);

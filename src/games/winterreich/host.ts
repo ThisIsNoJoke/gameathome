@@ -312,11 +312,11 @@ export class GameHost {
     const raw = new Map<number, (number | string)[]>();
     for (const u of g.units) {
       if (u.inside) continue;
-      const a = [u.id, 0, UNIT_KEYS.indexOf(u.t), u.o, Math.round(u.x * 32), Math.round(u.y * 32), Math.ceil((u.hp / u.mhp) * 100), u.anim, ((Math.round((u.dir / 6.2832) * 64) % 64) + 64) % 64, u.carry >= 3 ? (u.ck === "food" ? 1 : u.ck === "wood" ? 2 : 3) : 0];
+      const a = [u.id, 0, UNIT_KEYS.indexOf(u.t), u.o, Math.round(u.x * 32), Math.round(u.y * 32), Math.ceil((u.hp / u.mhp) * 100), u.anim, ((Math.round((u.dir / 6.2832) * 64) % 64) + 64) % 64, u.carry >= 3 ? (u.ck === "food" ? 1 : u.ck === "wood" ? 2 : 3) : 0, u.burn > 0 ? 1 : 0];
       raw.set(u.id, a); enc.set(u.id, a.join());
     }
     for (const b of g.buildings) {
-      const a = [b.id, 1, BUILDING_KEYS.indexOf(b.t), b.o, b.tx, b.ty, Math.ceil((b.hp / b.mhp) * 100), Math.floor(b.prog * 100), g.players[b.o].age, b.queue.length ? 1 : 0, b.t === "tower" ? g.players[b.o].towers : g.players[b.o].walls];
+      const a = [b.id, 1, BUILDING_KEYS.indexOf(b.t), b.o, b.tx, b.ty, Math.ceil((b.hp / b.mhp) * 100), Math.floor(b.prog * 100), g.players[b.o].age, (b.queue.length ? 1 : 0) + (b.burn > 0 ? 2 : 0), b.t === "tower" ? g.players[b.o].towers : b.t === "castle" ? g.players[b.o].castles : g.players[b.o].walls];
       raw.set(b.id, a); enc.set(b.id, a.join());
     }
     for (const f of g.gifts) { const a = [f.id, 3, 0, -1, Math.round(f.x * 32), Math.round(f.y * 32)]; raw.set(f.id, a); enc.set(f.id, a.join()); }

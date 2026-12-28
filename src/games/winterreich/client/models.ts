@@ -1,7 +1,6 @@
 // client/models.ts — einfache Zusatzteile aus dem Baukasten. Gebäude, Figuren und Natur kommen aus world/ (siehe assets.ts).
 // Blickrichtung ist +x, Boden ist y=0, 1 Einheit = 1 Kachel.
 import { Model } from "./geo";
-import type { BuildingType } from "../defs";
 
 const SKIN = "#c99a78", WOOD = "#5e4128", DARK = "#33241a", SNOW = "#e8eef7", GOLD = "#c9973a";
 
@@ -38,6 +37,12 @@ export function sleighModel(): Model {
   return m;
 }
 
+/** Feuerschale auf drei Beinen, die Flamme zeichnet fire.ts */
+export function brazierModel(): Model {
+  const m = new Model().cyl(0.17, 0.09, 0.13, 9, "#3a322b", 0, 0.37, 0).cyl(0.18, 0.18, 0.03, 9, "#54483b", 0, 0.44, 0).cyl(0.13, 0.13, 0.03, 8, "#ff7a2a", 0, 0.45, 0, { glow: 1.6 });
+  for (let k = 0; k < 3; k++) { const a = k * 2.094; m.box(0.03, 0.4, 0.03, "#2c2621", Math.cos(a) * 0.1, 0.18, Math.sin(a) * 0.1, { rot: [Math.sin(a) * 0.25, 0, -Math.cos(a) * -0.25] }); }
+  return m;
+}
 /** Banner in Teamfarbe, steht neben jedem Gebäude */
 export function bannerModel(): Model {
   const m = new Model().cyl(0.03, 0.04, 2.1, 6, WOOD, 0, 1.05, 0).box(0.05, 0.05, 0.62, WOOD, 0.03, 1.98, 0).ball(0.06, GOLD, 0, 2.13, 0);
@@ -72,4 +77,3 @@ export function goldModel(): Model {
   for (const [x, y, z, r] of [[0, 0.16, 0, 0.27], [0.3, 0.12, 0.1, 0.18], [-0.28, 0.12, 0.14, 0.2], [0.05, 0.12, 0.32, 0.17], [0.06, 0.4, 0.02, 0.18], [-0.16, 0.3, 0.2, 0.13]]) m.rock(r, "#f0a92a", x, y, z, { glow: 0.22, jitter: 0.3 });
   return m;
 }
-export const BUILDING_HEIGHT: Record<BuildingType, number> = { tc: 2.9, house: 1.6, depot: 1.8, farm: 0.4, barracks: 2, range: 2, stable: 1.8, workshop: 1.9, smithy: 1.9, tower: 3.8, wonder: 8.2, wall: 1.7, gate: 2.2, castle: 3.2, market: 1.9, temple: 2.8 };

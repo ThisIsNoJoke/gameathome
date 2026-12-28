@@ -108,7 +108,7 @@ export class BattleCam {
       if (k === "shot") {
         const [, x0, y0, x1, y1, ...rest] = d as number[];
         if (near(x0, y0) || near(x1, y1)) v.push([k, ...put(x0, y0), ...put(x1, y1), ...rest]);
-      } else if (k === "die" || k === "fall" || k === "heal") {
+      } else if (k === "die" || k === "fall" || k === "heal" || k === "fire") {
         const [, what, x, y, ...rest] = d as number[];
         if (near(x, y)) v.push([k, what, ...put(x, y), ...rest]);
       }
