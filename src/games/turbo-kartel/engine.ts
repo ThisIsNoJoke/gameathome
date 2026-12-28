@@ -57,8 +57,10 @@ const SHOT_BOUNCES = 3;
 const SHOT_AIM = 0.1; // Zielhilfe: höchstens knapp 6 Grad
 const OIL_RADIUS = 3;
 const OIL_LIFE = 25 * KART_TICK_RATE;
-const DRIFT_LEVELS = [0.7, 1.5, 2.5]; // Sekunden bis Stufe 1..3
-const DRIFT_BOOST = [0, 0.6, 1.1, 1.8];
+const DRIFT_LEVELS = [0.5, 1.2, 2.1]; // Sekunden bis Stufe 1..3
+const DRIFT_BOOST = [0, 0.7, 1.2, 1.8];
+const TURN = 1.55; // Drehung in rad/s bei vollem Lenkeinschlag
+const DRIFT_IN = 0.35; // so viele Sekunden dauert der Übergang ins Querfahren
 const FINISH_GRACE = 30 * KART_TICK_RATE;
 const POINTS = [10, 8, 6, 5, 4, 3, 2, 1];
 const BOT_NAMES = ["Zahnrad", "Kolben", "Ritzel", "Bolzen", "Lötzinn", "Kupfer", "Magneto-Udo", "Sicherung", "Relais", "Dynamo"];
@@ -198,7 +200,7 @@ export function addRacer(state: KartState, id: string, name?: string): Kart | nu
   }
   const kartName = clean || `Spieler ${humans(state).length + 1}`;
   if (racing(state)) {
-    // Einstieg mitten im Rennen: Schlitten eines Bots übernehmen
+    // Einstieg mitten im Rennen: Fahrzeug eines Bots übernehmen
     const bot = [...state.karts.values()].filter((k) => k.bot && k.finishTick === null).sort((a, b) => b.place - a.place)[0];
     if (bot) {
       state.karts.delete(bot.id);
@@ -511,9 +513,14 @@ function stepKart(state: KartState, k: Kart, input: KartInput, rubber: number): 
   }
   if (k.drift) {
     k.driftTime += DT * (0.75 + 0.5 * Math.max(0, steer * k.drift));
-    k.h -= k.drift * (1.05 + 0.85 * steer * k.drift) * grip * DT;
+    // Der Drift folgt von selbst der Kurve, der Daumen zieht enger oder weiter. Er dreht nie stärker als normales Lenken,
+    // und Gegenlenken hebt ihn fast auf: Querfahren soll Schub bringen und nicht von der Straße werfen.
+    const bend = (-k.drift * wrapAngle(pointAt(t, k.s + 12).h - pointAt(t, k.s).h) * k.v) / 12;
+    const hold = Math.max(0.3, Math.min(0.9, bend)), into = steer * k.drift;
+    const slide = into > 0 ? hold + (TURN * 0.85 - hold) * into : hold * (1 + into * 1.15);
+    k.h -= k.drift * (into * TURN + (slide - into * TURN) * Math.min(1, k.driftTime / DRIFT_IN)) * grip * DT;
   } else {
-    k.h -= steer * 1.55 * grip * DT;
+    k.h -= steer * TURN * grip * DT;
     // sanfte Lenkhilfe fürs Handy: je weniger Eingabe, desto stärker zur Fahrtrichtung ausrichten
     const help = human ? Math.max(0, 1 - Math.abs(steer) / 0.35) : Number(Math.abs(steer) < 0.12);
     if (help > 0 && k.spin === 0) {
@@ -680,7 +687,7 @@ function rank(state: KartState): Kart[] {
     if (a.finishTick !== null || b.finishTick !== null) return (a.finishTick ?? Infinity) - (b.finishTick ?? Infinity);
     return b.dist - a.dist;
   });
-  // Plätze bereits angekommener Schlitten bleiben fest
+  // Plätze bereits angekommener Fahrer bleiben fest
   order.forEach((k, i) => (k.place = i + 1));
   return order;
 }

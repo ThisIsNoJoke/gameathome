@@ -1,5 +1,5 @@
-// Offener Roadster für die Waldstrecke: eigener Entwurf, kein reales Modell.
-// Eigenheiten: Doppelhöcker hinter dem Sitz, geteilter Frontflügel, senkrechte Lichtstäbe.
+// Offener Rennwagen, fährt auf allen Strecken außer den Muhwiesen: eigener Entwurf, kein reales Modell.
+// Eigenheiten: Doppelhöcker hinter dem Sitz, geteilter Frontflügel, senkrechte Lichtstäbe. night: leuchtende Felgenringe.
 import * as THREE from "three";
 
 /** Karosserie aus Querschnitten [z, halbe Breite, unten, oben] */
@@ -34,10 +34,11 @@ const FENDER = new THREE.SphereGeometry(1, 18, 12).scale(0.24, 0.42, 0.66);
 const TYRE = new THREE.CylinderGeometry(0.4, 0.4, 0.3, 26).rotateZ(Math.PI / 2);
 const RIM = new THREE.CylinderGeometry(0.27, 0.24, 0.32, 20).rotateZ(Math.PI / 2);
 const SPOKE = new THREE.BoxGeometry(0.34, 0.5, 0.055);
+const RING = new THREE.TorusGeometry(0.29, 0.022, 6, 26).rotateY(Math.PI / 2);
 const GLASS = new THREE.CylinderGeometry(0.98, 1.08, 0.46, 24, 1, true, -0.72, 1.44).translate(0, 0, -0.86);
 
-/** Fügt die Karosserie in body ein und liefert die Räder (drehen sich, vorn gelenkt) */
-export function addRoadster(body, { paint, DARK, CHROME, lit, std, glow, mesh, bake }) {
+/** Fügt die Karosserie in body ein und liefert die Räder */
+export function addRoadster(body, { paint, DARK, CHROME, lit, glass, std, glow, mesh, night }) {
   const tyre = std("#15161a", { roughness: 0.9 });
   body.add(mesh(BODY, paint), mesh(HUMP, paint, -0.42), mesh(HUMP, paint, 0.42));
   body.add(mesh(new THREE.CylinderGeometry(0.68, 0.6, 0.16, 24).scale(1, 1, 0.92), DARK, 0, 0.8, -0.28));
@@ -52,20 +53,13 @@ export function addRoadster(body, { paint, DARK, CHROME, lit, std, glow, mesh, b
   }
   body.add(mesh(new THREE.BoxGeometry(1.72, 0.045, 0.36), DARK, 0, 1.18, -2.02), mesh(new THREE.BoxGeometry(0.9, 0.16, 0.05), DARK, 0, 0.37, 2.33));
   body.add(mesh(new THREE.BoxGeometry(1.2, 0.2, 0.08), DARK, 0, 0.42, -2.18));
-  bake(body);
+  const pane = mesh(GLASS, glass, 0, 1.0, 0.42);
+  pane.rotation.x = -0.42;
+  body.add(pane);
 
-  const glass = mesh(GLASS, new THREE.MeshPhysicalMaterial({ color: "#cfe8f2", roughness: 0.05, transparent: true, opacity: 0.3, clearcoat: 1, side: THREE.DoubleSide, depthWrite: false }), 0, 1.0, 0.42);
-  glass.rotation.x = -0.42;
-  body.add(glass);
-
-  return [[-1, 1.38], [1, 1.38], [-1, -1.4], [1, -1.4]].map(([s, z]) => {
-    const steer = new THREE.Group(), spin = new THREE.Group();
-    spin.add(mesh(TYRE, tyre), mesh(RIM, DARK));
-    for (let i = 0; i < 3; i++) { const b = mesh(SPOKE, CHROME); b.rotation.x = (i * Math.PI) / 3; spin.add(b); }
-    bake(spin);
-    steer.add(spin);
-    steer.position.set(s * 0.95, 0.4, z);
-    body.add(steer);
-    return { steer, spin, front: z > 0 };
-  });
+  const model = new THREE.Group();
+  model.add(mesh(TYRE, tyre), mesh(RIM, DARK));
+  for (let i = 0; i < 3; i++) { const b = mesh(SPOKE, CHROME); b.rotation.x = (i * Math.PI) / 3; model.add(b); }
+  if (night) for (const s of [-1, 1]) model.add(mesh(RING, lit, s * 0.155));
+  return [[-1, 1.38], [1, 1.38], [-1, -1.4], [1, -1.4]].map(([s, z]) => ({ model, x: s * 0.95, z, r: 0.4, front: z > 0 }));
 }
