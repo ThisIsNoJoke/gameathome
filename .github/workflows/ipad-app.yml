@@ -1,0 +1,99 @@
+# .github/workflows/ipad-app.yml
+# Baut die iPad-App von Fingerfarben ohne Apple-Konto und startet sie im Simulator.
+name: iPad-App (Fingerfarben)
+
+on:
+  push:
+    paths: ["src/games/fingerfarben/ios/**", ".github/workflows/ipad-app.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+    working-directory: src/games/fingerfarben/ios
+
+jobs:
+  bauen:
+    name: Bauen (${{ matrix.name }})
+    runs-on: macos-26
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Simulator, config: Debug, sdk: iphonesimulator, platform: iOS Simulator }
+          - { name: iPad, config: Release, sdk: iphoneos, platform: iOS }
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Xcode-Version
+        run: |
+          ls -d /Applications/Xcode*.app
+          xcodebuild -version
+
+      - name: App bauen
+        run: |
+          xcodebuild build -quiet -project Fingerfarben.xcodeproj -scheme Fingerfarben \
+            -configuration ${{ matrix.config }} -destination 'generic/platform=${{ matrix.platform }}' \
+            -derivedDataPath "$RUNNER_TEMP/build" CODE_SIGNING_ALLOWED=NO
+
+      - name: Malspiel liegt vollständig in der App
+        run: |
+          app="$RUNNER_TEMP/build/Build/Products/${{ matrix.config }}-${{ matrix.sdk }}/Fingerfarben.app"
+          echo "APP=$app" >> "$GITHUB_ENV"
+          for name in index.html app.js style.css; do
+            found=$(find "$app" -name "$name" | head -1)
+            [ -n "$found" ] && cmp "$found" "Fingerfarben/web/$name" || { echo "::error::$name fehlt in der App oder ist verändert"; exit 1; }
+          done
+
+      - name: Im iPad-Simulator starten
+        if: matrix.sdk == 'iphonesimulator'
+        run: |
+          id=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          pads = [d for r, ds in sorted(json.load(sys.stdin)["devices"].items()) if "iOS" in r for d in ds if d["name"].startswith("iPad")]
+          if not pads: sys.exit("Kein iPad-Simulator vorhanden")
+          print(pads[-1]["udid"])')
+          xcrun simctl bootstatus "$id" -b
+          xcrun simctl install "$id" "$APP"
+          bundle=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist")
+          xcrun simctl launch "$id" "$bundle"
+          # Fertig ist es erst, wenn weißes Papier und rote Farbtöpfe zu sehen sind
+          for try in $(seq 1 30); do
+            sleep 3
+            xcrun simctl io "$id" screenshot "$RUNNER_TEMP/ipad.png" 2>/dev/null
+            sips -Z 200 -s format bmp "$RUNNER_TEMP/ipad.png" --out "$RUNNER_TEMP/ipad.bmp" >/dev/null
+            if python3 - "$RUNNER_TEMP/ipad.bmp" <<'PY'
+          import sys
+          b = open(sys.argv[1], "rb").read()
+          step = int.from_bytes(b[28:30], "little") // 8
+          start = int.from_bytes(b[10:14], "little")
+          px = [b[i:i + 3] for i in range(start, len(b) - step, step)]
+          white = sum(min(p) > 235 for p in px) / len(px)
+          red = sum(p[2] > 190 and p[1] < 95 and p[0] < 95 for p in px) / len(px)
+          print(f"Papier {white:.0%}, Rot {red:.1%}")
+          sys.exit(not (white > 0.2 and red > 0.01))
+          PY
+            then
+              sleep 5
+              xcrun simctl spawn "$id" launchctl list | grep -F "$bundle" || { echo "::error::Die App ist nach dem Start abgestürzt"; exit 1; }
+              exit 0
+            fi
+          done
+          echo "::error::Das Malspiel ist nach 90 Sekunden nicht zu sehen, siehe Bildschirmfoto"
+          exit 1
+
+      - name: Bildschirmfoto aufheben
+        if: always() && matrix.sdk == 'iphonesimulator'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ipad-bildschirmfoto
+          path: ${{ runner.temp }}/ipad.png
+          if-no-files-found: ignore

@@ -16,6 +16,10 @@ Mit einer kostenlosen Apple-ID läuft die App sieben Tage, dann neu installieren
 
 `bun run src/games/fingerfarben/ios/build.ts` packt das Spiel neu nach `Fingerfarben/web/`. Der Ordner wird mit eingecheckt, damit der Mac nichts außer Xcode braucht.
 
+## Automatische Prüfung
+
+Bei jeder gepushten Änderung in diesem Ordner baut GitHub die App auf einem Mac, startet sie im iPad-Simulator und hebt ein Bildschirmfoto auf (`.github/workflows/ipad-app.yml`). Käufe, Tempo und das Malen mit mehreren Fingern prüft das nicht.
+
 ## Aufbau
 
 - `Fingerfarben/PaintView.swift` zeigt das Spiel, `Bridge.swift` speichert und teilt, `Store.swift` kauft.
