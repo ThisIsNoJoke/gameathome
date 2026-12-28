@@ -1,0 +1,14 @@
+Modelle, Texturen und Animationen in diesem Ordner
+
+Urheber:  Wildfire Games, aus dem Spiel 0 A.D. (http://www.wildfiregames.com/)
+Lizenz:   Creative Commons Attribution-ShareAlike 3.0 (http://creativecommons.org/licenses/by-sa/3.0/)
+Quelle:   https://github.com/0ad/0ad (binaries/data/mods/public/art)
+
+Auswahl aus public/games/winterreich/world, neu verpackt mit src/games/glutwacht/tools/pack.ts.
+
+Geändert: Figuren neu zusammengestellt, Animationen in Skelett-Texturen umgerechnet, Texturen verkleinert
+und als WebP gespeichert, Gebäude auf das Spielraster skaliert.
+
+Die Dateien in diesem Ordner stehen weiterhin unter CC BY-SA 3.0. Wer sie weitergibt oder ändert,
+muss Wildfire Games nennen und dieselbe Lizenz verwenden. Einige Texturen stammen ursprünglich aus
+Material von CGTextures und wurden 0 A.D. mit Sondergenehmigung für CC BY-SA überlassen.

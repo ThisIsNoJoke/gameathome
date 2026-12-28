@@ -1,0 +1,211 @@
+// tests/glutwacht.test.ts — Karte, Regeln, gemeinsames Überleben, Räume und Nachrichten
+import { expect, test } from "bun:test";
+import { existsSync, readFileSync } from "node:fs";
+import { Troop } from "../src/games/glutwacht/bots";
+import { BEACON, BEASTS, DAY, FIRE, LEASH, SIZES, type Size } from "../src/games/glutwacht/defs";
+import { Wilds } from "../src/games/glutwacht/engine";
+import { Rooms, type HandMsg, type LobbyMsg, type StateMsg } from "../src/games/glutwacht/host";
+import { generateMap } from "../src/games/glutwacht/map";
+import type { Conn } from "../src/games/types";
+
+const calm = (people = 1, seed = 5) => {
+  const w = new Wilds("klein", "rau", seed, people);
+  for (let i = 0; i < people; i++) w.join("spieler" + i, "S" + i, i);
+  w.beasts.length = 0;
+  for (const s of w.sites) s.guarded = true;
+  return w;
+};
+const run = (w: Wilds, seconds: number, each?: () => void) => { for (let i = 0; i < seconds * 20; i++) { each?.(); w.step(); } };
+
+test("Karten: gleich bei gleichem Startwert, Orte liegen frei und genug Rohstoffe", () => {
+  for (const size of Object.keys(SIZES) as Size[]) for (let seed = 1; seed <= 6; seed++) {
+    const { tiles, beacons } = SIZES[size], m = generateMap(tiles, beacons, seed);
+    expect(generateMap(tiles, beacons, seed)).toEqual(m);
+    expect(m.sites.filter((s) => s.kind === "beacon").length).toBe(beacons);
+    expect(m.sites[0].kind).toBe("camp");
+    const taken = new Set(m.nodes.map((n) => n.y * tiles + n.x));
+    expect(taken.size).toBe(m.nodes.length);
+    for (const s of m.sites) expect(taken.has(Math.floor(s.y) * tiles + Math.floor(s.x))).toBe(false);
+    let stone = 0;
+    for (let i = 0; i < beacons; i++) stone += BEACON.cost(i).stone ?? 0;
+    expect(m.nodes.filter((n) => n.t === 2).length * 6).toBeGreaterThan(stone * 1.5);
+  }
+});
+
+test("Hacken füllt den gemeinsamen Vorrat, der Baum fällt und gibt den Weg frei", () => {
+  const w = calm(), p = w.players[0], [id] = [...w.nodes].find(([i, n]) => n.t === 0 && !w.solid[i + 1])!;
+  p.x = (id % w.size) + 1.5; p.y = Math.floor(id / w.size) + 0.5; p.dir = Math.PI;
+  const wood = w.stock.wood;
+  expect(w.verb(p)).toBe("Holz hacken");
+  w.input(p.pid, { a: true });
+  run(w, 2.6, () => { if (!w.nodes.has(id)) w.input(p.pid, {}); });
+  expect(w.nodes.has(id)).toBe(false);
+  expect(w.solid[id]).toBe(0);
+  expect(w.stock.wood).toBe(wood + 4);
+  expect(w.flush().gone).toEqual([id]);
+});
+
+test("Kälte und Feuer: draußen friert man, am Feuer nicht, ohne Holz geht es aus", () => {
+  const w = calm(), p = w.players[0];
+  run(w, 5);
+  expect(p.warm).toBe(100);
+  const fire = w.structures[0];
+  fire.fuel = 1;
+  run(w, 2);
+  expect(fire.fuel).toBe(0);
+  p.warm = 1; p.hp = 50;
+  run(w, 6);
+  expect(p.warm).toBe(0);
+  expect(p.hp).toBeLessThan(50);
+  p.x = fire.x + 1; p.y = fire.y; w.input(p.pid, { a: true }); run(w, 0.2);
+  expect(fire.fuel).toBeGreaterThan(FIRE.perWood - 2);
+});
+
+test("Aufdecken: die Karte wächst mit dem Weg und bleibt entdeckt", () => {
+  const w = calm();
+  run(w, 0.5);
+  const first = w.seen;
+  expect(first).toBeGreaterThan(100);
+  const p = w.players[0];
+  p.x += 12;
+  run(w, 0.5);
+  expect(w.seen).toBeGreaterThan(first + 50);
+  expect(w.explored.reduce((a, b) => a + b, 0)).toBe(w.seen);
+});
+
+test("Bildschirmgrenze: niemand läuft den anderen davon, wer das Handy weglegt, kommt nach", () => {
+  const w = calm(2), [a, b] = w.players;
+  w.solid.fill(0); w.nodes.clear();
+  run(w, 12, () => { w.input(a.pid, { x: 1 }); w.input(b.pid, { x: -1 }); a.hp = b.hp = 100; });
+  const u = (p: typeof a) => (p.x - p.y) * Math.SQRT1_2;
+  expect(u(a)).toBeGreaterThan(u(b)); // rechts am Daumen ist rechts im Bild
+  expect(u(a) - u(b)).toBeLessThan(LEASH.u * 2 + 0.3);
+  w.input(b.pid, {});
+  run(w, 14, () => { w.input(a.pid, { y: 1 }); a.hp = b.hp = 100; });
+  expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeLessThan(8);
+});
+
+test("Am Boden: Mitspieler helfen auf, sonst kostet es eine Glut, ohne Glut ist es vorbei", () => {
+  const w = calm(2), [a, b] = w.players, embers = w.embers;
+  a.x = b.x + 1; a.y = b.y; a.hp = 0.001; a.food = w.stock.food = 0;
+  run(w, 0.1);
+  expect(a.down).toBeGreaterThan(0);
+  expect(w.verb(b)).toBe("Aufhelfen");
+  w.input(b.pid, { a: true });
+  run(w, 2.3);
+  expect(a.down).toBe(0);
+  expect(b.stats.saves).toBe(1);
+  expect(w.embers).toBe(embers);
+  const fall = () => { for (const p of w.players) { p.hp = 0.001; p.warm = p.food = 0; } w.stock.food = 0; };
+  w.input(b.pid, {});
+  fall(); run(w, 4);
+  expect(w.embers).toBe(embers - 1);
+  expect(w.players.every((p) => !p.down)).toBe(true);
+  w.embers = 0;
+  fall(); run(w, 0.2);
+  expect(w.over).toBe("lost");
+});
+
+test("Bauen und Verbessern prüfen Vorrat, Platz und Feuer; Palisaden halten nur Tiere auf", () => {
+  const w = calm(), p = w.players[0];
+  w.stock.wood = 3; p.dir = 0;
+  expect(w.build(p.pid, "tower")).not.toBe("");
+  expect(w.build(p.pid, "quatsch")).not.toBe("");
+  expect(w.build(p.pid, "wall")).toBe("");
+  expect(w.stock.wood).toBe(1);
+  w.stock.wood = 50;
+  const wall = w.structures.at(-1)!;
+  expect(w.build(p.pid, "wall")).toBe(""); // vorn ist belegt, also daneben
+  for (let i = 0; i < 6; i++) w.build(p.pid, "wall");
+  expect(w.build(p.pid, "wall")).toBe("Hier ist kein Platz");
+  expect(new Set(w.structures.map((s) => `${s.x},${s.y}`)).size).toBe(w.structures.length);
+  run(w, 1.5, () => w.input(p.pid, { x: Math.SQRT1_2, y: Math.SQRT1_2 })); // Karte nach rechts
+  expect(p.x).toBeGreaterThan(wall.x);
+  w.stock.stone = 40;
+  expect(w.upgrade(p.pid, "constructor")).not.toBe("");
+  p.x = w.sites[0].x + 1; p.y = w.sites[0].y;
+  expect(w.upgrade(p.pid, "blade")).toBe("");
+  expect(w.up.blade).toBe(1);
+  p.x += 15;
+  expect(w.upgrade(p.pid, "blade")).toBe("Nur an einem Feuer");
+});
+
+test("Alle Leuchtfeuer wecken den Urbären, sein Tod ist der Sieg", () => {
+  const w = calm(), p = w.players[0];
+  for (const s of w.beacons) {
+    w.stock.wood = w.stock.stone = 99;
+    w.nodes.clear();
+    p.x = s.x + 1.2; p.y = s.y;
+    for (let i = 0; i < 20 * 30 && !s.done; i++) { w.beasts.length = 0; w.clock = 20; p.hp = 100; w.input(p.pid, { a: true }); w.step(); }
+    expect(s.done).toBe(true);
+  }
+  expect(w.phase).toBe("boss");
+  run(w, 16, () => { p.hp = 100; });
+  const boss = w.beasts.find((b) => b.kind === "boss")!;
+  expect(boss.hp).toBeGreaterThan(BEASTS.boss.hp * 0.5);
+  boss.hp = 1;
+  for (let i = 0; i < 400 && !w.over; i++) { p.hp = 100; p.x = boss.x + 1.5; p.y = boss.y; w.input(p.pid, { a: true }); w.step(); }
+  expect(w.over).toBe("won");
+});
+
+test("Nachts greifen Rudel an, und eine ganze Partie ist zu viert und allein zu schaffen", () => {
+  const n = calm(2);
+  n.clock = DAY - 1;
+  run(n, 7);
+  expect(n.beasts.filter((b) => b.kind === "wolf" && b.raid).length).toBeGreaterThan(1);
+  for (const [people, mood] of [[4, "mild"], [1, "mild"]] as const) {
+    const results: string[] = [];
+    for (let seed = 1; seed <= 3; seed++) {
+      const w = new Wilds("klein", mood, seed * 101, people), t = new Troop(w, w.size);
+      for (let i = 0; i < people; i++) w.join("bot" + i, "B" + i, i);
+      while (!w.over && w.tick < 20 * 60 * 25) { t.step(); w.step(); w.flush(); if (w.tick % 200 === 0) for (const p of w.players) expect(Number.isFinite(p.x + p.y + p.hp) && p.x > 0 && p.x < w.size).toBe(true); }
+      results.push(w.over);
+    }
+    expect(results.filter((r) => r === "won").length).toBeGreaterThanOrEqual(2);
+  }
+}, 30_000);
+
+function device(rooms: Rooms, pid: string, watch = false) {
+  const got: Record<string, unknown>[] = [];
+  const c: Conn = { pid, room: "GLUT", name: watch ? "" : pid, watch, send: (d) => void got.push(JSON.parse(d as string)) };
+  rooms.join(c);
+  const last = <T>(t: string) => got.findLast((m) => m.t === t) as unknown as T;
+  return { c, got, last, say: (m: unknown) => rooms.receive(c, typeof m === "string" ? m : JSON.stringify(m)) };
+}
+
+test("Räume: Spielleiter, Fernseher, Wiederkommen, kaputte Nachrichten", () => {
+  const rooms = new Rooms(() => 7), tv = device(rooms, "tv-1", true), a = device(rooms, "anna"), b = device(rooms, "bert");
+  expect(a.last<LobbyMsg>("lobby")).toMatchObject({ you: 0, boss: true, screens: 1, running: false });
+  b.say({ t: "size", v: "gross" }); b.say({ t: "start" });
+  expect(b.last<LobbyMsg>("lobby")).toMatchObject({ size: "mittel", running: false });
+  for (const bad of ["", "null", "[]", "{", '{"t":"size","v":"constructor"}', '{"t":"mood","v":7}']) a.say(bad);
+  a.say({ t: "size", v: "klein" });
+  a.say({ t: "start" });
+  const intro = tv.got.find((m) => m.t === "world") as { size: number; terrain: string };
+  expect(intro.terrain.length).toBe(intro.size ** 2);
+  expect(a.got.some((m) => m.t === "world")).toBe(false); // Handys brauchen keine Karte
+  for (const bad of [{ t: "in", x: "NaN", y: null }, { t: "in", x: 1e9, y: -1e9 }, { t: "build", kind: "__proto__" }, { t: "upgrade", kind: {} }]) b.say(bad);
+  for (let i = 0; i < 8; i++) rooms.tick();
+  expect(tv.last<StateMsg>("s").pl.length).toBe(2);
+  expect(a.last<HandMsg>("hand")).toMatchObject({ hp: 100, down: 0 });
+  // Neu geladenes Handy bekommt seine Figur zurück, Nachzügler kommen dazu
+  const again = device(rooms, "bert");
+  rooms.leave(b.c);
+  expect(again.last<LobbyMsg>("lobby").you).toBe(1);
+  const c = device(rooms, "cleo");
+  for (let i = 0; i < 4; i++) rooms.tick();
+  expect(tv.last<StateMsg>("s").pl.length).toBe(3);
+  expect(c.last<HandMsg>("hand").hp).toBe(100);
+  // Neuer Fernseher mitten im Spiel sieht die entdeckte Karte
+  const tv2 = device(rooms, "tv-2", true);
+  expect((tv2.last<{ explored: string }>("world")).explored).toContain("1");
+  a.say({ t: "stop" });
+  expect(a.last<LobbyMsg>("lobby").running).toBe(false);
+});
+
+test("Modellpaket enthält alles, was die Szene zeichnet", () => {
+  const dir = "public/games/glutwacht/world/", man = JSON.parse(readFileSync(dir + "models.json", "utf8"));
+  expect(readFileSync(dir + "models.bin").length).toBe(man.size);
+  for (const n of ["villager", "villagerF3", "a1_house", "a1_house2", "a1_depot", "tower", "w1_wall", "w1_post", "tree0", "tree2", "bush", "mine1", "rock1", "arrow"]) expect(man.models[n]).toBeDefined();
+  expect(existsSync(dir + "LIZENZ.txt")).toBe(true);
+});

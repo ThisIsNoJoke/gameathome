@@ -11,7 +11,7 @@ export type Entry = {
   screen: string;
 };
 
-const NEEDS_SCREEN = new Set(["turbo-kartel", "zappelbude"]);
+const NEEDS_SCREEN = new Set(["turbo-kartel", "zappelbude", "glutwacht"]);
 
 export const CATALOG: readonly Entry[] = [
   ...GAMES.filter((g) => g.ready).map((g) => ({
