@@ -46,8 +46,11 @@ jobs:
 
   simulator:
     name: App auf dem Mac (Simulator und Release)
-    runs-on: macos-26
+    # macos-26 bekam am 29.12.2026 mehrmals eine Stunde lang keinen Mac
+    runs-on: macos-15
     timeout-minutes: 35
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
       - name: Simulator hochfahren
