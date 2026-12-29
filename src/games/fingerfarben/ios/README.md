@@ -18,13 +18,15 @@ Mit einer kostenlosen Apple-ID läuft die App sieben Tage, dann neu installieren
 
 ## Automatische Prüfung
 
-Bei jeder gepushten Änderung in diesem Ordner laufen auf GitHub drei Prüfungen nebeneinander (`.github/workflows/ipad-app.yml`). Bildschirmfotos hängen am Lauf unter „Artifacts“.
+Bei jeder gepushten Änderung in diesem Ordner laufen auf GitHub drei Prüfungen (`.github/workflows/ipad-app.yml`). Bildschirmfotos hängen am Lauf unter „Artifacts“.
 
 | Prüfung | Was sie tut | Selbst starten |
 |---|---|---|
 | Playwright (`pruefung/`) | Spielt das Spiel aus `Fingerfarben/web/` in WebKit durch: iPad quer und hoch, iPhone quer. Die Swift-Seite ist nachgestellt. | in `pruefung/`: `npm ci`, `npx playwright install webkit`, `npm test` |
 | Simulator (`FingerfarbenUITests/`) | Bedient die echte App: malen, neu starten, Zauberstab, Testkauf, Teilen. Playwright kann keine Apps steuern, darum XCUITest. | in Xcode: ⌘U |
 | Release | Baut für echte iPads, ohne Signatur | |
+
+Bricht ein Lauf nach 15 Minuten ohne Protokoll ab, hatte GitHub keinen freien Mac: dort „Re-run failed jobs“ drücken.
 
 Tempo, Ton und das Malen mit echten Fingern prüft das nicht, dafür braucht es ein iPad. Für den Testkauf nimmt GitHub einen Simulator vor iOS 26.3, neuere kennen die Testpreise nur beim Start aus Xcode.
 

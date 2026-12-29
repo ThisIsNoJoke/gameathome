@@ -35,9 +35,7 @@ jobs:
       - name: VORLÄUFIG Bilder ins Protokoll
         if: always()
         run: |
-          for f in bilder/ipad-quer-*.png bilder/iphone-quer-8*.png; do
-            convert "$f" -resize 640x640 -quality 50 klein.jpg && echo "BILD $(basename "$f") $(base64 -w0 klein.jpg)"
-          done
+          for f in bilder/ipad-quer-{1,6,8}-*.png; do echo "BILD $(basename "$f") $(base64 -w0 "$f")"; done
       - name: Bildschirmfotos aufheben
         if: always()
         uses: actions/upload-artifact@v4
@@ -47,9 +45,9 @@ jobs:
           if-no-files-found: ignore
 
   simulator:
-    name: App im iPad-Simulator
+    name: App auf dem Mac (Simulator und Release)
     runs-on: macos-26
-    timeout-minutes: 30
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - name: Simulator hochfahren
@@ -109,18 +107,15 @@ jobs:
           path: ${{ runner.temp }}/bilder
           if-no-files-found: ignore
 
-  geraet:
-    name: Release für echte iPads bauen
-    runs-on: macos-26
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - name: App bauen
+      # Im selben Job: Freie Macs sind bei GitHub knapp
+      - name: Release für echte iPads bauen
+        if: always()
         run: |
           xcodebuild build -quiet -project Fingerfarben.xcodeproj -scheme Fingerfarben \
             -configuration Release -destination 'generic/platform=iOS' \
             -derivedDataPath "$RUNNER_TEMP/build" CODE_SIGNING_ALLOWED=NO
       - name: Malspiel liegt vollständig in der App
+        if: always()
         run: |
           app="$RUNNER_TEMP/build/Build/Products/Release-iphoneos/Fingerfarben.app"
           for name in index.html app.js style.css; do
