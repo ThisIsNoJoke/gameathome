@@ -44,9 +44,11 @@ final class AppTests: XCTestCase {
         at(0.4, 0.45).press(forDuration: 0.05, thenDragTo: at(0.6, 0.45))
         at(0.35, 0.65).press(forDuration: 0.05, thenDragTo: at(0.65, 0.65))
         tool("Lebendig machen").tap()
-        Thread.sleep(forTimeInterval: 5)
+        // Auf GitHubs Macs dauert die Verwandlung länger als auf einem iPad
+        Thread.sleep(forTimeInterval: 12)
         photo("4-lebendig")
-        XCTAssertEqual(app.state, .runningForeground)
+        let before = middle()
+        wait("Der Bagger bewegt sich nicht") { self.middle() != before }
     }
 
     func testKaufen() {
@@ -73,7 +75,7 @@ final class AppTests: XCTestCase {
         app.buttons["Bild speichern oder teilen"].tap()
         let sheet = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'ActivityListView' OR label CONTAINS 'Fingerfarben Bagger'")).firstMatch
         XCTAssertTrue(sheet.waitForExistence(timeout: 20), "Das Teilen-Menü geht nicht auf")
-        Thread.sleep(forTimeInterval: 1.5)
+        Thread.sleep(forTimeInterval: 5)
         photo("9-teilen")
     }
 
@@ -89,6 +91,8 @@ final class AppTests: XCTestCase {
     private func start() {
         app.launch()
         XCTAssertTrue(tool("Farbe 1").waitForExistence(timeout: 60), "Das Malspiel erscheint nicht")
+        // Beim ersten Start dreht sich der Bildschirm noch, dann träfe der Finger daneben
+        wait("Die Knöpfe sind nicht erreichbar", tries: 60) { self.tool("Für Erwachsene: gedrückt halten").isHittable }
     }
 
     private func parents() {
@@ -123,21 +127,26 @@ final class AppTests: XCTestCase {
 
     /// Anteil der Bildpunkte in der Mitte des Blatts, auf die die Farbe passt
     private func share(_ fits: (UInt8, UInt8, UInt8) -> Bool) -> Double {
+        let px = middle()
+        let hits = stride(from: 0, to: px.count, by: 4).filter { fits(px[$0], px[$0 + 1], px[$0 + 2]) }.count
+        return Double(hits) / Double(max(1, px.count / 4))
+    }
+
+    /// Die Mitte des Bildschirms als RGBA, verkleinert auf 100 × 100. Links und rechts liegen die Farbtöpfe.
+    private func middle() -> [UInt8] {
         let side = 100, full = screen
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
               let g = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4, space: space,
-                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return 0 }
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return [] }
         UIGraphicsPushContext(g)
-        // Nur die Mitte: links und rechts liegen die Farbtöpfe
         full.draw(in: CGRect(x: -side / 2, y: -side / 2, width: side * 2, height: side * 2))
         UIGraphicsPopContext()
-        guard let px = g.data?.assumingMemoryBound(to: UInt8.self) else { return 0 }
-        let hits = stride(from: 0, to: side * side * 4, by: 4).filter { fits(px[$0], px[$0 + 1], px[$0 + 2]) }.count
-        return Double(hits) / Double(side * side)
+        guard let data = g.data else { return [] }
+        return Array(UnsafeRawBufferPointer(start: data, count: side * side * 4))
     }
 
-    private func wait(_ problem: String, until done: () -> Bool) {
-        for _ in 0..<20 {
+    private func wait(_ problem: String, tries: Int = 20, until done: () -> Bool) {
+        for _ in 0..<tries {
             if done() { return }
             Thread.sleep(forTimeInterval: 0.5)
         }

@@ -46,7 +46,7 @@ jobs:
 
   simulator:
     name: App auf dem Mac (Simulator und Release)
-    # macos-26 bekam am 29.12.2026 mehrmals eine Stunde lang keinen Mac
+    # Hat Xcode 26.3 und den Simulator iOS 26.2 für den Testkauf
     runs-on: macos-15
     timeout-minutes: 35
     env:
