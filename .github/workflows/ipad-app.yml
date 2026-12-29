@@ -44,7 +44,7 @@ jobs:
     name: App auf dem Mac (Simulator und Release)
     # Hat Xcode 26.3 und den Simulator iOS 26.2 für den Testkauf
     runs-on: macos-15
-    timeout-minutes: 55
+    timeout-minutes: 35
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
@@ -75,21 +75,6 @@ jobs:
           xcrun simctl bootstatus "$PAD" -b > /dev/null
           xcodebuild test-without-building -project Fingerfarben.xcodeproj -scheme Fingerfarben \
             -destination "id=$PAD" -derivedDataPath "$RUNNER_TEMP/build" -resultBundlePath "$RUNNER_TEMP/ergebnis.xcresult"
-      - name: VORLÄUFIG Erststart viermal
-        if: always()
-        run: |
-          for n in 1 2 3 4; do
-            xcrun simctl shutdown "$PAD" || true; xcrun simctl erase "$PAD"; xcrun simctl boot "$PAD"; xcrun simctl bootstatus "$PAD" -b > /dev/null
-            xcodebuild test-without-building -project Fingerfarben.xcodeproj -scheme Fingerfarben -only-testing:FingerfarbenUITests/AppTests/testKaufen \
-              -destination "id=$PAD" -derivedDataPath "$RUNNER_TEMP/build" -resultBundlePath "$RUNNER_TEMP/n$n.xcresult" | grep -E "LAGE|hit point|Test Case|error:" | sed "s/^/ERSTSTART $n /" || true
-          done
-          for r in "$RUNNER_TEMP"/*.xcresult; do
-            b=$(basename "$r" .xcresult); xcrun xcresulttool export attachments --path "$r" --output-path "$RUNNER_TEMP/diag-$b" > /dev/null
-            python3 -c 'import json,sys;[print(a["exportedFileName"],a["suggestedHumanReadableName"].split("_")[0]) for t in json.load(open(sys.argv[1]+"/manifest.json")) for a in t["attachments"]]' "$RUNNER_TEMP/diag-$b" | grep -E "schief|fehler|6-pakete" | while read -r file name; do
-              sips -Z 640 -s format jpeg -s formatOptions 50 "$RUNNER_TEMP/diag-$b/$file" --out "$RUNNER_TEMP/klein.jpg" > /dev/null
-              echo "BILD $b-$name.png $(base64 -i "$RUNNER_TEMP/klein.jpg" | tr -d '\n')"
-            done
-          done
       - name: Bildschirmfotos auspacken
         if: always()
         run: |
