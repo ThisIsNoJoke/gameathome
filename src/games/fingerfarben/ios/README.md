@@ -26,7 +26,7 @@ Bei jeder gepushten Änderung in diesem Ordner laufen auf GitHub drei Prüfungen
 | Simulator (`FingerfarbenUITests/`) | Bedient die echte App: malen, neu starten, Zauberstab, Testkauf, Teilen. Playwright kann keine Apps steuern, darum XCUITest. | in Xcode: ⌘U |
 | Release | Baut für echte iPads, ohne Signatur | |
 
-Tempo, Ton und das Malen mit echten Fingern prüft das nicht, dafür braucht es ein iPad.
+Tempo, Ton und das Malen mit echten Fingern prüft das nicht, dafür braucht es ein iPad. Für den Testkauf nimmt GitHub einen Simulator vor iOS 26.3, neuere kennen die Testpreise nur beim Start aus Xcode.
 
 ## Aufbau
 

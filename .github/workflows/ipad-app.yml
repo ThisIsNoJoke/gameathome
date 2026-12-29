@@ -22,7 +22,7 @@ defaults:
 jobs:
   spiel:
     name: Spiel mit Playwright (WebKit)
-    runs-on: macos-26
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
       run:
@@ -30,8 +30,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: npm ci
-      - run: npx playwright install webkit
+      - run: npx playwright install --with-deps webkit
       - run: npx playwright test
+      - name: VORLÄUFIG Bilder ins Protokoll
+        if: always()
+        run: |
+          for f in bilder/ipad-quer-*.png bilder/iphone-quer-8*.png; do
+            convert "$f" -resize 640x640 -quality 50 klein.jpg && echo "BILD $(basename "$f") $(base64 -w0 klein.jpg)"
+          done
       - name: Bildschirmfotos aufheben
         if: always()
         uses: actions/upload-artifact@v4
@@ -49,11 +55,18 @@ jobs:
       - name: Simulator hochfahren
         run: |
           xcodebuild -version
+          # Testkäufe gehen ab iOS 26.3 nur noch aus Xcode heraus: https://developer.apple.com/forums/thread/826971
           id=$(xcrun simctl list devices available -j | python3 -c '
-          import json, sys
-          pads = [d for r, ds in sorted(json.load(sys.stdin)["devices"].items()) if "iOS" in r for d in ds if d["name"].startswith("iPad")]
-          if not pads: sys.exit("Kein iPad-Simulator vorhanden")
-          print(pads[-1]["udid"])')
+          import json, re, sys
+          pads = []
+          for runtime, devices in json.load(sys.stdin)["devices"].items():
+              version = tuple(map(int, re.findall(r"\d+", runtime.split("iOS")[-1]))) if ".iOS-" in runtime else ()
+              pads += [(version, d["name"], d["udid"]) for d in devices if version and d["name"].startswith("iPad")]
+          print(*sorted({p[0] for p in pads}), file=sys.stderr)
+          good = [p for p in pads if p[0] < (26, 3)] or pads
+          if not good: sys.exit("Kein iPad-Simulator vorhanden")
+          print("Gewählt:", max(good), file=sys.stderr)
+          print(max(good)[2])')
           echo "PAD=$id" >> "$GITHUB_ENV"
           xcrun simctl boot "$id"
       - name: App und Tests bauen
@@ -81,6 +94,13 @@ jobs:
                   if name.endswith(".png"): shutil.copy(f'{raw}/{a["exportedFileName"]}', f'{out}/{name.split("_")[0].removesuffix(".png")}.png')
           print(*sorted(os.listdir(out)), sep="\n")
           PY
+      - name: VORLÄUFIG Bilder ins Protokoll
+        if: always()
+        run: |
+          for f in "$RUNNER_TEMP"/bilder/*.png; do
+            sips -Z 640 -s format jpeg -s formatOptions 50 "$f" --out "$RUNNER_TEMP/klein.jpg" > /dev/null
+            echo "BILD $(basename "$f") $(base64 -i "$RUNNER_TEMP/klein.jpg" | tr -d '\n')"
+          done
       - name: Bildschirmfotos aufheben
         if: always()
         uses: actions/upload-artifact@v4

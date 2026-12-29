@@ -49,7 +49,7 @@ final class AppTests: XCTestCase {
         XCTAssertEqual(app.state, .runningForeground)
     }
 
-    func testKaufenUndTeilen() {
+    func testKaufen() {
         parents()
         photo("5-erwachsene")
         app.buttons["Mehr Bilder"].tap()
@@ -64,8 +64,11 @@ final class AppTests: XCTestCase {
         tool("Bild aussuchen").tap()
         XCTAssertTrue(tool("Radlader").waitForExistence(timeout: 10), "Das gekaufte Bild fehlt im Bilderbuch")
         photo("8-bilderbuch")
-        tool("Bagger").tap()
+    }
 
+    func testTeilen() {
+        tool("Bild aussuchen").tap()
+        tool("Bagger").waitThenTap()
         parents()
         app.buttons["Bild speichern oder teilen"].tap()
         let sheet = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'ActivityListView' OR label CONTAINS 'Fingerfarben Bagger'")).firstMatch
@@ -115,16 +118,16 @@ final class AppTests: XCTestCase {
     /// Anteil der Bildpunkte in der Mitte des Blatts, auf die die Farbe passt
     private func share(_ fits: (UInt8, UInt8, UInt8) -> Bool) -> Double {
         let side = 100, full = app.screenshot().image
-        var px = [UInt8](repeating: 0, count: side * side * 4)
-        let small = UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { _ in
-            // Nur die Mitte: links und rechts liegen die Farbtöpfe
-            full.draw(in: CGRect(x: -side / 2, y: -side / 2, width: side * 2, height: side * 2))
-        }
-        guard let image = small.cgImage, let space = CGColorSpace(name: CGColorSpace.sRGB),
-              let g = CGContext(data: &px, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4, space: space,
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let g = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4, space: space,
                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return 0 }
-        g.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
-        let hits = stride(from: 0, to: px.count, by: 4).filter { fits(px[$0], px[$0 + 1], px[$0 + 2]) }.count
+        UIGraphicsPushContext(g)
+        // Nur die Mitte: links und rechts liegen die Farbtöpfe
+        full.draw(in: CGRect(x: -side / 2, y: -side / 2, width: side * 2, height: side * 2))
+        UIGraphicsPopContext()
+        guard let px = g.data?.assumingMemoryBound(to: UInt8.self) else { return 0 }
+        let hits = stride(from: 0, to: side * side * 4, by: 4).filter { fits(px[$0], px[$0 + 1], px[$0 + 2]) }.count
+        print("Farbanteil \(Double(hits) / Double(side * side)), Mitte \((0..<3).map { px[(side * side / 2 + side / 2) * 4 + $0] })")
         return Double(hits) / Double(side * side)
     }
 
