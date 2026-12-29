@@ -32,10 +32,6 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps webkit
       - run: npx playwright test
-      - name: VORLÄUFIG Bilder ins Protokoll
-        if: always()
-        run: |
-          for f in bilder/ipad-quer-{1,6,8}-*.png; do echo "BILD $(basename "$f") $(base64 -w0 "$f")"; done
       - name: Bildschirmfotos aufheben
         if: always()
         uses: actions/upload-artifact@v4
@@ -95,13 +91,6 @@ jobs:
                   if name.endswith(".png"): shutil.copy(f'{raw}/{a["exportedFileName"]}', f'{out}/{name.split("_")[0].removesuffix(".png")}.png')
           print(*sorted(os.listdir(out)), sep="\n")
           PY
-      - name: VORLÄUFIG Bilder ins Protokoll
-        if: always()
-        run: |
-          for f in "$RUNNER_TEMP"/bilder/*.png; do
-            sips -Z 640 -s format jpeg -s formatOptions 50 "$f" --out "$RUNNER_TEMP/klein.jpg" > /dev/null
-            echo "BILD $(basename "$f") $(base64 -i "$RUNNER_TEMP/klein.jpg" | tr -d '\n')"
-          done
       - name: Bildschirmfotos aufheben
         if: always()
         uses: actions/upload-artifact@v4
