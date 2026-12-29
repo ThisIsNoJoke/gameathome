@@ -18,7 +18,15 @@ Mit einer kostenlosen Apple-ID läuft die App sieben Tage, dann neu installieren
 
 ## Automatische Prüfung
 
-Bei jeder gepushten Änderung in diesem Ordner baut GitHub die App auf einem Mac, startet sie im iPad-Simulator und hebt ein Bildschirmfoto auf (`.github/workflows/ipad-app.yml`). Käufe, Tempo und das Malen mit mehreren Fingern prüft das nicht.
+Bei jeder gepushten Änderung in diesem Ordner laufen auf GitHub drei Prüfungen nebeneinander (`.github/workflows/ipad-app.yml`). Bildschirmfotos hängen am Lauf unter „Artifacts“.
+
+| Prüfung | Was sie tut | Selbst starten |
+|---|---|---|
+| Playwright (`pruefung/`) | Spielt das Spiel aus `Fingerfarben/web/` in WebKit durch: iPad quer und hoch, iPhone quer. Die Swift-Seite ist nachgestellt. | in `pruefung/`: `npm ci`, `npx playwright install webkit`, `npm test` |
+| Simulator (`FingerfarbenUITests/`) | Bedient die echte App: malen, neu starten, Zauberstab, Testkauf, Teilen. Playwright kann keine Apps steuern, darum XCUITest. | in Xcode: ⌘U |
+| Release | Baut für echte iPads, ohne Signatur | |
+
+Tempo, Ton und das Malen mit echten Fingern prüft das nicht, dafür braucht es ein iPad.
 
 ## Aufbau
 
