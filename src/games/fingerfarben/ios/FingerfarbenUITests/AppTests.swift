@@ -73,6 +73,7 @@ final class AppTests: XCTestCase {
         app.buttons["Bild speichern oder teilen"].tap()
         let sheet = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'ActivityListView' OR label CONTAINS 'Fingerfarben Bagger'")).firstMatch
         XCTAssertTrue(sheet.waitForExistence(timeout: 20), "Das Teilen-Menü geht nicht auf")
+        Thread.sleep(forTimeInterval: 1.5)
         photo("9-teilen")
     }
 
@@ -106,8 +107,13 @@ final class AppTests: XCTestCase {
         wait("Das Blatt ist nicht leer") { self.share { $0 > 235 && $1 > 235 && $2 > 220 } > 0.9 }
     }
 
+    /// Der ganze Bildschirm: app.screenshot() schneidet im Querformat falsch ab
+    private var screen: UIImage { XCUIScreen.main.screenshot().image }
+
     private func photo(_ name: String) {
-        let picture = XCTAttachment(screenshot: app.screenshot())
+        // Neu gezeichnet, damit das Bild überall aufrecht steht
+        let full = screen, png = UIGraphicsImageRenderer(size: full.size).pngData { _ in full.draw(at: .zero) }
+        let picture = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
         picture.name = name
         picture.lifetime = .keepAlways
         add(picture)
@@ -117,7 +123,7 @@ final class AppTests: XCTestCase {
 
     /// Anteil der Bildpunkte in der Mitte des Blatts, auf die die Farbe passt
     private func share(_ fits: (UInt8, UInt8, UInt8) -> Bool) -> Double {
-        let side = 100, full = app.screenshot().image
+        let side = 100, full = screen
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
               let g = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4, space: space,
                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return 0 }
@@ -127,7 +133,6 @@ final class AppTests: XCTestCase {
         UIGraphicsPopContext()
         guard let px = g.data?.assumingMemoryBound(to: UInt8.self) else { return 0 }
         let hits = stride(from: 0, to: side * side * 4, by: 4).filter { fits(px[$0], px[$0 + 1], px[$0 + 2]) }.count
-        print("Farbanteil \(Double(hits) / Double(side * side)), Mitte \((0..<3).map { px[(side * side / 2 + side / 2) * 4 + $0] })")
         return Double(hits) / Double(side * side)
     }
 
