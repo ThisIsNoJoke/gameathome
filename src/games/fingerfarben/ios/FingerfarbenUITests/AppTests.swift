@@ -91,8 +91,15 @@ final class AppTests: XCTestCase {
     private func start() {
         app.launch()
         XCTAssertTrue(tool("Farbe 1").waitForExistence(timeout: 60), "Das Malspiel erscheint nicht")
-        // Beim ersten Start dreht sich der Bildschirm noch, dann träfe der Finger daneben
-        wait("Die Knöpfe sind nicht erreichbar", tries: 60) { self.tool("Für Erwachsene: gedrückt halten").isHittable }
+        // Direkt nach dem Hochfahren des Simulators liegen die Knöpfe laut XCUITest eine Weile außerhalb des Bildschirms
+        let button = tool("Für Erwachsene: gedrückt halten")
+        var wrong = 0
+        wait("Die Knöpfe sind nicht erreichbar", tries: 60) {
+            let frame = button.frame, window = self.app.frame, inside = window.contains(frame)
+            print("LAGE", wrong, frame, window, self.web.frame, self.screen.size, inside)
+            if !inside { wrong += 1; if wrong == 1 || wrong == 10 { self.photo("schief-\(wrong)") } }
+            return inside && button.isHittable
+        }
     }
 
     private func parents() {
