@@ -1,0 +1,4 @@
+node_modules/
+bilder/
+test-results/
+playwright-report/
