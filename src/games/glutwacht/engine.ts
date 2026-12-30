@@ -1,7 +1,7 @@
 // src/games/glutwacht/engine.ts — Spielregeln, 20 Takte pro Sekunde, ohne Browser und Server lauffähig.
 // Alle Mitspieler teilen Vorrat, Karte und Glut. Nichts ist geheim, geschickt wird nur, was die Gruppe gerade sieht.
 import {
-  BEACON, BEASTS, BEAST_KEYS, BUILDS, BUILD_KEYS, canPay, DAY, FIRE, GOODS, GOOD_NAMES, LEASH, MOODS, NIGHT, NODES, PLAYER, SIGHT, SITE_KEYS, SIZES, STOMP, TICK_RATE, TOWER, UPGRADES,
+  BEACON, BEASTS, BEAST_KEYS, BUILDS, BUILD_KEYS, canPay, DAY, DRAGON, FIRE, GOODS, GOOD_NAMES, LEASH, MOODS, NIGHT, NODES, PLAYER, SIGHT, SITE_KEYS, SIZES, STOMP, TICK_RATE, TOWER, UPGRADES,
   type BeastKind, type Build, type Cost, type Mood, type SiteKind, type Size, type Stock, type Upgrade,
 } from "./defs";
 import { footprint, generateMap, rng, type GameMap } from "./map";
@@ -26,7 +26,11 @@ export type Beast = {
   id: number; kind: BeastKind; x: number; y: number; dir: number; hp: number; max: number;
   hx: number; hy: number; raid: boolean; angry: number;
   windup: number; rest: number; wander: number; wdir: number; charge: number; chargeCool: number; hit: number; wall: number; stomp: number; calls: number;
+  /** Drache: Flughöhe 0..1, was er gerade tut und wie lange noch */
+  air: number; mode: "air" | "land" | "ground" | "rise" | "breath"; time: number; next: number;
 };
+/** Angekündigter Einschlag, dem man ausweichen kann */
+export type Blast = { x: number; y: number; r: number; t: number; dmg: number; frost: boolean };
 export type Structure = { id: number; kind: Build; x: number; y: number; hp: number; fuel: number; cool: number };
 export type Site = { id: number; kind: SiteKind; x: number; y: number; done: boolean; known: boolean; seen: boolean; progress: number; guarded: boolean };
 type Target = { k: "beast"; id: number } | { k: "node"; id: number } | { k: "ally"; id: number } | { k: "site"; id: number } | { k: "fire"; id: number } | null;
@@ -62,6 +66,9 @@ export class Wilds {
   storm = 0; stormIn = 0; private stormDone = 0;
   phase: "wild" | "boss" = "wild";
   bossIn = 0;
+  /** 1 = Urbär, 2 = Drache */
+  finale = 0;
+  blasts: Blast[] = [];
   over: "" | "won" | "lost" = "";
   events: Ev[] = [];
   news: News[] = [];
@@ -197,6 +204,7 @@ export class Wilds {
     if (this.tick % 5 === 1) this.flow();
     for (const p of this.players) if (p.on) this.player(p);
     for (const b of [...this.beasts]) if (b.hp > 0) this.beast(b);
+    this.blastStep();
     this.structuresStep();
     if (this.tick % 4 === 0) this.look();
     if (this.tick % 20 === 0) this.wildlife();
@@ -215,7 +223,7 @@ export class Wilds {
       while (this.raids.length && this.clock >= this.raids[0]) { this.raids.shift(); this.raid(); }
     } else if (this.bossIn > 0) {
       this.bossIn -= DT;
-      if (this.bossIn <= 0) this.spawnBoss();
+      if (this.bossIn <= 0) { if (this.finale === 2) this.spawnDragon(); else this.spawnBoss(); }
     }
     if (this.storm > 0) { this.storm -= DT; if (this.storm <= 0) this.tell("Der Schneesturm zieht ab", "gut"); }
     else if (this.stormIn > 0) { this.stormIn -= DT; if (this.stormIn <= 0) { this.storm = 32; this.ev("storm", 0, 0); } }
@@ -278,7 +286,7 @@ export class Wilds {
   /** Was der große Knopf gerade tut */
   target(p: Player): Target {
     let best: Target = null, d = 1e9;
-    for (const b of this.beasts) { const q = near(b, p) - BEASTS[b.kind].radius; if (b.hp > 0 && q < PLAYER.reach && q < d) { d = q; best = { k: "beast", id: b.id }; } }
+    for (const b of this.beasts) { const q = near(b, p) - BEASTS[b.kind].radius; if (b.hp > 0 && b.air < 0.35 && q < PLAYER.reach && q < d) { d = q; best = { k: "beast", id: b.id }; } }
     for (const q of this.players) if (q !== p && q.on && q.down > 0 && near(p, q) < 1.7 && d > 1) return { k: "ally", id: q.id };
     if (best) return best;
     for (const s of this.sites) if (!s.done && near(s, p) < (s.kind === "hut" ? 2.4 : 2)) return { k: "site", id: s.id };
@@ -355,8 +363,12 @@ export class Wilds {
     this.reveal(s.x, s.y, 15);
     for (const q of this.active()) if (near(q, s) < 12) { q.warm = 100; q.hp = Math.min(100, q.hp + 30); }
     const left = this.beacons.length - this.lit;
-    if (left) { this.tell(`Leuchtfeuer entzündet! Noch ${left}. Das Licht zeigt euch das nächste`, "gut"); this.markNext(); return; }
-    this.phase = "boss"; this.bossIn = 14; this.raids = [];
+    if (left) { this.tell(`Leuchtfeuer entzündet! Noch ${left}. Das Licht zeigt euch das nächste`, "gut"); this.markNext();
+      // Vorbote: kurz vor dem Finale zieht der Drache schon einmal über die Gruppe
+      if (left === 1) { this.ev("flyby", s.x, s.y); this.tell("Ein riesiger Schatten zieht über euch hinweg …", "schlecht"); }
+      return;
+    }
+    this.phase = "boss"; this.finale = 1; this.bossIn = 14; this.raids = [];
     this.tell("Alle Feuer brennen. Etwas Großes ist aufgewacht …", "schlecht");
   }
   /** Das nächstgelegene dunkle Leuchtfeuer auf der Karte ankreuzen */
@@ -380,7 +392,7 @@ export class Wilds {
 
   private shoot(p: Player): void {
     let best: Beast | null = null, d = PLAYER.range;
-    for (const b of this.beasts) { const q = near(b, p) + (BEASTS[b.kind].shy ? 3 : 0); if (b.hp > 0 && q < d && this.sees(p, b)) { d = q; best = b; } }
+    for (const b of this.beasts) { const q = near(b, p) + (BEASTS[b.kind].shy ? 3 : 0); if (b.hp > 0 && q < d && (b.air > 0.35 || this.sees(p, b))) { d = q; best = b; } }
     if (!best) return;
     this.face(p, best);
     p.act = Act.Shoot; p.actT = 0.4; p.cool = PLAYER.shot;
@@ -403,7 +415,13 @@ export class Wilds {
     if (by) { by.stats.kills++; by.stats.food += BEASTS[b.kind].loot.food ?? 0; by.stats.fur += BEASTS[b.kind].loot.fur ?? 0; }
     this.ev("kill", b.x, b.y, BEAST_KEYS.indexOf(b.kind));
     this.gain(BEASTS[b.kind].loot, b.x, b.y);
-    if (b.kind === "boss") { this.over = "won"; this.tell("Der Urbär ist besiegt. Die Wildnis gehört euch!", "gut"); }
+    if (b.kind === "boss") {
+      this.finale = 2; this.bossIn = DRAGON.after; this.embers++;
+      for (let i = this.beasts.length - 1; i >= 0; i--) if (this.beasts[i].raid) this.beasts.splice(i, 1);
+      for (const p of this.active()) if (!p.down) { p.hp = Math.min(100, p.hp + 40); p.warm = 100; }
+      this.tell("Der Urbär ist besiegt und gibt eine Glut frei. Doch am Himmel rauscht es …", "gut");
+    }
+    if (b.kind === "dragon") { this.over = "won"; this.blasts = []; this.tell("Rauhgrimm ist gefallen. Die Wildnis gehört euch!", "gut"); }
   }
   private wound(p: Player, dmg: number): void {
     if (p.down > 0 || !p.on) return;
@@ -439,8 +457,8 @@ export class Wilds {
     this.tell(`Alle lagen am Boden. Eine Glut bringt euch zurück, noch ${this.embers}`, "info");
     for (const p of all) this.wake(p, true);
     for (const f of this.structures) if (f.kind === "fire") f.fuel = Math.max(f.fuel, 40);
-    // Verschnaufpause: die Angreifer ziehen ab, nur der Urbär bleibt
-    for (let i = this.beasts.length - 1; i >= 0; i--) if (this.beasts[i].raid && this.beasts[i].kind !== "boss") this.beasts.splice(i, 1);
+    // Verschnaufpause: die Angreifer ziehen ab, nur Urbär und Drache bleiben
+    for (let i = this.beasts.length - 1; i >= 0; i--) if (this.beasts[i].raid && this.beasts[i].kind !== "boss" && this.beasts[i].kind !== "dragon") this.beasts.splice(i, 1);
   }
 
   // ---------- Bauen ----------
@@ -507,8 +525,8 @@ export class Wilds {
   // ---------- Tiere ----------
   private put(kind: BeastKind, x: number, y: number, raid: boolean): Beast | null {
     if (this.beasts.length >= 60) return null;
-    const hp = BEASTS[kind].hp * (kind === "boss" ? (0.5 + this.active().length * 0.5) * this.mood.beasts : 1);
-    const b: Beast = { id: this.ids++, kind, x, y, dir: this.rand() * 6, hp, max: hp, hx: x, hy: y, raid, angry: 0, windup: 0, rest: 0, wander: 0, wdir: 0, charge: 0, chargeCool: 2, hit: 0, wall: 0, stomp: STOMP.every, calls: 0 };
+    const hp = BEASTS[kind].hp * (kind === "boss" || kind === "dragon" ? (0.5 + this.active().length * 0.5) * this.mood.beasts : 1);
+    const b: Beast = { id: this.ids++, kind, x, y, dir: this.rand() * 6, hp, max: hp, hx: x, hy: y, raid, angry: 0, windup: 0, rest: 0, wander: 0, wdir: 0, charge: 0, chargeCool: 2, hit: 0, wall: 0, stomp: STOMP.every, calls: 0, air: 0, mode: "ground", time: 0, next: 0 };
     this.beasts.push(b);
     return b;
   }
@@ -566,6 +584,93 @@ export class Wilds {
     this.tell("Der Urbär kommt! Weicht dem roten Kreis aus", "schlecht");
   }
 
+  // ---------- Drache ----------
+  private spawnDragon(): void {
+    const c = this.center();
+    if (this.beasts.length > 55) this.beasts.length = 40;
+    const b = this.put("dragon", clamp(c.x - 16, 1, this.size - 1), clamp(c.y - 4, 1, this.size - 1), true)!;
+    b.air = 1; b.mode = "air"; b.time = DRAGON.air; b.next = 3; b.stomp = 99;
+    this.ev("roar", c.x, c.y);
+    this.tell("Rauhgrimm, der Frostdrache! Weicht den Kreisen aus und schlagt zu, wenn er landet", "schlecht");
+  }
+  private aim(x: number, y: number, r: number, t: number, dmg: number, frost: boolean): void { this.blasts.push({ x, y, r, t, dmg, frost }); this.ev("warn", r2(x), r2(y), r, t); }
+  private blastStep(): void {
+    for (const q of this.blasts) {
+      q.t -= DT;
+      if (q.t > 0) continue;
+      this.ev(q.frost ? "frost" : "stomp", q.x, q.y, q.r);
+      for (const p of this.standing()) if (near(p, q) < q.r) { this.wound(p, q.dmg); if (q.frost) p.warm = Math.max(0, p.warm - DRAGON.chill); }
+      for (const s of [...this.structures]) if (near(s, q) < q.r) { if (s.kind === "fire") s.fuel = Math.max(0, s.fuel - DRAGON.douse); else this.damageStructure(s.id, q.dmg * 2.5); }
+    }
+    this.blasts = this.blasts.filter((q) => q.t > 0);
+  }
+  private trample(b: Beast, r: number): void {
+    for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) {
+      const j = this.at(b.x + x, b.y + y), n = this.nodes.get(j);
+      if (n) { this.nodes.delete(j); this.solid[j] = 0; this.freshNodes.push(j); this.ev("gone", (j % this.size) + 0.5, Math.floor(j / this.size) + 0.5, n.t); }
+    }
+  }
+  private dragon(b: Beast, prey: Player | null, dist: number): void {
+    const d = BEASTS.dragon, rage = b.hp < b.max / 2 ? 1.25 : 1, turn = (a: number, v: number) => { b.dir += clamp(Math.atan2(Math.sin(a - b.dir), Math.cos(a - b.dir)), -v * DT, v * DT); };
+    b.time -= DT; b.next -= DT; b.hit = Math.max(0, b.hit - DT);
+    const glide = (x: number, y: number, v: number) => { const g = Math.hypot(x - b.x, y - b.y), m = Math.min(g, v * DT); if (g > 0.05) { b.x = clamp(b.x + ((x - b.x) / g) * m, 1.5, this.size - 1.5); b.y = clamp(b.y + ((y - b.y) / g) * m, 1.5, this.size - 1.5); turn(Math.atan2(y - b.y, x - b.x), 2.6); } };
+    if (b.mode === "air") {
+      const c = this.standing().length ? this.center() : b, a = Math.atan2(b.y - c.y, b.x - c.x) + 0.6;
+      b.air = 1;
+      glide(c.x + Math.cos(a) * DRAGON.circle, c.y + Math.sin(a) * DRAGON.circle, DRAGON.fly * rage);
+      const up = this.standing();
+      if (b.next <= 0 && up.length) {
+        b.next = DRAGON.spit.every / rage;
+        // Zielt auf mehrere, ein Einschlag geht dorthin, wohin jemand gerade läuft
+        const n = Math.min(up.length, 1 + Math.floor(up.length / 2)), from = Math.floor(this.rand() * up.length);
+        for (let i = 0; i < n; i++) { const p = up[(from + i) % up.length]; this.aim(p.x + p.vx * 0.5, p.y + p.vy * 0.5, DRAGON.spit.radius, DRAGON.spit.windup + i * 0.25, DRAGON.spit.damage, true); }
+        this.ev("spit", b.x, b.y);
+      }
+      if (b.time <= 0 && prey) {
+        // Landeplatz neben der Gruppe, möglichst auf freiem Boden
+        let x = prey.x, y = prey.y;
+        for (let t = 0; t < 24; t++) { const w = this.rand() * 6.283, g = 2 + this.rand() * 2, tx = prey.x + Math.cos(w) * g, ty = prey.y + Math.sin(w) * g; if (this.free(tx, ty, 0.4, true)) { x = tx; y = ty; break; } }
+        b.hx = clamp(x, 3, this.size - 3); b.hy = clamp(y, 3, this.size - 3); b.mode = "land"; b.time = DRAGON.land;
+        this.aim(b.hx, b.hy, DRAGON.crash.radius, DRAGON.land, DRAGON.crash.damage, false);
+      }
+      return;
+    }
+    if (b.mode === "land") {
+      const g = Math.hypot(b.hx - b.x, b.hy - b.y);
+      glide(b.hx, b.hy, g / Math.max(DT, b.time)); b.air = Math.max(0, Math.min(1, b.time / DRAGON.land) ** 0.7);
+      if (b.time > 0) return;
+      b.x = b.hx; b.y = b.hy; b.air = 0; b.mode = "ground"; b.time = DRAGON.ground; b.next = 2.2; b.rest = 1; b.windup = 0;
+      this.trample(b, 2);
+      if (!b.calls) { b.calls = 1; this.tell("Er ist gelandet. Jetzt angreifen!", "gut"); }
+      return;
+    }
+    if (b.mode === "rise") { b.air = Math.min(1, 1 - b.time / DRAGON.rise); if (b.time <= 0) { b.mode = "air"; b.time = DRAGON.air / rage; b.next = 1.5; } return; }
+    if (b.mode === "breath") { if (b.next <= 0) { b.mode = "ground"; b.next = DRAGON.breath.every / rage; b.rest = 0.7; } return; }
+    // Am Boden
+    if (b.windup > 0) {
+      b.windup -= DT;
+      if (b.windup > 0) return;
+      b.rest = d.rest / rage; this.ev("bite", b.x, b.y, BEAST_KEYS.indexOf(b.kind));
+      for (const p of this.standing()) if (near(p, b) < d.reach + d.radius * 0.5 && Math.cos(Math.atan2(p.y - b.y, p.x - b.x) - b.dir) > 0.45) this.wound(p, d.damage);
+      return;
+    }
+    if (b.time <= 0) { b.mode = "rise"; b.time = DRAGON.rise; this.ev("roar", b.x, b.y); for (const p of this.standing()) if (near(p, b) < 3) this.slide(p, ((p.x - b.x) / (near(p, b) || 1)) * 0.6, ((p.y - b.y) / (near(p, b) || 1)) * 0.6, PLAYER.radius, false); return; }
+    if (b.rest > 0) { b.rest -= DT; if (prey) turn(Math.atan2(prey.y - b.y, prey.x - b.x), 1.2); return; }
+    if (!prey) return;
+    const to = Math.atan2(prey.y - b.y, prey.x - b.x), off = Math.cos(to - b.dir);
+    turn(to, 2.2);
+    if (b.next <= 0 && off > 0.85 && dist < 9) {
+      // Frostatem: drei Kreise hintereinander, wer seitlich steht, bleibt verschont
+      b.mode = "breath"; b.next = DRAGON.breath.windup + 0.35;
+      [[3.2, 1.2], [5.2, 1.6], [7.6, 2]].forEach(([g, r], i) => this.aim(b.x + Math.cos(b.dir) * g, b.y + Math.sin(b.dir) * g, r, DRAGON.breath.windup + i * 0.12, DRAGON.breath.damage / (i + 1) ** 0.3, true));
+      this.ev("inhale", b.x, b.y);
+      return;
+    }
+    if (dist < d.reach + 0.4) { if (off > 0.6) b.windup = d.windup / rage; return; }
+    this.trample(b, 1);
+    if (!this.go(b, b.dir, d.speed * rage, 0.38)) { const w = this.structures.find((q) => q.kind !== "fire" && near(q, b) < 2); if (w) { this.damageStructure(w.id, 80); b.rest = 0.6; } else this.go(b, b.dir + 1.4, d.speed, 0.38); }
+  }
+
   /** Abstand jeder Kachel zur Gruppe, für alle Tiere gemeinsam */
   private flow(): void {
     const f = this.field, q = this.queue, s = this.size;
@@ -583,6 +688,7 @@ export class Wilds {
     const d = BEASTS[b.kind];
     let prey: Player | null = null, dist = 1e9;
     for (const p of this.players) if (p.on && !p.down) { const q = near(p, b); if (q < dist) { dist = q; prey = p; } }
+    if (b.kind === "dragon") return this.dragon(b, prey, dist);
     if (dist > 30 && !b.raid) return; // schläft, solange niemand in der Nähe ist
     b.angry = Math.max(0, b.angry - DT); b.hit = Math.max(0, b.hit - DT); b.chargeCool -= DT;
     const boss = b.kind === "boss", r = Math.min(0.38, d.radius), rage = boss && b.hp < b.max / 2 ? 1.3 : 1;
@@ -698,10 +804,10 @@ export class Wilds {
   }
   snapshot() {
     return {
-      k: this.tick, day: this.day, clock: r2(this.clock), night: this.night, boss: this.phase === "boss", storm: this.storm > 0, over: this.over,
+      k: this.tick, day: this.day, clock: r2(this.clock), night: this.night, boss: this.finale, storm: this.storm > 0, over: this.over,
       stock: GOODS.map((g) => this.stock[g]), embers: this.embers, up: [this.up.blade, this.up.coat, this.up.bow], sight: this.sight(), seen: Math.round((this.seen / (this.size * this.size)) * 100),
       pl: this.players.filter((p) => p.on).map((p) => [p.id, r2(p.x), r2(p.y), r2(p.dir), Math.ceil(p.hp), Math.round(p.warm), Math.round(p.food), p.act, Math.ceil(p.down), r2(p.revive / PLAYER.revive)] as const),
-      be: this.beasts.filter((b) => this.visible(b)).map((b) => [b.id, BEAST_KEYS.indexOf(b.kind), r2(b.x), r2(b.y), r2(b.dir), r2(b.hp / b.max), b.windup > 0 || b.stomp <= -1 ? 1 : b.charge > 0 ? 2 : 0] as const),
+      be: this.beasts.filter((b) => b.kind === "dragon" || this.visible(b)).map((b) => [b.id, BEAST_KEYS.indexOf(b.kind), r2(b.x), r2(b.y), r2(b.dir), r2(b.hp / b.max), b.mode === "breath" ? 3 : b.windup > 0 || b.stomp <= -1 ? 1 : b.charge > 0 ? 2 : 0, r2(b.air)] as const),
       st: this.structures.map((s) => [s.id, BUILD_KEYS.indexOf(s.kind), s.x, s.y, r2(s.hp / BUILDS[s.kind].hp), Math.round(s.fuel)] as const),
       si: this.sites.map((s) => [Number(s.done), Number(s.known), r2(s.progress)] as const),
     };

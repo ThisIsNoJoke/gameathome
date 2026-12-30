@@ -79,10 +79,6 @@
       padding: 6px 12px; font-size: 1.05rem; font-weight: 800; color: #22d3ee;
       font-variant-numeric: tabular-nums; backdrop-filter: blur(4px);
     }
-    #hudRoom {
-      position: absolute; bottom: 10px; right: 14px; font-size: .75rem; letter-spacing: .1em;
-      color: #3a5378; pointer-events: none; display: none;
-    }
 
     .overlay {
       position: absolute; inset: 0; display: none; flex-direction: column;
@@ -101,8 +97,7 @@
     body.focus header:hover { opacity: 1; }
     body.focus .stage { border-radius: 8px; border-color: #1d2b45; }
     body.focus canvas { width: 100%; height: 100%; object-fit: contain; }
-    body.focus #hud, body.focus #hudRoom { display: flex; }
-    body.focus #hudRoom { display: block; }
+    body.focus #hud { display: flex; }
 
     @media (max-width: 780px) {
       main { flex-direction: column; }
@@ -115,7 +110,6 @@
 <body>
   <header>
     <h1>ORB RUSH</h1>
-    <span class="badge" id="roomCode">----</span>
     <span class="status"><span class="dot" id="dot"></span><span id="statusText">Verbinde…</span></span>
     <div class="meta"><span id="roundInfo">Runde 0</span><span class="timer" id="timer">01:00</span></div>
     <button id="focusToggle" type="button">Fokus (F)</button>
@@ -128,10 +122,9 @@
     <div class="stage">
       <canvas id="arena" width="1280" height="720"></canvas>
       <div id="hud"><div id="hudScores"></div><div id="hudTimer">01:00</div></div>
-      <div id="hudRoom"></div>
       <div class="overlay" id="overlay">
         <h2 id="overlayTitle">Warte auf Spieler…</h2>
-        <p id="overlayText">QR scannen oder /pad?room=XXXX öffnen</p>
+        <p id="overlayText">QR-Code scannen und mitspielen</p>
         <button class="big" id="newRound" type="button" hidden>Neue Runde starten</button>
       </div>
     </div>
@@ -160,7 +153,6 @@
     const el = (id) => document.getElementById(id);
     const PULSE_RADIUS = 100;
 
-    let roomCode = new URLSearchParams(location.search).get("room")?.toUpperCase() || "";
     let advertisedHost = location.host;
     let ws = null;
     let current = null;
@@ -175,11 +167,7 @@
     }
 
     function updateJoinInfo() {
-      if (!roomCode || roomCode === "----") return;
-      el("roomCode").textContent = roomCode;
-      el("hudRoom").textContent = `Raum ${roomCode}`;
-      const url = new URL(`${location.protocol}//${advertisedHost}/pad`);
-      url.searchParams.set("room", roomCode);
+      const url = new URL(`${location.protocol}//${advertisedHost}/join`);
       const input = el("joinUrl");
       if (document.activeElement !== input) input.value = url.toString();
       renderQR(input.value);
@@ -211,7 +199,6 @@
       clearTimeout(reconnectTimer);
       const proto = location.protocol === "https:" ? "wss:" : "ws:";
       const params = new URLSearchParams({ role: "screen" });
-      if (roomCode) params.set("room", roomCode);
       ws = new WebSocket(`${proto}//${location.host}/ws?${params}`);
       setStatus("Verbinde…", false);
 
@@ -220,10 +207,6 @@
       ws.addEventListener("message", (ev) => {
         const msg = JSON.parse(ev.data);
         if (msg.type === "join") {
-          roomCode = msg.room;
-          const u = new URL(location.href);
-          u.searchParams.set("room", roomCode);
-          history.replaceState(null, "", u);
           updateJoinInfo();
         } else if (msg.type === "state") {
           prev = new Map();
@@ -364,14 +347,6 @@
         ctx.font = "14px system-ui, sans-serif";
         ctx.textBaseline = "top";
         ctx.fillText(escapeHtml(p.name), x, y + 30);
-      }
-
-      if (roomCode && roomCode !== "----" && !document.body.classList.contains("focus")) {
-        ctx.fillStyle = "#3a5378";
-        ctx.font = "bold 20px system-ui, sans-serif";
-        ctx.textAlign = "right";
-        ctx.textBaseline = "top";
-        ctx.fillText(roomCode, w - 20, 16);
       }
 
       requestAnimationFrame(draw);

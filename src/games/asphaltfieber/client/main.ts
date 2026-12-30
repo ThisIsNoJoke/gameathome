@@ -7,7 +7,7 @@ import { COUNTDOWN, type Intro, type Snap } from "../race";
 import { clamp, getTrack, TRACKS } from "../track";
 import { Sound } from "./audio";
 import { PAINT } from "./car";
-import { Drive } from "./drive";
+import { Drive, Feed } from "./drive";
 import { CAMS, type Level, Stage } from "./stage";
 import { Tv } from "./tv";
 
@@ -16,23 +16,25 @@ const store = { get: (k: string) => { try { return localStorage.getItem(`af-${k}
 const random = (n: number, abc: string) => Array.from({ length: n }, () => abc[Math.floor(Math.random() * abc.length)]).join("");
 const buzz = (ms: number | number[]) => { try { if (!watch) navigator.vibrate?.(ms); } catch { /* iPhone */ } };
 const fmt = (s: number, d = 2) => (s ? `${Math.floor(s / 60)}:${(s % 60).toFixed(d).padStart(d + 3, "0")}` : "–");
-const ABC = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789", LEVELS = ["", "leicht", "mittel", "schwer"];
+const LEVELS = ["", "leicht", "mittel", "schwer"];
 
 const q = new URLSearchParams(location.search), watch = q.get("watch") === "1", touch = matchMedia("(pointer: coarse)").matches;
 const own = q.get("pid") ?? q.get("partyPid") ?? store.get("pid") ?? random(14, "abcdefghijkmnpqrstuvwxyz23456789"); if (!q.has("pid") && !q.has("partyPid")) store.set("pid", own);
 const pid = watch ? "tv" + random(10, "abcdefghijkmnpqrstuvwxyz") : own;
-let name = (q.get("name") ?? store.get("name") ?? "").slice(0, 14), room = (q.get("room") ?? "").toUpperCase();
+let name = (q.get("name") ?? store.get("name") ?? "").slice(0, 14);
 
+const strong = !touch || (devicePixelRatio >= 2.5 && (/iPhone|iPad/.test(navigator.userAgent) || (navigator.hardwareConcurrency ?? 4) >= 8));
 /** Einstellungen dieses Geräts */
 const PREFS = {
   hilfe: { label: "Fahrhilfe", values: ["viel", "etwas", "keine"], std: "etwas", hint: "Viel: das Auto lenkt und bremst mit. Etwas: es hält die Spur und bremst, wenn du zu schnell bist." },
   gas: { label: "Gas", values: ["automatisch", "selbst"], std: "automatisch", hint: "" },
   lenkung: { label: "Lenkung", values: ["ruhig", "normal", "direkt"], std: "normal", hint: "" },
   kamera: { label: "Kamera", values: [...CAMS] as string[], std: "Verfolger", hint: "" },
-  grafik: { label: "Grafik", values: ["sparsam", "mittel", "hoch", "ultra"], std: !touch || (devicePixelRatio >= 2.5 && (/iPhone|iPad/.test(navigator.userAgent) || (navigator.hardwareConcurrency ?? 4) >= 8)) ? "ultra" : "hoch", hint: "Wird es zu langsam, rechnet das Spiel von selbst mit weniger Bildpunkten." },
+  grafik: { label: "Grafik", values: ["sparsam", "mittel", "hoch", "ultra"], std: strong ? "ultra" : "hoch", hint: "Wird es zu langsam, rechnet das Spiel von selbst mit weniger Bildpunkten. Eine selbst gewählte Stufe bleibt." },
 };
 type Pref = keyof typeof PREFS;
-const pref = (k: Pref) => { const v = store.get(k), p = PREFS[k]; return v && p.values.includes(v) ? v : p.std; };
+// „grafik“ hieß früher auch die selbsttätig gesenkte Stufe; „stufe“ hat nur ein Mensch gewählt, „auto“ das Spiel gesenkt
+const pref = (k: Pref) => { const p = PREFS[k], v = [k === "grafik" ? store.get("stufe") : store.get(k), k === "grafik" ? store.get("auto") : null].find((x) => x && p.values.includes(x)); return v ?? p.std; };
 
 document.body.classList.toggle("tv", watch);
 document.body.innerHTML = `<canvas id="view"></canvas><div id="hud" hidden>
@@ -49,17 +51,17 @@ if (watch) tv = new Tv(canvas, $("#tower"), $("#feed"));
 else try { stage = new Stage(canvas, pref("grafik") as Level); } catch { broken = "Dieser Browser kann kein WebGL. Bitte Chrome oder Safari in aktueller Fassung nutzen."; }
 
 let ws: WebSocket | null = null, lobby: LobbyMsg | null = null, intro: Intro | null = null, drive: Drive | null = null, snap: Snap | null = null, joinUrl = "", ended = false, loading = false, scene = "", shown: Drive | null = null;
-const send = (m: object) => { if (ws?.readyState === 1) ws.send(JSON.stringify(m)); };
+const feed = new Feed(), send = (m: object) => { if (ws?.readyState === 1) ws.send(JSON.stringify(m)); };
 
 // ---------- Verbindung ----------
 function connect(): void {
-  ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/asphaltfieber?${new URLSearchParams({ room, pid, name, ...(watch ? { watch: "1" } : {}) })}`);
+  ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/asphaltfieber?${new URLSearchParams({ pid, name, ...(watch ? { watch: "1" } : {}) })}`);
   ws.onopen = () => { $("#net").hidden = true; };
   ws.onmessage = (e) => {
     const m = JSON.parse(e.data as string);
-    if (m.t === "lobby") { lobby = m as LobbyMsg; if (!lobby.running) { drive = null; snap = null; intro = null; tv?.stop(); } prepare(); show(); }
-    else if (m.t === "start") { intro = m as Intro; snap = null; ended = false; say(""); tv?.start(intro); if (stage) { drive = new Drive(getTrack(intro.track), lobby!.you, intro.seats.length, send); lastHud = ""; miniPath = null; } prepare(); show(); }
-    else if (m.t === "s") { snap = m as Snap; tv?.snap(snap); if (drive) { drive.snap(snap); events(snap); } if (snap.over !== ended) { ended = snap.over; setTimeout(show, 1800); } }
+    if (m.t === "lobby") { lobby = m as LobbyMsg; if (!lobby.running) { feed.reset(); drive = null; snap = null; intro = null; tv?.stop(); } prepare(); show(); }
+    else if (m.t === "start") { intro = m as Intro; feed.reset(); snap = null; ended = false; say(""); tv?.start(intro); if (stage) { drive = new Drive(getTrack(intro.track), lobby!.you, intro.seats.length, send); lastHud = ""; miniPath = null; } prepare(); show(); }
+    else { const s = feed.take(m); if (!s) return; snap = s; tv?.snap(snap); if (drive) { drive.snap(snap); events(snap); } if (snap.over !== ended) { ended = snap.over; setTimeout(show, 1800); } }
   };
   ws.onclose = () => { $("#net").hidden = false; setTimeout(connect, 1000); };
 }
@@ -77,10 +79,10 @@ function prepare(): void {
 }
 const start = (id: string): number[] => { const t = getTrack(id), i = t.n - 4; return [t.x[i] - Math.cos(t.h[i]) * -2.7, t.z[i] + Math.sin(t.h[i]) * -2.7, t.h[i], 0, 0, 0, 0, i, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0]; };
 function busy(): void { let b = $("#busy"); if (!loading) return b?.remove(); if (!b) { b = document.createElement("div"); b.id = "busy"; b.className = "busy"; document.body.append(b); } b.textContent = "Strecke wird geladen …"; }
-function enter(code: string): void {
-  room = code; const u = new URL(location.href); u.searchParams.set("room", room); if (name) { u.searchParams.set("name", name); store.set("name", name); } history.replaceState(null, "", u);
+function enter(): void {
+  const u = new URL(location.href); if (name) { u.searchParams.set("name", name); store.set("name", name); } history.replaceState(null, "", u);
   ui.innerHTML = `<section class="door"><p>Verbinde …</p></section>`;
-  void fetch("/api/info").then((r) => r.json()).then((i: { advertisedHost?: string }) => { const local = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(location.hostname); joinUrl = `${location.protocol}//${local && i.advertisedHost ? i.advertisedHost : location.host}/g/asphaltfieber/?room=${room}`; show(); }).catch(() => {});
+  void fetch("/api/info").then((r) => r.json()).then((i: { advertisedHost?: string }) => { const local = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(location.hostname); joinUrl = `${location.protocol}//${local && i.advertisedHost ? i.advertisedHost : location.host}/join`; show(); }).catch(() => {});
   connect();
 }
 
@@ -89,17 +91,15 @@ const chip = (c: number) => `<span class="chip" style="--c:${PAINT[c % 8].a}"></
 const prefs = () => `<div class="two">${(Object.keys(PREFS) as Pref[]).map((k) => `<fieldset><legend>${PREFS[k].label}</legend><div class="pick">${PREFS[k].values.map((v) => `<button data-pref="${k}" data-v="${v}" aria-pressed="${pref(k) === v}">${v[0].toUpperCase() + v.slice(1)}</button>`).join("")}</div>${PREFS[k].hint ? `<small>${PREFS[k].hint}</small>` : ""}</fieldset>`).join("")}</div>`;
 const readName = () => { name = ($<HTMLInputElement>("#name")?.value ?? name).trim().slice(0, 14); };
 function door(): void {
-  ui.innerHTML = `<section class="door"><h1>Asphaltfieber</h1><label>Dein Name<input id="name" maxlength="14" autocomplete="nickname" value="${esc(name)}"></label><button class="go" data-do="${room ? "join" : "new"}">${room ? `Raum ${esc(room)} betreten` : "Neue Runde"}</button>
-    ${room ? "" : `<form id="code"><label>Raumcode<input name="c" maxlength="4" autocapitalize="characters" autocomplete="off"></label><button>Beitreten</button></form>`}<a href="/">Zur Startseite</a></section>`;
-  $("#code")?.addEventListener("submit", (e) => { e.preventDefault(); const c = String(new FormData(e.target as HTMLFormElement).get("c")).toUpperCase(); if (/^[A-Z0-9]{4}$/.test(c)) { readName(); enter(c); } });
+  ui.innerHTML = `<section class="door"><h1>Asphaltfieber</h1><label>Dein Name<input id="name" maxlength="14" autocomplete="nickname" value="${esc(name)}"></label><button class="go" data-do="join">Mitfahren</button><a href="/">Zur Startseite</a></section>`;
 }
 let qr = "";
 function makeQr(): string { if (!qr && joinUrl && "qrcode" in window) { const c = (window as any).qrcode(0, "M"); c.addData(joinUrl); c.make(); qr = c.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); } return qr; }
 function lobbyView(l: LobbyMsg): void {
   const boss = l.seats.find((s) => !s.bot && s.on), t = TRACKS.find((x) => x.id === l.settings.track)!;
-  if (watch) { ui.innerHTML = `<section class="tvlobby"><div><h1>Asphalt&shy;fieber</h1><p class="soft">Gefahren wird auf dem Handy. Hier läuft das Rennen von oben.</p></div><ol>${l.seats.map((s) => `<li>${chip(s.color)}<span class="who">${esc(s.name)}</span></li>`).join("")}</ol><div><h2>${esc(t.name)}</h2><p class="soft">${esc(t.text)}, ${(getTrack(t.id).length / 1000).toFixed(1).replace(".", ",")} km, ${l.settings.laps} ${l.settings.laps === "1" ? "Runde" : "Runden"}</p></div><div class="qr">${makeQr()}<p>Scannen und mitfahren<br><span class="soft">Raum ${esc(l.code)}${boss ? `, ${esc(boss.name)} startet` : ""}</span></p></div></section>`; return; }
+  if (watch) { ui.innerHTML = `<section class="tvlobby"><div><h1>Asphalt&shy;fieber</h1><p class="soft">Gefahren wird auf dem Handy. Hier läuft das Rennen von oben.</p></div><ol>${l.seats.map((s) => `<li>${chip(s.color)}<span class="who">${esc(s.name)}</span></li>`).join("")}</ol><div><h2>${esc(t.name)}</h2><p class="soft">${esc(t.text)}, ${(getTrack(t.id).length / 1000).toFixed(1).replace(".", ",")} km, ${l.settings.laps} ${l.settings.laps === "1" ? "Runde" : "Runden"}</p></div><div class="qr">${makeQr()}<p>Scannen und mitfahren${boss ? `<br><span class="soft">${esc(boss.name)} startet</span>` : ""}</p></div></section>`; return; }
   const me = l.seats[l.you], old = ui.querySelector(".scroll"), top = old?.scrollTop ?? 0, open = [...ui.querySelectorAll("details")].map((d) => d.open);
-  ui.innerHTML = `${me ? `<div class="mine"><button class="chip" data-do="color" style="--c:${PAINT[me.color].a}" aria-label="Andere Farbe">↻</button><span style="text-shadow:0 1px 4px #000">${PAINT[me.color].name}</span></div>` : ""}<section class="lobby"><div class="scroll"><header><h1>Asphaltfieber</h1><span class="code soft">Raum <b>${esc(l.code)}</b></span></header>
+  ui.innerHTML = `${me ? `<div class="mine"><button class="chip" data-do="color" style="--c:${PAINT[me.color].a}" aria-label="Andere Farbe">↻</button><span style="text-shadow:0 1px 4px #000">${PAINT[me.color].name}</span></div>` : ""}<section class="lobby"><div class="scroll"><header><h1>Asphaltfieber</h1></header>
     ${broken ? `<p>${broken}</p>` : ""}${l.options.map((o) => `<fieldset${l.boss ? "" : " disabled"}><legend>${esc(o.label)}</legend><div class="pick">${o.values.map((v) => `<button data-do="set" data-key="${o.key}" data-v="${v.v}" aria-pressed="${l.settings[o.key] === v.v}">${esc(v.label)}</button>`).join("")}</div>${o.key === "track" ? `<small>${esc(t.text)}, ${(getTrack(t.id).length / 1000).toFixed(1).replace(".", ",")} km</small>` : ""}</fieldset>`).join("")}
     <div><h2>Am Start: ${l.seats.length} von ${l.max}</h2></div><ul class="seats">${l.seats.map((s, i) => `<li class="${i === l.you ? "me" : ""} ${s.on ? "" : "off"}">${chip(s.color)}<span class="who">${esc(s.name)}</span>${s.bot ? (l.boss ? `<button data-do="bot" data-i="${i}" aria-label="Stärke ändern">${LEVELS[s.bot]}</button>` : `<small>${LEVELS[s.bot]}</small>`) : ""}${l.boss && i !== l.you ? `<button data-do="kick" data-i="${i}" aria-label="${esc(s.name)} entfernen">×</button>` : ""}</li>`).join("")}</ul>${l.boss && l.seats.length < l.max ? `<button class="add" data-do="bot+">+ Computerfahrer</button>` : ""}
     <details><summary>Meine Einstellungen</summary>${prefs()}</details>
@@ -120,7 +120,7 @@ function show(): void {
     ${l.boss ? `<div class="btns"><button class="go" data-do="again">Noch ein Rennen</button><button data-do="lobby">Strecke wechseln</button></div>` : `<p class="soft">Gleich geht es weiter.</p>`}</section>`;
 }
 function openMenu(): void {
-  menu.innerHTML = `<h2>Menü</h2>${prefs()}<div class="btns"><button data-do="mute">Ton ${sound.on ? "ausschalten" : "einschalten"}</button>${document.fullscreenEnabled ? `<button data-do="full">Vollbild</button>` : ""}${lobby?.boss ? `<button data-do="lobby">Rennen abbrechen</button>` : ""}<a href="/" style="align-self:center">Spiel verlassen</a></div><small>${stage ? `${Math.round(stage.fps)} Bilder pro Sekunde, ${stage.renderer.domElement.width} × ${stage.renderer.domElement.height} Bildpunkte` : ""}</small><button data-do="close" class="go">Weiterfahren</button>`;
+  menu.innerHTML = `<h2>Menü</h2>${prefs()}<div class="btns"><button data-do="mute">Ton ${sound.on ? "ausschalten" : "einschalten"}</button>${document.fullscreenEnabled ? `<button data-do="full">Vollbild</button>` : ""}${lobby?.boss ? `<button data-do="lobby">Rennen abbrechen</button>` : ""}<a href="/" style="align-self:center">Spiel verlassen</a></div><small>${stage ? `${Math.round(stage.fps)} Bilder pro Sekunde, ${stage.renderer.domElement.width} × ${stage.renderer.domElement.height} Bildpunkte, Stufe ${stage.level}<br>${esc(stage.gpu)}${stage.note ? `<br>${esc(stage.note)}` : ""}` : ""}</small><button data-do="close" class="go">Weiterfahren</button>`;
   if (!menu.open) menu.showModal();
 }
 document.addEventListener("click", (e) => {
@@ -128,11 +128,11 @@ document.addEventListener("click", (e) => {
   const el = (e.target as Element).closest<HTMLElement>("[data-do],[data-pref],#menuBtn"); if (!el) return; const d = el.dataset;
   if (el.id === "menuBtn") return openMenu();
   if (d.pref) {
-    store.set(d.pref, d.v!); if (stage && d.pref === "grafik") { stage.setLevel(d.v as Level); prepare(); } if (stage && d.pref === "kamera") stage.cam3 = CAMS.indexOf(d.v as (typeof CAMS)[number]);
+    store.set(d.pref === "grafik" ? "stufe" : d.pref, d.v!); if (stage && d.pref === "grafik") { stage.pinned = true; stage.setLevel(d.v as Level); prepare(); } if (stage && d.pref === "kamera") stage.cam3 = CAMS.indexOf(d.v as (typeof CAMS)[number]);
     if (menu.open) { openMenu(); show(); } else show(); return;
   }
   switch (d.do) {
-    case "new": case "join": readName(); return enter(d.do === "join" ? room : random(4, ABC));
+    case "join": readName(); return enter();
     case "mute": sound.set(!sound.on); return openMenu();
     case "full": void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}); return menu.close();
     case "close": return menu.close();
@@ -218,10 +218,15 @@ function loop(now: number): void {
   const intro3 = d.time < -5 ? clamp((d.time + COUNTDOWN) / 2, 0, 1) : null, done = !!snap?.c[d.you]?.[15];
   stage.frame(d, dt, intro3 ?? (done ? 0.5 + 0.45 * Math.sin(turn * 0.3) : null), lamps(d.time)); if (snap) updateHud(now, d, snap); hear(d);
 }
-if (stage) stage.onDrop = (now) => { store.set("grafik", now); scene = scene.replace(/\|(hoch|ultra)\|/, `|${now}|`); };
-// Dem Handy ist der Grafikspeicher ausgegangen: eine Stufe tiefer neu laden, der Server hält den Platz frei
-canvas.addEventListener("webglcontextlost", (e) => { if (!stage) return; e.preventDefault(); const v = PREFS.grafik.values; store.set("grafik", v[Math.max(0, v.indexOf(stage.level) - 1)]); setTimeout(() => location.reload(), 300); });
+if (stage) stage.pinned = !!store.get("stufe");
+if (stage) stage.onDrop = (now) => { if (store.get("stufe")) store.set("stufe", now); else store.set("auto", now); scene = scene.replace(/\|(mittel|hoch|ultra)\|/, `|${now}|`); };
+// Dem Handy ist der Grafikspeicher ausgegangen: eine Stufe tiefer neu laden, der Server hält den Platz frei.
+// Im Hintergrund nimmt Android das Bild auch ohne Not weg: dann in derselben Stufe weiter. Ganz unten nicht endlos neu laden
+canvas.addEventListener("webglcontextlost", (e) => { if (!stage) return; e.preventDefault(); const v = PREFS.grafik.values, i = v.indexOf(stage.level), again = () => setTimeout(() => location.reload(), 300);
+  if (document.hidden) return document.addEventListener("visibilitychange", again, { once: true });
+  if (!i) { broken = "Der Grafikchip ist ausgestiegen. Bitte andere Tabs schließen und die Seite neu laden."; loading = false; stage = null; busy(); return show(); }
+  store.set(store.get("stufe") ? "stufe" : "auto", v[i - 1]); again(); });
 if (stage) stage.cam3 = Math.max(0, CAMS.indexOf(pref("kamera") as (typeof CAMS)[number]));
 requestAnimationFrame(loop);
 (window as any).af = { ctl, send, get drive() { return drive; }, get lobby() { return lobby; }, get snap() { return snap; }, get stage() { return stage; }, get loading() { return loading; } };
-if (/^[A-Z0-9]{4}$/.test(room) && (watch || name)) enter(room); else { if (!/^[A-Z0-9]{4}$/.test(room)) room = ""; watch ? enter(random(4, ABC)) : door(); }
+if (watch || name) enter(); else door();

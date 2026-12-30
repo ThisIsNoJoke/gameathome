@@ -27,6 +27,7 @@ type State = {
   revealUntil: number;
   game: Entry | null;
   tie: boolean;
+  /** Nur intern: Jede Runde beginnt frisch, zu sehen bekommt das niemand */
   room: string;
   dirty: boolean;
 };
@@ -45,9 +46,9 @@ export class Session {
     return Array.from({ length: 4 }, () => LETTERS[Math.floor(this.random() * LETTERS.length)]).join("");
   }
 
-  /** Läuft dieses Spiel gerade in diesem Raum? Alles andere sind alte oder fremde Links */
-  running(id: string, room: string | null): boolean {
-    return this.s.phase === "playing" && this.s.game?.id === id && this.s.room === room?.toUpperCase();
+  /** Kennung der laufenden Runde, falls gerade dieses Spiel läuft. Einen anderen Raum gibt es nicht */
+  round(id: string): string | null {
+    return this.s.phase === "playing" && this.s.game?.id === id ? this.s.room : null;
   }
 
   join(conn: Conn): void {

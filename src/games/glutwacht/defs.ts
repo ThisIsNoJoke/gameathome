@@ -45,7 +45,7 @@ export const NODES = [
   { good: "stone" as Good, amount: 6, verb: "Stein brechen" },
 ];
 
-export type BeastKind = "hare" | "deer" | "wolf" | "boar" | "bear" | "boss";
+export type BeastKind = "hare" | "deer" | "wolf" | "boar" | "bear" | "boss" | "dragon";
 export type BeastDef = { hp: number; speed: number; damage: number; reach: number; windup: number; rest: number; radius: number; shy: boolean; notice: number; loot: Cost; name: string };
 export const BEASTS: Record<BeastKind, BeastDef> = {
   hare: { hp: 8, speed: 3.6, damage: 0, reach: 0, windup: 0, rest: 0, radius: 0.2, shy: true, notice: 3.5, loot: { food: 2 }, name: "Hase" },
@@ -53,10 +53,18 @@ export const BEASTS: Record<BeastKind, BeastDef> = {
   wolf: { hp: 34, speed: 3.5, damage: 8, reach: 1.15, windup: 0.3, rest: 0.9, radius: 0.35, shy: false, notice: 7.5, loot: { fur: 1 }, name: "Wolf" },
   boar: { hp: 75, speed: 3, damage: 15, reach: 1.25, windup: 0.5, rest: 1.2, radius: 0.45, shy: false, notice: 5, loot: { food: 3, fur: 1 }, name: "Keiler" },
   bear: { hp: 190, speed: 2.8, damage: 22, reach: 1.7, windup: 0.65, rest: 1.3, radius: 0.65, shy: false, notice: 6, loot: { food: 5, fur: 4 }, name: "Bär" },
-  boss: { hp: 1300, speed: 2.7, damage: 26, reach: 2.3, windup: 0.8, rest: 1.2, radius: 1.1, shy: false, notice: 99, loot: {}, name: "Der Urbär" },
+  boss: { hp: 850, speed: 2.7, damage: 26, reach: 2.3, windup: 0.8, rest: 1.2, radius: 1.1, shy: false, notice: 99, loot: {}, name: "Der Urbär" },
+  dragon: { hp: 1400, speed: 1.9, damage: 24, reach: 2.9, windup: 0.75, rest: 1.1, radius: 1.3, shy: false, notice: 99, loot: {}, name: "Rauhgrimm, der Frostdrache" },
 };
 export const BEAST_KEYS = Object.keys(BEASTS) as BeastKind[];
 export const STOMP = { radius: 3.6, damage: 30, windup: 1.3, every: 7 };
+
+/** Finale: kreist und speit Frost von oben, landet dann für eine Weile. Nur am Boden erreichen ihn Klingen. Zeiten in Sekunden */
+export const DRAGON = {
+  /** Pause nach dem Urbären */ after: 12, air: 13, ground: 17, land: 1.7, rise: 1.3, fly: 6.5, circle: 7.5,
+  spit: { every: 3.4, windup: 1.5, radius: 1.9, damage: 20 }, breath: { every: 5.5, windup: 1.25, damage: 24 }, crash: { radius: 2.8, damage: 22 },
+  /** Frost kühlt aus und drückt getroffene Feuer */ chill: 28, douse: 18,
+};
 
 export type Build = "fire" | "wall" | "tower";
 export const BUILDS: Record<Build, { name: string; text: string; cost: Cost; hp: number }> = {

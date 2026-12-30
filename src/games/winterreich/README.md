@@ -5,13 +5,13 @@ Aufbau-Strategie für 1 bis 6 Spieler. Jedes Handy ist ein vollwertiger Spieler,
 ## Spielen
 
 1. Auf dem Host-Handy (Termux): `bun run start`, dann `http://localhost:3000` öffnen und „Winterreich“ wählen.
-2. „Neue Runde mit anderen“. Die anderen scannen den QR-Code im selben WLAN oder Hotspot.
+2. „Mit den anderen spielen“. Die anderen scannen den QR-Code im selben WLAN oder Hotspot.
 3. Computergegner und Teams einstellen, starten.
 
 Computergegner gibt es in sechs Stärken, Antippen schaltet weiter: Kinderleicht (baut keine Truppen, greift nie an), Sehr leicht, Leicht
 (Vorgabe), Mittel, Schwer, Extrem. Die Werte stehen oben in `ai.ts`.
 
-Fernseher: im Browser `http://<handy-ip>:3000/g/winterreich/?room=CODE&watch=1`.
+Fernseher: im Browser `http://<handy-ip>:3000/g/winterreich/?watch=1`.
 
 Er zeigt zuerst nur Eckdaten je Spieler: Zeitalter, Einwohner, Gesammeltes, Besiegte und wer schon wen gefunden hat.
 Sobald jeder Mensch alle Gegner entdeckt hat, erscheint eine gezeichnete Karte mit Dörfern und Truppenbewegungen.

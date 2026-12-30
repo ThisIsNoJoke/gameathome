@@ -37,7 +37,8 @@ public/games/<id>/index.html    Seite, lädt app.js
 public/games/<id>/app.js        gebaut, nie von Hand ändern
 ```
 
-- Seite: `/g/<id>/`, WebSocket: `/ws/<id>?room=ABCD&pid=...&name=...&watch=1`
+- Seite: `/g/<id>/`, WebSocket: `/ws/<id>?pid=...&name=...&watch=1`
+- **Es gibt nur eine Runde am Server.** Den Raum vergibt der Server (`conn.room`), Spiele erzeugen, zeigen und verlinken keine Raumcodes. QR-Codes und Links für Mitspieler zeigen auf `/join`.
 - `send()` und `message()` können Text oder Binärdaten. Das Nachrichtenformat bestimmt jedes Spiel selbst.
 - Ein Spiel importiert **nie** aus dem Ordner des anderen Spiels. Lieber etwas doppelt haben.
 - `/api/info` liefert die LAN-Adresse des Hosts, `/tv/qrcode.js` erzeugt QR-Codes. Beides darf jeder nutzen.

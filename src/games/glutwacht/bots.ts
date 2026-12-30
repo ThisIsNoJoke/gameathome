@@ -56,9 +56,10 @@ export class Troop {
     const w = this.w;
     let tx = p.x, ty = p.y, a = false, b = w.up.bow > 0;
     const foe = w.beasts.filter((q) => !BEASTS[q.kind].shy).map((q) => ({ q, d: Math.hypot(q.x - p.x, q.y - p.y) })).sort((x, y) => x.d - y.d)[0];
-    const down = w.players.find((q) => q.on && q.down > 0 && Math.hypot(q.x - p.x, q.y - p.y) < 12), t = w.target(p);
-    if (foe && foe.q.stomp < 0 && foe.d < 4.4) { tx = p.x * 2 - foe.q.x; ty = p.y * 2 - foe.q.y; }
-    else if (foe && foe.d < 6) { tx = foe.q.x; ty = foe.q.y; a = foe.d < PLAYER.reach + 1; if (foe.d < PLAYER.reach) { tx = p.x; ty = p.y; } }
+    const down = w.players.find((q) => q.on && q.down > 0 && Math.hypot(q.x - p.x, q.y - p.y) < 12), t = w.target(p), blast = w.blasts.find((q) => Math.hypot(q.x - p.x, q.y - p.y) < q.r + 0.5);
+    if (blast) { tx = p.x * 2 - blast.x + 0.01; ty = p.y * 2 - blast.y; }
+    else if (foe && foe.q.stomp < 0 && foe.d < 4.4) { tx = p.x * 2 - foe.q.x; ty = p.y * 2 - foe.q.y; }
+    else if (foe && foe.d < 6 && foe.q.air < 0.35) { tx = foe.q.x; ty = foe.q.y; a = foe.d < PLAYER.reach + 1; if (foe.d < PLAYER.reach) { tx = p.x; ty = p.y; } }
     else if (down) { tx = down.x; ty = down.y; a = true; if (t?.k === "ally") { tx = p.x; ty = p.y; } }
     else if (t && (t.k !== "node" || w.stock.wood < 60) && !(t.k === "site" && w.verb(p).startsWith("Braucht"))) a = true;
     else if (p === lead) {

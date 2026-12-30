@@ -2,7 +2,7 @@
 import { expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { Troop } from "../src/games/glutwacht/bots";
-import { BEACON, BEASTS, DAY, FIRE, LEASH, SIZES, type Size } from "../src/games/glutwacht/defs";
+import { BEACON, BEASTS, DAY, DRAGON, FIRE, LEASH, SIZES, type Size } from "../src/games/glutwacht/defs";
 import { Wilds } from "../src/games/glutwacht/engine";
 import { Rooms, type HandMsg, type LobbyMsg, type StateMsg } from "../src/games/glutwacht/host";
 import { generateMap } from "../src/games/glutwacht/map";
@@ -130,7 +130,7 @@ test("Bauen und Verbessern prüfen Vorrat, Platz und Feuer; Palisaden halten nur
   expect(w.upgrade(p.pid, "blade")).toBe("Nur an einem Feuer");
 });
 
-test("Alle Leuchtfeuer wecken den Urbären, sein Tod ist der Sieg", () => {
+test("Alle Leuchtfeuer wecken den Urbären, nach ihm kommt der Drache, sein Tod ist der Sieg", () => {
   const w = calm(), p = w.players[0];
   for (const s of w.beacons) {
     w.stock.wood = w.stock.stone = 99;
@@ -144,8 +144,34 @@ test("Alle Leuchtfeuer wecken den Urbären, sein Tod ist der Sieg", () => {
   const boss = w.beasts.find((b) => b.kind === "boss")!;
   expect(boss.hp).toBeGreaterThan(BEASTS.boss.hp * 0.5);
   boss.hp = 1;
-  for (let i = 0; i < 400 && !w.over; i++) { p.hp = 100; p.x = boss.x + 1.5; p.y = boss.y; w.input(p.pid, { a: true }); w.step(); }
+  for (let i = 0; i < 400 && w.finale === 1; i++) { p.hp = 100; p.x = boss.x + 1.5; p.y = boss.y; w.input(p.pid, { a: true }); w.step(); }
+  expect(w.over).toBe("");
+  expect(w.finale).toBe(2);
+  run(w, DRAGON.after + 0.5, () => { p.hp = 100; w.input(p.pid, {}); });
+  const dragon = w.beasts.find((b) => b.kind === "dragon")!;
+  expect(dragon.air).toBe(1);
+  // In der Luft kommt keine Klinge heran
+  p.x = dragon.x; p.y = dragon.y;
+  expect(w.target(p)?.k).not.toBe("beast");
+  for (let i = 0; i < 20 * 40 && dragon.mode !== "ground"; i++) { p.hp = 100; w.step(); }
+  expect(dragon.air).toBe(0);
+  p.x = dragon.x + 1.5; p.y = dragon.y; dragon.hp = 1; dragon.windup = 0;
+  for (let i = 0; i < 60 && !w.over; i++) { p.hp = 100; w.input(p.pid, { a: true }); w.step(); }
   expect(w.over).toBe("won");
+});
+
+test("Drachenfrost: wer im Kreis steht, wird getroffen und kalt, wer ausweicht nicht", () => {
+  const w = calm(2), [a, b] = w.players;
+  w.structures.length = 0;
+  a.x = w.size / 2; a.y = w.size / 2; b.x = a.x + 4; b.y = a.y;
+  w.blasts.push({ x: a.x, y: a.y, r: 1.9, t: 0.5, dmg: 20, frost: true });
+  run(w, 0.4);
+  expect(a.hp).toBeGreaterThan(99);
+  run(w, 0.3);
+  expect(a.hp).toBeLessThan(90);
+  expect(a.warm).toBeLessThan(80);
+  expect(b.hp).toBeGreaterThan(99);
+  expect(w.blasts.length).toBe(0);
 });
 
 test("Nachts greifen Rudel an, und eine ganze Partie ist zu viert und allein zu schaffen", () => {
