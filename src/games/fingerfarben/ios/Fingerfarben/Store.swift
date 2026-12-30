@@ -1,3 +1,5 @@
+// Nur in der Fassung mit Käufen (Schalter SHOP, siehe README)
+#if SHOP
 import StoreKit
 import UIKit
 
@@ -65,3 +67,4 @@ final class Store {
         return true
     }
 }
+#endif

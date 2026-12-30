@@ -11,6 +11,7 @@ import { openSheets } from "../packs";
 import { counted, gate, guide, note } from "./parents";
 import { PICTURES } from "./pictures";
 import { shop } from "./shop";
+import { NAME, say, sheetName, texture } from "./words";
 import * as sound from "./sound";
 import { tileFor } from "./textures";
 
@@ -41,12 +42,12 @@ const pid = watch ? "tv" + random(10) : own;
 const app = document.createElement("div");
 app.id = "app";
 app.innerHTML = `
-  <nav id="inks" aria-label="Farben">${[...COLORS.map((_, i) => i), RAINBOW, MIXED].map((c) => `<button data-color="${c}" aria-label="${c === RAINBOW ? "Regenbogen" : c === MIXED ? "Jeder Finger eine andere Farbe" : `Farbe ${c + 1}`}" style="${c < RAINBOW ? `background:${COLORS[c]}` : ""}"></button>`).join("")}
-    <button data-free="0" class="tool" aria-label="In den Formen malen">${ICON.inside}</button><button data-free="1" class="tool" aria-label="Frei über alles malen">${ICON.across}</button>
-    <button data-sheets class="tool" aria-label="Bild aussuchen">${ICON.sheets}</button><button data-lock class="tool" aria-label="Für Erwachsene: gedrückt halten">${ICON.lock}</button></nav>
+  <nav id="inks" aria-label="${say("Farben", "Colors")}">${[...COLORS.map((_, i) => i), RAINBOW, MIXED].map((c) => `<button data-color="${c}" aria-label="${c === RAINBOW ? say("Regenbogen", "Rainbow") : c === MIXED ? say("Jeder Finger eine andere Farbe", "A different color for every finger") : `${say("Farbe", "Color")} ${c + 1}`}" style="${c < RAINBOW ? `background:${COLORS[c]}` : ""}"></button>`).join("")}
+    <button data-free="0" class="tool" aria-label="${say("In den Formen malen", "Paint inside the shapes")}">${ICON.inside}</button><button data-free="1" class="tool" aria-label="${say("Frei über alles malen", "Paint anywhere")}">${ICON.across}</button>
+    <button data-sheets class="tool" aria-label="${say("Bild aussuchen", "Choose a picture")}">${ICON.sheets}</button><button data-lock class="tool" aria-label="${say("Für Erwachsene: gedrückt halten", "For grown-ups: press and hold")}">${ICON.lock}</button></nav>
   <main id="board"><div id="sheet"></div></main>
-  <nav id="kit" aria-label="Muster und Pinsel">${TEXTURES.map((t, i) => `<button data-tex="${i}" aria-label="${t}"></button>`).join("")}
-    ${SIZES.map((_, i) => `<button data-size="${i}" class="tool" aria-label="Pinsel ${i + 1}"><i style="--s:${[18, 38, 66][i]}%"></i></button>`).join("")}<button data-tex="${ERASER}" class="tool" aria-label="Radierer">${ICON.eraser}</button><button data-undo class="tool" aria-label="Rückgängig">${ICON.undo}</button><button data-play class="tool" aria-label="Lebendig machen" aria-pressed="false">${ICON.wand}</button></nav>
+  <nav id="kit" aria-label="${say("Muster und Pinsel", "Patterns and brushes")}">${TEXTURES.map((t, i) => `<button data-tex="${i}" aria-label="${texture(i, t)}"></button>`).join("")}
+    ${SIZES.map((_, i) => `<button data-size="${i}" class="tool" aria-label="${say("Pinsel", "Brush")} ${i + 1}"><i style="--s:${[18, 38, 66][i]}%"></i></button>`).join("")}<button data-tex="${ERASER}" class="tool" aria-label="${say("Radierer", "Eraser")}">${ICON.eraser}</button><button data-undo class="tool" aria-label="${say("Rückgängig", "Undo")}">${ICON.undo}</button><button data-play class="tool" aria-label="${say("Lebendig machen", "Bring it to life")}" aria-pressed="false">${ICON.wand}</button></nav>
   <div id="net" role="status" hidden>Keine Verbindung. Weitermalen geht trotzdem.</div>
   <section id="picker" hidden></section>
   <section id="start" ${watch ? "hidden" : ""}><div><button id="solo"><svg viewBox="0 0 100 100" aria-hidden="true">${hand(0, 0, 1, "#e5322d")}</svg><b>Allein</b></button>
@@ -55,6 +56,7 @@ app.innerHTML = `
 document.body.append(app);
 document.body.classList.toggle("tv", watch);
 document.body.classList.toggle("app", native.app);
+document.documentElement.lang = say("de", "en");
 const $ = <T extends HTMLElement>(s: string) => app.querySelector<T>(s)!;
 const board = $("#board"), sheetBox = $("#sheet"), picker = $("#picker");
 const paper = new Paper();
@@ -167,7 +169,7 @@ const parents = () => locked() ? gate({
   clear: () => void send({ t: "clear" }),
   save: () => paper.picture().toBlob((b) => {
     if (!b) return;
-    if (native.app) return void native.share(b, `Fingerfarben ${PICTURES[paper.sheet].name}.png`);
+    if (native.app) return void native.share(b, `${NAME} ${sheetName(paper.sheet, PICTURES[paper.sheet].name)}.png`);
     const a = document.createElement("a");
     a.href = URL.createObjectURL(b); a.download = `fingerfarben-${paper.sheet}.png`; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
@@ -189,17 +191,17 @@ function record(): void {
   // Der Aufbau der Figuren braucht einen Moment
   const wait = setInterval(() => {
     if (!alive.running) {
-      if (performance.now() - began > WAIT_MS) { clearInterval(wait); note("Erst etwas malen, dann klappt das Video."); }
+      if (performance.now() - began > WAIT_MS) { clearInterval(wait); note(say("Erst etwas malen, dann klappt das Video.", "Paint something first, then you can make a video.")); }
       return;
     }
     clearInterval(wait);
     const c = camera = film(() => [...paper.layers, ...alive.layers]);
-    if (!c) return note("Auf diesem Gerät lässt sich leider kein Video aufnehmen.");
+    if (!c) return note(say("Auf diesem Gerät lässt sich leider kein Video aufnehmen.", "Sorry, this device can’t record a video."));
     hush(FILM_MS + 1000);
     setTimeout(async () => {
       camera = null;
       const b = await c.stop();
-      if (!b || !await native.share(b, c.name)) note("Das Video hat nicht geklappt. Bitte noch einmal versuchen.");
+      if (!b || !await native.share(b, c.name)) note(say("Das Video hat nicht geklappt. Bitte noch einmal versuchen.", "The video didn’t work. Please try again."));
     }, FILM_MS);
   }, 50);
 }
@@ -228,10 +230,10 @@ function badges(): void {
   }
 }
 function pick(): void {
-  // In der App sehen Kinder nur, was offen ist. Kein Schloss, kein Kaufknopf: Pakete stehen im Bereich für Erwachsene.
+  // In der App sehen Kinder nur, was offen ist. Kein Schloss, kein Kaufknopf: Pakete stehen, wenn es sie gibt, im Bereich für Erwachsene.
   if (!picker.childElementCount) for (const id of native.app ? openSheets(native.ownedPacks()) : SHEETS) {
     const b = document.createElement("button"), c = document.createElement("canvas"), g = c.getContext("2d")!;
-    b.dataset.sheet = id; b.setAttribute("aria-label", PICTURES[id].name);
+    b.dataset.sheet = id; b.setAttribute("aria-label", sheetName(id, PICTURES[id].name));
     c.width = W / 4; c.height = H / 4; g.scale(0.25, 0.25); outline(g, id);
     b.append(c, document.createElement("span"));
     picker.append(b);

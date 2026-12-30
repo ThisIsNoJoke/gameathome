@@ -1,14 +1,36 @@
 // client/parents.ts — Bereich für Erwachsene: Rechenaufgabe, Menü, Anleitung zum Sperren des Tablets
 import { app } from "./native";
 import { soundOn, toggleSound } from "./sound";
+import { german, NAME, say } from "./words";
 
-const APP_GUIDE = `
+/** Steht vollständig in der App. Dieselbe Fassung mit Kontaktdaten gehört ins Netz (ios/STORE.md). */
+const PRIVACY = german ? `
+  <h2>Datenschutz</h2>
+  <p>Diese App sammelt keine Daten. Sie hat keine Anmeldung, keine Werbung und keine Analyse, und sie überträgt selbst nichts ins Internet.</p>
+  <p>Gemalte Bilder bleiben auf diesem iPad. Je nach Einstellung können sie Teil Ihrer iCloud- oder Computer-Sicherung sein.</p>
+  <p>Nur wenn Sie im Bereich für Erwachsene ein Bild oder Video teilen, verlässt es die App, und zwar dorthin, wo Sie es hinschicken.</p>
+  <p>Löschen: „Dieses Blatt leeren“ löscht ein Bild. Wer die App löscht, löscht alle Bilder auf dem iPad.</p>
+  <p>Fragen beantwortet der Anbieter. Den Kontakt finden Sie auf der Seite der App im App Store.</p>` : `
+  <h2>Privacy</h2>
+  <p>This app collects no data. It has no sign-in, no ads and no analytics, and it sends nothing to the internet on its own.</p>
+  <p>Paintings stay on this iPad. Depending on your settings, they may be part of your iCloud or computer backup.</p>
+  <p>A picture or video only leaves the app when you share it from the grown-ups area, and it goes only where you send it.</p>
+  <p>To delete: “Clear this page” deletes one picture. Deleting the app deletes all pictures on this iPad.</p>
+  <p>Questions? You’ll find the developer’s contact details on the app’s App Store page.</p>`;
+
+const APP_GUIDE = german ? `
   <h2>iPad richtig sperren</h2>
   <p>Mit dem Geführten Zugriff bleibt Ihr Kind beim Malen und kann die App nicht verlassen. Einmal einrichten, dann sind es zwei Handgriffe:</p>
   <ol><li>Einstellungen → Bedienungshilfen → Geführter Zugriff einschalten, dort einen Code festlegen.</li>
-  <li>Fingerfarben öffnen, dann die obere Taste (oder Home-Taste) dreimal drücken und auf „Starten“ tippen.</li>
+  <li>${NAME} öffnen, dann die obere Taste (oder Home-Taste) dreimal drücken und auf „Starten“ tippen.</li>
   <li>Beenden: wieder dreimal drücken und Code eingeben.</li></ol>
-  <p>Das stoppt auch die Wischgesten mit vier und fünf Fingern, die beim Malen sonst die App wechseln.</p>`;
+  <p>Das stoppt auch die Wischgesten mit vier und fünf Fingern, die beim Malen sonst die App wechseln.</p>` : `
+  <h2>Lock this iPad</h2>
+  <p>Guided Access keeps your child in the painting and stops them from leaving the app. Set it up once, then it takes two steps:</p>
+  <ol><li>Go to Settings → Accessibility → Guided Access, turn it on and set a passcode.</li>
+  <li>Open ${NAME}, press the top button (or Home button) three times and tap “Start”.</li>
+  <li>To end it, press three times again and enter the passcode.</li></ol>
+  <p>This also stops the four and five finger swipes that would otherwise switch apps while painting.</p>`;
 const GUIDE = `
   <h2>Tablet richtig sperren</h2>
   <p>Fingerfarben fängt Zurück-Taste, Vollbild und Zoom ab. Die Home-Taste und den App-Wechsel kann nur das Tablet selbst sperren. Einmal einrichten, dann sind es zwei Handgriffe:</p>
@@ -31,13 +53,13 @@ const GUIDE = `
 let most = 0;
 export const counted = (n: number) => { if (n > most) most = n; };
 
-export type Actions = { clear(): void; save(): void; free(): void; quit(): void; mode(): void; shop(): void; film(): void };
+export type Actions = { clear(): void; save(): void; free(): void; quit(): void; mode(): void; shop: (() => void) | null; film(): void };
 let solo = false;
 let open: HTMLElement | null = null, timer = 0;
 
 function close(): void { clearTimeout(timer); open?.remove(); open = null; }
 /** Schließt sich von selbst, damit ein vergessenes Menü nicht bei den Kindern landet */
-export function note(text: string): void { const d = show(`<p></p><button class="main">Gut</button>`, 20); d.querySelector("p")!.textContent = text; d.querySelector("button")!.onclick = close; }
+export function note(text: string): void { const d = show(`<p></p><button class="main">${say("Gut", "OK")}</button>`, 20); d.querySelector("p")!.textContent = text; d.querySelector("button")!.onclick = close; }
 export { close as closeDialog, show as dialog };
 function show(html: string, seconds: number): HTMLElement {
   close();
@@ -54,17 +76,20 @@ function show(html: string, seconds: number): HTMLElement {
 }
 
 export function guide(back: () => void = close): void {
-  const d = show(`${app ? APP_GUIDE : GUIDE}<button class="main">Fertig</button>`, 300);
+  const d = show(`${app ? APP_GUIDE : GUIDE}<button class="main">${say("Fertig", "Done")}</button>`, 300);
   d.firstElementChild!.classList.add("guide");
   if (!app) d.querySelector(".count")!.textContent = `Dieses Gerät kann laut Browser ${navigator.maxTouchPoints || 0} Finger gleichzeitig. Bisher beim Malen angekommen: ${most}.`;
   d.querySelector("button")!.onclick = back;
 }
 
+const ADULTS = say("Für Erwachsene", "For grown-ups"), BACK = say("Weiter malen", "Keep painting");
+const tone = () => soundOn() ? say("Ton ausschalten", "Turn sound off") : say("Ton einschalten", "Turn sound on");
 function menu(a: Actions): void {
-  const d = show(app ? `<h2>Für Erwachsene</h2>
-    <button data-do="shop">Mehr Bilder</button><button data-do="film">Als Video teilen</button>
-    <button data-do="save">Bild speichern oder teilen</button><button data-do="clear">Dieses Blatt leeren</button>
-    <button data-do="sound">Ton ${soundOn() ? "ausschalten" : "einschalten"}</button><button data-do="guide">iPad richtig sperren</button><button data-do="close" class="main">Weiter malen</button>` : `<h2>Für Erwachsene</h2>
+  const d = show(app ? `<h2>${ADULTS}</h2>
+    ${a.shop ? `<button data-do="shop">${say("Mehr Bilder", "More pictures")}</button>` : ""}<button data-do="film">${say("Als Video teilen", "Share as a video")}</button>
+    <button data-do="save">${say("Bild speichern oder teilen", "Save or share picture")}</button><button data-do="clear">${say("Dieses Blatt leeren", "Clear this page")}</button>
+    <button data-do="sound">${tone()}</button><button data-do="guide">${say("iPad richtig sperren", "Lock this iPad")}</button>
+    <button data-do="privacy">${say("Datenschutz", "Privacy")}</button><button data-do="close" class="main">${BACK}</button>` : `<h2>Für Erwachsene</h2>
     <button data-do="save">Bild speichern</button><button data-do="clear">Dieses Blatt leeren</button>
     <button data-do="guide">Tablet richtig sperren</button><button data-do="free">Dieses Tablet entsperren</button>
     <button data-do="mode">Allein oder zusammen malen</button>
@@ -73,19 +98,20 @@ function menu(a: Actions): void {
   d.onclick = (e) => {
     const b = (e.target as Element).closest("button"), what = b?.dataset.do;
     if (!b || !what) return;
-    if ((what === "clear" || what === "quit") && sure !== what) { sure = what; b.textContent = what === "clear" ? "Wirklich leeren? Noch einmal tippen" : "Wirklich beenden? Noch einmal tippen"; b.classList.add("sure"); return; }
-    if (what === "sound") { toggleSound(); b.textContent = `Ton ${soundOn() ? "ausschalten" : "einschalten"}`; return; }
+    if ((what === "clear" || what === "quit") && sure !== what) { sure = what; b.textContent = what === "clear" ? say("Wirklich leeren? Noch einmal tippen", "Really clear it? Tap again") : "Wirklich beenden? Noch einmal tippen"; b.classList.add("sure"); return; }
+    if (what === "sound") { toggleSound(); b.textContent = tone(); return; }
+    if (what === "privacy") { const p = show(`${PRIVACY}<button class="main">${say("Fertig", "Done")}</button>`, 300); p.firstElementChild!.classList.add("guide"); p.querySelector("button")!.onclick = () => menu(a); return; }
     if (what === "guide") return guide(() => menu(a));
     close();
-    if (what !== "close") a[what as keyof Actions]();
+    if (what !== "close") a[what as keyof Actions]?.();
   };
 }
 
 export function gate(a: Actions, alone: boolean): void {
   solo = alone;
   const x = 6 + Math.floor(Math.random() * 4), y = 6 + Math.floor(Math.random() * 4), right = String(x * y);
-  const d = show(`<h2>Für Erwachsene</h2><p class="sum">${x} × ${y} = <output>?</output></p>
-    <div class="keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button>${n}</button>`).join("")}<button data-back class="wide">Zurück zum Malen</button><button>0</button></div>`, 15);
+  const d = show(`<h2>${ADULTS}</h2><p class="sum">${x} × ${y} = <output>?</output></p>
+    <div class="keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button>${n}</button>`).join("")}<button data-back class="wide">${say("Zurück zum Malen", "Back to painting")}</button><button>0</button></div>`, 15);
   let typed = "";
   const type = (n: string) => {
     typed += n;
