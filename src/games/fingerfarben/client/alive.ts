@@ -1,6 +1,6 @@
 // client/alive.ts — Erweckt Gemaltes zum Leben: aufgeblasen zu 3D, mit der Farbe der Kinder als Haut.
 // Am gemalten Bild ändert sich nichts, beim Anhalten kehrt jede Figur an ihren Platz zurück.
-import { AmbientLight, BufferAttribute, BufferGeometry, CanvasTexture, DirectionalLight, DoubleSide, Group, Mesh, MeshPhongMaterial, PerspectiveCamera, Scene, SphereGeometry, SRGBColorSpace, WebGLRenderer } from "three";
+import { AmbientLight, BufferAttribute, BufferGeometry, CanvasTexture, DirectionalLight, DoubleSide, Group, Mesh, MeshPhongMaterial, PCFSoftShadowMap, PerspectiveCamera, Scene, SphereGeometry, SRGBColorSpace, WebGLRenderer } from "three";
 import { H, W, type SheetId } from "../shared";
 import { finish, style } from "./style";
 import { calm } from "./mood";
@@ -435,7 +435,7 @@ function assemble(at: [number, number] | undefined, move: Move, pieces: Piece[],
   if (shade) group.add(shade);
   const blot = ground && shadow(1, 1);
   if (blot) { blot.rotation.x = 0; blot.frustumCulled = false; }
-  group.traverse((m) => { m.frustumCulled = false; });
+  group.traverse((m) => { m.frustumCulled = false; if (m instanceof Mesh && m !== shade && m !== blot) m.castShadow = m.receiveShadow = true; });
   return { group, home: { x: cx - W / 2, y: H / 2 - cy - (road ? FLOOR : 0) }, move, bits, puffs, drive: road, shade, blot, ground: ground ? H / 2 - ground[0] : 0, wide: ground?.[1] ?? 0 };
 }
 
@@ -566,22 +566,40 @@ export class Alive {
   constructor() {
     // Bildebene z = 0 deckt sich genau mit dem Blatt
     this.camera.position.z = H / 2 / Math.tan(FOV * Math.PI / 360);
-    this.sun.position.set(-0.5, 1, 1);
+    this.sun.position.set(-1000, 2000, 1700);
+    this.sun.castShadow = true;
+    const { camera, mapSize } = this.sun.shadow;
+    camera.left = -1500; camera.right = 1500; camera.top = 1300; camera.bottom = -1300; camera.near = 200; camera.far = 6000;
+    mapSize.set(2048, 2048); this.sun.shadow.normalBias = 5; this.sun.shadow.bias = -0.0006; this.sun.shadow.radius = 3;
     this.scene.add(this.ambient, this.sun);
     this.hide();
+  }
+
+  private renderer(): WebGLRenderer {
+    const gl = new WebGLRenderer({ canvas: this.view, alpha: true, antialias: true, powerPreference: "high-performance" });
+    gl.shadowMap.enabled = true; gl.shadowMap.type = PCFSoftShadowMap;
+    return gl;
+  }
+  /** Schafft das Tablet die Bilder nicht flüssig, wird etwas gröber gezeichnet, statt zu ruckeln */
+  private sharp = 2;
+  private slow = 0;
+  private pace(gap: number): void {
+    if (gap > 200) return; // App war im Hintergrund
+    this.slow = Math.max(0, this.slow + (gap > 24 ? 1 : -0.5));
+    if (this.slow > 45 && this.sharp > 1.2) { this.sharp = Math.max(1.2, this.sharp - 0.4); this.slow = 0; }
   }
 
   /** 3D vorab aufwecken, damit der erste Zauberstab nicht auf Grafikkarte und Shader wartet */
   warm(): void {
     if (this.from || this.gl) return;
-    try { this.gl = new WebGLRenderer({ canvas: this.view, alpha: true, antialias: true, powerPreference: "high-performance" }); this.gl.setSize(64, 48, false); this.gl.render(this.scene, this.camera); } catch { /* kein 3D */ }
+    try { this.gl = this.renderer(); this.gl.setSize(64, 48, false); this.gl.render(this.scene, this.camera); } catch { /* kein 3D */ }
   }
   get running(): boolean { return this.from > 0 && !this.stopAt; }
 
   /** Tut nichts, wenn das Tablet kein 3D kann oder das leere Blatt noch leer ist */
   start(sheet: SheetId, picture: HTMLCanvasElement, variant: number): void {
     this.clear();
-    try { this.gl ??= new WebGLRenderer({ canvas: this.view, alpha: true, antialias: true }); } catch { return; }
+    try { this.gl ??= this.renderer(); } catch { return; }
     const actors = ACTORS[sheet], list = SHOWS[sheet], show = this.show = list ? list[variant % list.length] : null;
     const cast = actors ? actors.map((a, i) => ({ at: a.at, move: show ? show.moves?.[i] ?? a.move : moveFor(a, variant, i), ground: a.ground, puffs: a.puffs, drive: a.drive, pieces: pieces(sheet, a) }))
       : blobs(picture).map((p, i) => ({ at: undefined, ground: undefined, puffs: undefined, drive: undefined, move: blobMove(variant, i), pieces: [p] }));
@@ -625,6 +643,7 @@ export class Alive {
     if (!this.from || !this.gl) return;
     // Ruckelt es am Anfang, wartet die Animation, statt den Start zu überspringen
     if (!this.stopAt && now - this.from < 1500 && now - this.last > 60) this.from += now - this.last - 60;
+    if (this.gl && now > this.from + 1500) this.pace(now - this.last);
     this.last = now;
     const back = this.stopAt ? (now - this.stopAt) / 800 : 0;
     if (back >= 1) return this.clear();
@@ -633,13 +652,14 @@ export class Alive {
     const age = ((this.stopAt || now) - this.from) / 1000, k = ease(age / 1.1) * (1 - ease(back)), t = style.fps ? Math.floor(Math.max(0, age - 1.1) * style.fps) / style.fps : Math.max(0, age - 1.1);
     this.ambient.intensity = Math.PI * (1 - 0.4 * k);
     this.sun.intensity = Math.PI * 0.62 * k;
+    this.sun.shadow.intensity = 0.75 * k;
     this.stage?.frame(k, t);
     for (const b of this.bodies) {
       b.group.position.set(b.home.x, b.home.y, 0);
       calm();
       const trip = b.drive && (this.show?.own ? this.show.own(b.group, t, k, b.home) : drive(b.group, this.track, b.drive, t, k, b.home));
       if (!trip) b.move(b.group, t, k, b.home);
-      if (b.shade) b.shade.material.opacity = 0.32 * k;
+      if (b.shade) b.shade.material.opacity = 0.2 * k;
       if (b.blot) {
         // Schatten bleibt am Boden und wird blasser, je höher die Figur springt
         const high = Math.max(0, b.group.position.y - b.home.y), s = b.group.scale.x / (1 + high / 500), z = b.group.position.z, far = 1903 / (1903 - z);
@@ -656,7 +676,7 @@ export class Alive {
       b.puffs.forEach((m, i) => puff(m, t, k, i));
     }
     this.props?.frame(t, k);
-    const w = this.view.clientWidth, h = this.view.clientHeight, ratio = Math.min(2, devicePixelRatio);
+    const w = this.view.clientWidth, h = this.view.clientHeight, ratio = Math.min(this.sharp, devicePixelRatio);
     if (w && (this.view.width !== Math.floor(w * ratio) || this.view.height !== Math.floor(h * ratio))) { this.gl.setPixelRatio(ratio); this.gl.setSize(w, h, false); }
     this.gl.render(this.scene, this.camera);
   }

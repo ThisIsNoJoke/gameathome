@@ -13,14 +13,14 @@ export type Style = {
   /** Oberfläche, siehe finish() */ skin: "ballon" | "spielzeug" | "knete" | "holz" | "papier";
 };
 export const STYLES = {
-  ballon: { shape: "rund", thick: 1, most: 0, bevel: 0, fps: 0, border: 0, skin: "ballon" },
+  ballon: { shape: "rund", thick: 1, most: 0, bevel: 24, fps: 0, border: 0, skin: "ballon" },
   spielzeug: { shape: "rund", thick: 1, most: 0, bevel: 30, fps: 0, border: 0, skin: "spielzeug" },
   knete: { shape: "rund", thick: 0.95, most: 0, bevel: 46, fps: 0, border: 0, skin: "knete" },
   holz: { shape: 20, thick: 0.5, most: 58, bevel: 20, fps: 0, border: 0, edge: "#d9a566", skin: "holz" },
   papier: { shape: 4, thick: 1, most: 7, bevel: 3, fps: 0, border: 15, edge: "#fffdf7", skin: "papier" },
 } satisfies Record<string, Style>;
 export type StyleName = keyof typeof STYLES;
-export let style: Style = STYLES.spielzeug;
+export let style: Style = STYLES.ballon;
 export const setStyle = (name: StyleName): void => { style = STYLES[name]; };
 
 const NOISE = `
@@ -40,7 +40,9 @@ const COLOR: Partial<Record<Style["skin"], string>> = {
   knete: `diffuseColor.rgb *= mix(1.0, 0.93 + 0.12 * ffNoise(vObj * 0.03), vK);`,
 };
 const LIGHT: Record<Style["skin"], string> = {
-  ballon: "",
+  // Matter Ballon: weiches Licht von oben, heller Saum am Rand
+  ballon: `{ vec3 v = normalize(vViewPosition), r = reflect(-v, normal); float fres = pow(1.0 - max(0.0, dot(normal, v)), 2.5);
+    outgoingLight += vK * (vec3(1.0, 0.98, 0.94) * smoothstep(0.35, 1.0, dot(r, normalize(vec3(-0.35, 0.75, 0.55)))) * 0.17 + vec3(0.75, 0.87, 1.0) * fres * smoothstep(-0.4, 0.6, normal.y) * 0.2); outgoingLight *= 1.0 + vK * 0.05; }`,
   // Lackierter Kunststoff: Lichtkasten oben, heller Horizont, klarer Rand
   spielzeug: `{ vec3 v = normalize(vViewPosition), r = reflect(-v, normal); float fres = pow(1.0 - max(0.0, dot(normal, v)), 3.0);
     float box = smoothstep(0.52, 0.60, r.y) * smoothstep(0.62, 0.50, abs(r.x + 0.18)) * smoothstep(-0.2, 0.05, r.z);

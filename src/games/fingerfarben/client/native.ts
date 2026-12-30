@@ -1,7 +1,9 @@
 // client/native.ts — Brücke zur iPad-App (ios/). Im Browser ist app = false und nichts hiervon läuft.
 type Port = { postMessage(m: unknown): Promise<unknown> };
-type Host = Window & { webkit?: { messageHandlers?: { fingerfarben?: Port } }; ffSaved?: string; ffOwned?: string[]; ffOwnedChanged?: (ids: string[]) => void };
-const host = window as Host, port = host.webkit?.messageHandlers?.fingerfarben;
+type Host = Window & { /** Ersatz-Brücke der Datei zum Mitnehmen (offline.ts) */ ffPort?: Port; webkit?: { messageHandlers?: { fingerfarben?: Port } }; ffSaved?: string; ffOwned?: string[]; ffOwnedChanged?: (ids: string[]) => void };
+const host = window as Host, port = host.ffPort ?? host.webkit?.messageHandlers?.fingerfarben;
+/** Eine einzelne HTML-Datei im Browser: verhält sich wie die App, hat aber deren Rahmen nicht */
+export const file = Boolean(host.ffPort);
 
 export const app = Boolean(port);
 export type Offer = { id: string; price: string };
