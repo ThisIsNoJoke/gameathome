@@ -4,7 +4,8 @@ import { AmbientLight, BufferAttribute, BufferGeometry, CanvasTexture, Direction
 import { H, W, type SheetId } from "../shared";
 import { finish, style, sunlight } from "./style";
 import { calm } from "./mood";
-import { SHOWS, type Show } from "./shows";
+import { ACTS } from "./acts";
+import type { Show } from "./shows";
 import { ACTORS, blobMove, LAWN, LAWNS, moveFor, type Actor, type Move } from "./figures";
 import { PICTURES } from "./pictures";
 import { FLOOR, shadow, Stage } from "./stage";
@@ -616,8 +617,8 @@ export class Alive {
   start(sheet: SheetId, picture: HTMLCanvasElement, variant: number): void {
     this.clear();
     try { this.gl ??= this.renderer(); } catch { return; }
-    const actors = ACTORS[sheet], list = SHOWS[sheet], show = this.show = list ? list[variant % list.length] : null;
-    const cast = actors ? actors.map((a, i) => ({ at: a.at, move: show ? show.moves?.[i] ?? a.move : moveFor(a, variant, i), ground: a.ground, puffs: a.puffs, drive: a.drive, pieces: pieces(sheet, a) }))
+    const actors = ACTORS[sheet], list = ACTS[sheet], show = this.show = list ? list[variant % list.length] : null;
+    const cast = actors ? actors.map((a, i) => ({ at: a.at, move: show?.act ? ((o, t, k, home, trip) => (show.act!(i) ?? a.move)(o, t, k, home, trip)) as Move : show ? show.moves?.[i] ?? a.move : moveFor(a, variant, i), ground: a.ground, puffs: a.puffs, drive: a.drive, pieces: pieces(sheet, a) }))
       : blobs(picture).map((p, i) => ({ at: undefined, ground: undefined, puffs: undefined, drive: undefined, move: blobMove(variant, i), pieces: [p] }));
     if (!cast.length) return;
     this.bodies = cast.map((c) => assemble(c.at, c.move, c.pieces, picture, c.puffs, c.drive, c.ground));
@@ -630,7 +631,7 @@ export class Alive {
     if (show?.props) {
       const group = new Group();
       (lead ? this.stage!.group : this.scene).add(group);
-      this.props = { group, frame: show.props({ figures: this.bodies.map((b) => b.group), homes: this.bodies.map((b) => b.home), place: group }) };
+      this.props = { group, frame: show.props({ figures: this.bodies.map((b) => b.group), homes: this.bodies.map((b) => b.home), place: group, sun: sheet === "eule" || sheet === "rakete" ? -1 : actors?.findIndex((a) => a.light) ?? -1 }) };
     }
     this.page.drawImage(picture, 0, 0);
     for (const c of cast) for (const p of c.pieces) (p.shape.wipe ?? p.shape.paint)(this.page, 13);
@@ -711,12 +712,12 @@ export class Alive {
       }
       b.puffs.forEach((m, i) => puff(m, t, k, i));
     }
+    this.props?.frame(t, k);
     if (this.halo) {
       const { mesh, of } = this.halo, q = of.group;
       mesh.position.set(q.position.x, q.position.y, q.position.z - 90); mesh.scale.setScalar(q.scale.x * (1 + 0.06 * sin(t * 2.2 - 0.5)));
       mesh.material.opacity = 0.75 * k;
     }
-    this.props?.frame(t, k);
     const w = this.view.clientWidth, h = this.view.clientHeight, ratio = Math.min(this.sharp, devicePixelRatio);
     if (w && (this.view.width !== Math.floor(w * ratio) || this.view.height !== Math.floor(h * ratio))) { this.gl.setPixelRatio(ratio); this.gl.setSize(w, h, false); }
     this.gl.render(this.scene, this.camera);

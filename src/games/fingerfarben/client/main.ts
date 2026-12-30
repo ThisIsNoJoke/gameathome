@@ -2,6 +2,7 @@
 import { COLORS, ERASER, FREE, H, RAINBOW, SHEETS, SHOWS, SIZES, TEXTURES, W, type ClientMsg, type ServerMsg, type SheetId, type Stroke } from "../shared";
 import type { Conn } from "../../types";
 import { Room } from "../room";
+import { length } from "./acts";
 import { Alive } from "./alive";
 import { film, type Film } from "./film";
 import { hold, lock, locked, unlock } from "./lock";
@@ -118,7 +119,7 @@ let busy = 0;
 /** Höchstens so lange auf Server und Aufbau warten */
 const WAIT_MS = 6000;
 /** So lange läuft eine Animation mindestens, und so lange dauert der Rückweg */
-const SHOW_MS = 5000, /** Eigene Nummern erzählen etwas, das braucht länger */ STORY_MS = 7000, BACK_MS = 1200;
+const SHOW_MS = 5000, /** Eigene Nummern erzählen etwas, das braucht länger */ STORY_MS = 8000, BACK_MS = 1200, /** Schlussbild nach einer Geschichte */ CURTAIN_MS = 1200;
 function hush(ms: number, loading = false): void {
   clearTimeout(busy);
   busy = window.setTimeout(ready, ms);
@@ -135,8 +136,12 @@ function ready(): void {
 let playing = false;
 /** Zählt Starts und Stopps, damit ein überholter Start nicht mehr loslegt */
 let show = 0;
+/** Laufende Nummer, und der Zeitgeber, der das Bild nach der Geschichte zurückholt */
+let act = 0, curtain = 0;
 function play(on: boolean, variant = 0): void {
   playing = on;
+  if (on) act = variant;
+  clearTimeout(curtain);
   if (on && den) tell({ t: "solo", wand: true });
   if (on) {
     // Finger, die noch liegen, fertig malen, damit ihre Striche mitkommen
@@ -149,7 +154,10 @@ function play(on: boolean, variant = 0): void {
       if (turn !== show) return;
       alive.start(paper.sheet, paper.picture(), variant);
       $("[data-play]").setAttribute("aria-pressed", String(alive.running));
-      if (alive.running) { hush(SHOWS[paper.sheet] ? STORY_MS : SHOW_MS); sound.magic(paper.sheet); } else ready();
+      if (!alive.running) return ready();
+      hush(SHOWS[paper.sheet] ? STORY_MS : SHOW_MS);
+      sound.magic(paper.sheet);
+      if (SHOWS[paper.sheet]) curtain = window.setTimeout(() => { if (turn === show && alive.running) send({ t: "play", on: false }); }, length(paper.sheet, act) * 1000 + CURTAIN_MS);
     }));
     return;
   }
@@ -162,6 +170,7 @@ function play(on: boolean, variant = 0): void {
 function fresh(): void {
   document.body.classList.toggle("blank", !PICTURES[paper.sheet].areas.length);
   playing = false;
+  clearTimeout(curtain);
   sound.quiet();
   show++;
   ready();
@@ -186,8 +195,7 @@ const parents = () => locked() ? gate({
   quit: () => { if (mode === "solo" || !send({ t: "quit" })) quit(); },
   mode: () => { $("#start").hidden = false; },
 }, mode === "solo") : lock();
-/** Video fürs Teilen: Zauberstab an, ein paar Sekunden mitschneiden, dann das Teilen-Menü */
-const FILM_MS = 8000;
+/** Video fürs Teilen: Zauberstab an, die ganze Geschichte mitschneiden, dann das Teilen-Menü */
 let camera: Film | null = null;
 function record(): void {
   if (camera) return;
@@ -203,12 +211,13 @@ function record(): void {
     clearInterval(wait);
     const c = camera = film(() => [...paper.layers, ...alive.layers]);
     if (!c) return note(say("Auf diesem Gerät lässt sich leider kein Video aufnehmen.", "Sorry, this device can’t record a video."));
-    hush(FILM_MS + 1000);
+    const long = length(paper.sheet, act) * 1000 + 600;
+    hush(long + 1000);
     setTimeout(async () => {
       camera = null;
       const b = await c.stop();
       if (!b || !await native.share(b, c.name)) note(say("Das Video hat nicht geklappt. Bitte noch einmal versuchen.", "The video didn’t work. Please try again."));
-    }, FILM_MS);
+    }, long);
   }, 50);
 }
 function holdLock(b: HTMLElement, id: number): void {

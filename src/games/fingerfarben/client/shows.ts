@@ -1,19 +1,23 @@
 // client/shows.ts — Eigene Nummern für den Zauberstab: je Bild mehrere kleine Geschichten mit Wasser, Ballons, Funken …
-// Bilder ohne Eintrag nehmen die allgemeinen Bewegungen aus figures.ts. Wie viele es gibt, steht in shared.ts (SHOWS).
+// Welche davon noch laufen, steht in acts.ts, die neuen Geschichten in tales/.
 import { BoxGeometry, BufferGeometry, Color, ConeGeometry, CylinderGeometry, DoubleSide, ExtrudeGeometry, Group, InstancedMesh, Mesh, MeshBasicMaterial, MeshPhongMaterial, Object3D, OctahedronGeometry, Shape, SphereGeometry, TorusGeometry, type Material } from "three";
 import type { SheetId } from "../shared";
 import type { Move } from "./figures";
 import { mood } from "./mood";
 import type { Trip } from "./tracks";
 
-export type Cast = { /** Figuren in der Reihenfolge von ACTORS */ figures: Group[]; homes: { x: number; y: number }[]; /** Hier hinein bauen: liegt bei Fahrzeugen auf dem Boden (y = 0), sonst Blattmitte */ place: Group };
+export type Cast = { /** Figuren in der Reihenfolge von ACTORS */ figures: Group[]; homes: { x: number; y: number }[]; /** Hier hinein bauen: liegt bei Fahrzeugen auf dem Boden (y = 0), sonst Blattmitte */ place: Group; /** Nummer der Sonne, -1 ohne */ sun?: number };
 type Props = (t: number, k: number) => void;
 /** Fahrzeug ohne Strecke: bewegt sich selbst und meldet Weg und Arbeit für Räder und Arme */
 type Own = (o: Object3D, t: number, k: number, home: { x: number; y: number }) => Trip;
 export type Show = {
   name: string;
+  /** Geschichte mit Anfang und Ende: so viele Sekunden, danach geht es von selbst zurück aufs Blatt */
+  long?: number;
   /** Bewegung je Figur, fehlt sie, gilt die übliche */
   moves?: Record<number, Move>;
+  /** Geschichten: eigener Auftritt je Figur, sonst gilt die übliche Bewegung */
+  act?: (i: number) => Move | undefined;
   /** Fahrzeuge: diese Strecke. Mit own steht nur die Wiese da. */
   track?: number; own?: Own;
   props?: (c: Cast) => Props;
@@ -39,16 +43,16 @@ const shine = (color: number, more: { opacity?: number; glow?: number } = {}) =>
 const add = (to: Object3D, geo: BufferGeometry, mat: Material, x = 0, y = 0, z = 0): Mesh => { const m = new Mesh(geo, mat); m.position.set(x, y, z); m.frustumCulled = false; to.add(m); return m; };
 const outline = (r: (a: number) => number, n: number): Shape => { const s = new Shape(); for (let i = 0; i < n; i++) { const a = PI / 2 + i * TAU / n; s[i ? "lineTo" : "moveTo"](cos(a) * r(i), sin(a) * r(i)); } return s; };
 const FLAT = { depth: 0.35, bevelEnabled: true, bevelSize: 0.08, bevelThickness: 0.1, bevelSegments: 2, curveSegments: 10 };
-const starGeo = () => new ExtrudeGeometry(outline((i) => i % 2 ? 0.5 : 1, 10), FLAT).translate(0, 0, -0.17);
-function heartGeo(): BufferGeometry {
+export const starGeo = () => new ExtrudeGeometry(outline((i) => i % 2 ? 0.5 : 1, 10), FLAT).translate(0, 0, -0.17);
+export function heartGeo(): BufferGeometry {
   const s = new Shape();
   s.moveTo(0, -1); s.bezierCurveTo(-1.7, 0.1, -1, 1.2, 0, 0.4); s.bezierCurveTo(1, 1.2, 1.7, 0.1, 0, -1);
   return new ExtrudeGeometry(s, FLAT).translate(0, 0, -0.17);
 }
-const PARTY = [0xe5322d, 0xff8a1f, 0xffd21f, 0x23964a, 0x2f7de0, 0x5b3fc4, 0xf56bb0];
+export const PARTY = [0xe5322d, 0xff8a1f, 0xffd21f, 0x23964a, 0x2f7de0, 0x5b3fc4, 0xf56bb0];
 
 /** Viele gleiche Teilchen in einem Rutsch gezeichnet. set() mit Größe 0 versteckt eins. */
-class Swarm {
+export class Swarm {
   private readonly mesh: InstancedMesh;
   private readonly at = new Object3D();
   constructor(to: Object3D, geo: BufferGeometry, mat: Material, readonly n: number, colors?: number[]) {
@@ -83,7 +87,7 @@ const burst = (s: Swarm, q: number, k: number, x: number, y: number, z: number, 
 };
 
 /** Dieselbe Figur noch einmal, macht alle Bewegungen des Originals mit und teilt sich dessen Form und Haut */
-function twins(c: Cast, index: number, n: number): { group: Group; pose(): void }[] {
+export function twins(c: Cast, index: number, n: number): { group: Group; pose(): void }[] {
   const from = c.figures[index], light = new Map<BufferGeometry, BufferGeometry>();
   const lighter = (geo: BufferGeometry): BufferGeometry => {
     const rough = geo.userData.rough as number[] | undefined;

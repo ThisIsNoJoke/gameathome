@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { ACTORS } from "../src/games/fingerfarben/client/figures";
 import { PICTURES } from "../src/games/fingerfarben/client/pictures";
 import { Room } from "../src/games/fingerfarben/room";
-import { SHOWS as ACTS } from "../src/games/fingerfarben/client/shows";
+import { ACTS } from "../src/games/fingerfarben/client/acts";
 import { FREE, MAX_REGION, SHEETS, SHOWS, UNDO_WINDOW, VARIANTS, type ServerMsg, type Stroke } from "../src/games/fingerfarben/shared";
 import type { Conn } from "../src/games/types";
 

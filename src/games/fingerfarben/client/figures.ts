@@ -271,9 +271,9 @@ export const ACTORS: Partial<Record<SheetId, Actor[]>> = {
     others: [0.35, -0.5, 0.7].map((a): Move => (o, t, k) => { o.rotation.y = k * a * sin(t * 0.6); o.scale.setScalar(1 - 0.15 * k); }),
     parts: [
       { areas: [3, 4], box: true, depth: 50, ink: [0], under: [8] },
-      { areas: [5, 6, 7, 8, 9], box: true, depth: 45, at: [670, 330], ink: [1], move: (o, t, k) => { o.rotation.y = k * 0.85 * sin(t * 0.7); } },
+      { areas: [5, 6, 7, 8, 9], box: true, depth: 45, at: [670, 330], ink: [1], move: (o, t, k) => { o.rotation.y = k * (mood.jib ?? 0.85 * sin(t * 0.7)); } },
       // Last fährt am Ausleger entlang und pendelt
-      { areas: [10, 11], box: true, depth: 85, on: 1, at: [1235, 325], ink: [2, 3], move: (o, t, k, at) => { o.position.x = at.x - k * 190 * (1 - cos(t * 0.9)); o.rotation.z = k * 0.12 * sin(t * 2.3) * Math.min(1, t); } },
+      { areas: [10, 11], box: true, depth: 85, on: 1, at: [1235, 325], ink: [2, 3], move: (o, t, k, at) => { o.position.x = at.x - k * 380 * (mood.cart ?? (1 - cos(t * 0.9)) / 2); o.position.y = at.y - k * (mood.drop ?? 0); o.rotation.z = k * (mood.cart === undefined ? 0.12 : 0.05) * sin(t * 2.3) * Math.min(1, t); } },
     ],
   }],
   walze: [sun(0), cloud(1, -150), {
