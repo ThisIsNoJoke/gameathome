@@ -144,19 +144,14 @@ export class Room {
     this.cast({ t: "play", on, variant: Math.max(0, sheet.variant) }, key);
   }
 
-  /** Für das Malen allein: Dort läuft dieser Raum im Browser und merkt sich die Bilder auf dem Tablet */
-  save(): string {
-    return JSON.stringify([...this.sheets].filter(([, s]) => s.strokes.length).map(([key, s]) => [key, s.strokes.map(wire)]));
-  }
-  restore(c: Conn, text: string): void {
-    let all: unknown;
-    try { all = JSON.parse(text); } catch { return; }
-    if (!Array.isArray(all)) return;
-    for (const [key, strokes] of all as [SheetId, unknown[]][]) {
-      if (!SHEETS.includes(key) || !Array.isArray(strokes)) continue;
-      const sheet = this.sheet(key);
-      for (const v of strokes) { this.begin(c, key, sheet, v); for (const s of sheet.strokes.slice(-1)) s.done = true; }
-    }
+  /** Für das Malen allein: Dort läuft dieser Raum im Browser, und das Album (client/album.ts) hebt die Bilder auf */
+  take(key: SheetId): Stroke[] { return (this.sheets.get(key)?.strokes ?? []).map(wire); }
+  /** Anderes Bild auf dasselbe Blatt legen, leer oder ein aufgehobenes. Ungültige Striche fallen weg. */
+  lay(c: Conn, key: SheetId, strokes: unknown[]): void {
+    const sheet = this.sheet(key);
+    sheet.strokes = []; sheet.numbers = 0; sheet.playing = false;
+    for (const v of strokes) { this.begin(c, key, sheet, v); for (const s of sheet.strokes.slice(-1)) s.done = true; }
+    this.cast({ t: "sheet", sheet: key, strokes: sheet.strokes.map(wire) }, key, c);
   }
 
   private begin(c: Conn, key: SheetId, sheet: Sheet, v: unknown): void {

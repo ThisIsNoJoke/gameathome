@@ -53,7 +53,7 @@ const GUIDE = `
 let most = 0;
 export const counted = (n: number) => { if (n > most) most = n; };
 
-export type Actions = { clear(): void; save(): void; free(): void; quit(): void; mode(): void; shop: (() => void) | null; film(): void };
+export type Actions = { /** Alte Bilder löschen, nur beim Malen allein */ tidy?: () => void; clear(): void; save(): void; free(): void; quit(): void; mode(): void; shop: (() => void) | null; film(): void };
 let solo = false;
 let open: HTMLElement | null = null, timer = 0;
 
@@ -87,10 +87,10 @@ const tone = () => soundOn() ? say("Ton ausschalten", "Turn sound off") : say("T
 function menu(a: Actions): void {
   const d = show(app ? `<h2>${ADULTS}</h2>
     ${a.shop ? `<button data-do="shop">${say("Mehr Bilder", "More pictures")}</button>` : ""}<button data-do="film">${say("Als Video teilen", "Share as a video")}</button>
-    <button data-do="save">${say("Bild speichern oder teilen", "Save or share picture")}</button><button data-do="clear">${say("Dieses Blatt leeren", "Clear this page")}</button>
+    <button data-do="save">${say("Bild speichern oder teilen", "Save or share picture")}</button><button data-do="clear">${say("Dieses Blatt leeren", "Clear this page")}</button>${a.tidy ? `<button data-do="tidy">${say("Alte Bilder löschen", "Delete old pictures")}</button>` : ""}
     <button data-do="sound">${tone()}</button><button data-do="guide">${say("iPad richtig sperren", "Lock this iPad")}</button>
     <button data-do="privacy">${say("Datenschutz", "Privacy")}</button><button data-do="close" class="main">${BACK}</button>` : `<h2>Für Erwachsene</h2>
-    <button data-do="save">Bild speichern</button><button data-do="clear">Dieses Blatt leeren</button>
+    <button data-do="save">Bild speichern</button><button data-do="clear">Dieses Blatt leeren</button>${a.tidy ? `<button data-do="tidy">Alte Bilder löschen</button>` : ""}
     <button data-do="guide">Tablet richtig sperren</button><button data-do="free">Dieses Tablet entsperren</button>
     <button data-do="mode">Allein oder zusammen malen</button>
     <button data-do="quit">${solo ? "Malen beenden" : "Auf allen Tablets beenden"}</button><button data-do="close" class="main">Weiter malen</button>`, 45);

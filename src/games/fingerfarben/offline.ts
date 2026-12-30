@@ -10,8 +10,8 @@ const bridge = `(() => {
   const KEY = "ff-offline";
   try { window.ffSaved = localStorage.getItem(KEY) || ""; } catch {}
   window.ffOwned = [${JSON.stringify(ALL)}];
+  window.ffKeep = (text) => { try { localStorage.setItem(KEY, text); return true; } catch { return false; } };
   window.ffPort = { async postMessage(m) {
-    if (m.do === "save") { try { localStorage.setItem(KEY, m.text); } catch {} return true; }
     if (m.do === "share") {
       const bytes = Uint8Array.from(atob(m.data), (c) => c.charCodeAt(0)), type = m.name.endsWith(".png") ? "image/png" : m.name.endsWith(".mp4") ? "video/mp4" : "video/webm", file = new File([bytes], m.name, { type });
       try { if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file] }); return true; } } catch (e) { if (e.name === "AbortError") return true; }

@@ -1,3 +1,4 @@
+import { Album, strokesOf } from "../src/games/fingerfarben/client/album";
 import { expect, test } from "bun:test";
 import { ACTORS } from "../src/games/fingerfarben/client/figures";
 import { PICTURES } from "../src/games/fingerfarben/client/pictures";
@@ -117,16 +118,29 @@ test("Lebendig machen gilt für alle auf dem Blatt, auch Nachzügler; Zurück h�
   expect(room.conns.size).toBe(4);
 });
 
-test("Allein: Bilder überstehen Speichern und Laden, Kaputtes wird übergangen", () => {
-  const a = table(), x = a.tablet("anna", "fisch");
-  for (const id of ["aaaa-1", "aaaa-2"]) { x.send({ t: "begin", stroke: stroke(id) }); x.send({ t: "end", id }); }
-  const text = a.room.save(), b = table(), c: Conn = { pid: "anna", room: "TEST", name: "", watch: false, send: () => {} };
-  for (const bad of ["", "{", "null", "[[\"quatsch\",[]]]", "[[\"fisch\",[null,{\"id\":1}]]]"]) b.room.restore(c, bad);
-  b.room.restore(c, text);
-  const y = b.tablet("anna", "fisch");
-  expect(y.sheet().strokes).toMatchObject([{ id: "aaaa-1", done: true }, { id: "aaaa-2", done: true }]);
-  y.send({ t: "undo" });
-  expect(y.of("undo")).toEqual([{ t: "undo", id: "aaaa-2" }]);
+test("Album: Bilder überstehen Speichern und Laden, Neues lässt Altes liegen, Kaputtes wird übergangen", () => {
+  let text = "", n = 0;
+  const make = () => new Album((t) => { text = t; return true; }, () => `x${n++}`), a = make();
+  a.put("eins", "fisch", [{ ...stroke("aaaa-1"), pts: [-100, -100, 1700, 1300, 5, 7] }, stroke("aaaa-2")], "", 1);
+  a.put("zwei", "fisch", [stroke("aaaa-3")], "", 2);
+  a.put("leer", "dino", [], "", 3);
+  a.last = "eins"; a.save();
+  const b = make(); b.load(text);
+  expect([b.last, b.list.map((x) => x.id)]).toEqual(["eins", ["zwei", "eins"]]);
+  expect(strokesOf(b.arts.get("eins")!)).toEqual([{ ...stroke("aaaa-1"), pts: [-100, -100, 1700, 1300, 5, 7], done: true }, { ...stroke("aaaa-2"), done: true }]);
+  for (const bad of ["", "{", "null", "[[\"quatsch\",[]]]", "{\"arts\":[null,{\"id\":1}]}"]) { const c = make(); c.load(bad); expect(c.list).toEqual([]); }
+  // Früheres Format: ein Bild je Blatt
+  const old = make(); old.load(JSON.stringify([["fisch", [stroke("aaaa-1")]]]));
+  expect(old.list.map((x) => x.sheet)).toEqual(["fisch"]);
+  // Aufgehobenes auf den Tisch legen, weitermalen, zurücknehmen
+  const { room, tablet } = table(), x = tablet("anna");
+  room.lay(x.c, "fisch", [null, { id: 1 }, ...strokesOf(b.arts.get("eins")!)]);
+  x.send({ t: "open", sheet: "fisch" });
+  expect(x.sheet().strokes).toMatchObject([{ id: "aaaa-1", done: true }, { id: "aaaa-2", done: true }]);
+  x.send({ t: "undo" });
+  expect(room.take("fisch").map((s) => s.id)).toEqual(["aaaa-1"]);
+  room.lay(x.c, "fisch", []);
+  expect(room.take("fisch")).toEqual([]);
 });
 
 test("Jede Figur verweist auf Formen, die es gibt, und jedes Ausmalbild wird lebendig", () => {

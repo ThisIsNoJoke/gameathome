@@ -1,8 +1,8 @@
 // client/alive.ts — Erweckt Gemaltes zum Leben: aufgeblasen zu 3D, mit der Farbe der Kinder als Haut.
 // Am gemalten Bild ändert sich nichts, beim Anhalten kehrt jede Figur an ihren Platz zurück.
-import { AmbientLight, BufferAttribute, BufferGeometry, CanvasTexture, DirectionalLight, DoubleSide, Group, Mesh, MeshPhongMaterial, PCFSoftShadowMap, PerspectiveCamera, Scene, SphereGeometry, SRGBColorSpace, WebGLRenderer } from "three";
+import { AmbientLight, BufferAttribute, BufferGeometry, CanvasTexture, DirectionalLight, DoubleSide, Group, Color, Mesh, MeshBasicMaterial, MeshPhongMaterial, PCFSoftShadowMap, PerspectiveCamera, PlaneGeometry, Scene, SphereGeometry, SRGBColorSpace, WebGLRenderer } from "three";
 import { H, W, type SheetId } from "../shared";
-import { finish, style } from "./style";
+import { finish, style, sunlight } from "./style";
 import { calm } from "./mood";
 import { SHOWS, type Show } from "./shows";
 import { ACTORS, blobMove, LAWN, LAWNS, moveFor, type Actor, type Move } from "./figures";
@@ -132,7 +132,7 @@ type Skin = Mesh<BufferGeometry, MeshPhongMaterial>;
 /** group trägt Drehpunkt und Bewegung, body darin nur die Dicke: So hängt der Löffel am Arm, ohne mitgestaucht zu werden */
 type Bit = { group: Group; body: Group; at: { x: number; y: number }; z: number; move?: Move; time: { value: number }; bend: { value: number }; /** 0 = liegt flach, 1 = lebendig */ k: { value: number }; wave: number };
 type Body = { group: Group; home: { x: number; y: number }; move: Move; bits: Bit[]; puffs: Skin[]; /** Fährt auf der Strecke */ drive?: Drive; shade?: ReturnType<typeof shadow>; /** Schatten am Boden für Figuren, die stehen */ blot?: ReturnType<typeof shadow>; ground: number; wide: number };
-type Piece = { shape: Shape; depth: number; z: number; at?: [number, number]; wave: number; move?: Move; pair?: boolean; on?: number; /** Umrisse für gerade Seitenwände */ walls?: string[] };
+type Piece = { shape: Shape; depth: number; z: number; at?: [number, number]; wave: number; move?: Move; pair?: boolean; on?: number; /** Umrisse für gerade Seitenwände */ walls?: string[]; glow?: boolean };
 
 /** Vorder- und Rückseite einer Figur, aus einer oder mehreren Schichten */
 class Sheets {
@@ -254,8 +254,10 @@ function build(p: Piece, all: Cells, [px, py]: [number, number], picture: HTMLCa
     s.vertexShader = "uniform float time, bend;\nvarying float vFront, vNz;\n" + s.vertexShader.replace("#include <begin_vertex>",
       `#include <begin_vertex>\nvNz = abs(normal.z);\nvFront = abs(dot(normalize((modelViewMatrix * vec4(0.0, 0.0, 1.0, 0.0)).xyz), normalize((modelViewMatrix * vec4(position, 1.0)).xyz)));\ntransformed.z += bend * uv.x * uv.x * sin(time * 6.0 - uv.x * 4.0);`);
   };
-  finish(mat, bit.k);
-  body.add(new Mesh(geo, mat));
+  finish(mat, bit.k, p.glow);
+  const front = new Mesh(geo, mat);
+  front.userData.glow = p.glow;
+  body.add(front);
   if (p.walls) body.add(walls(p.walls, base, px, py, picture, bit.k));
   return bit;
 }
@@ -398,6 +400,16 @@ function walls(outlines: string[], d: number, px: number, py: number, picture: H
   return new Mesh(geo, mat);
 }
 
+/** Warmer Schein hinter der Sonne, in ihrer Farbe */
+function halo(color: Color, r: number): Mesh<PlaneGeometry, MeshBasicMaterial> {
+  const g = canvas(128, 128), fade = g.createRadialGradient(64, 64, 12, 64, 64, 64);
+  for (const [at, a] of [[0, 1], [0.3, 0.72], [0.55, 0.28], [0.8, 0.07], [1, 0]]) fade.addColorStop(at, `rgba(255,255,255,${a})`);
+  g.fillStyle = fade; g.fillRect(0, 0, 128, 128);
+  const m = new Mesh(new PlaneGeometry(r * 6, r * 6), new MeshBasicMaterial({ map: new CanvasTexture(g.canvas), color, transparent: true, depthWrite: false }));
+  m.renderOrder = -20; m.frustumCulled = false;
+  return m;
+}
+
 /** Wölkchen aus dem Auspuff */
 const PUFFS = 5;
 function puff(o: Skin, t: number, k: number, i: number): void {
@@ -435,7 +447,7 @@ function assemble(at: [number, number] | undefined, move: Move, pieces: Piece[],
   if (shade) group.add(shade);
   const blot = ground && shadow(1, 1);
   if (blot) { blot.rotation.x = 0; blot.frustumCulled = false; }
-  group.traverse((m) => { m.frustumCulled = false; if (m instanceof Mesh && m !== shade && m !== blot) m.castShadow = m.receiveShadow = true; });
+  group.traverse((m) => { m.frustumCulled = false; if (m instanceof Mesh && m !== shade && m !== blot) m.castShadow = m.receiveShadow = !m.userData.glow; });
   return { group, home: { x: cx - W / 2, y: H / 2 - cy - (road ? FLOOR : 0) }, move, bits, puffs, drive: road, shade, blot, ground: ground ? H / 2 - ground[0] : 0, wide: ground?.[1] ?? 0 };
 }
 
@@ -443,7 +455,8 @@ function assemble(at: [number, number] | undefined, move: Move, pieces: Piece[],
 function pieces(sheet: SheetId, actor: Actor): Piece[] {
   const pic = PICTURES[sheet], paths = (list: string[] | undefined, which: number[] = []) => which.map((i) => new Path2D(list![i]));
   return actor.parts.map((p) => {
-    const areas = paths(pic.areas, p.areas), solid = paths(pic.areas, p.solid ?? p.areas), ink = paths(pic.ink, p.ink), black = paths(pic.black, p.black), cut = paths(pic.areas, p.cut), under = paths(pic.areas, p.under);
+    const some = (list: Path2D[]) => p.only ? p.areas.map((i) => { const [first, ...rest] = pic.areas[i].split(/(?=M)/); return new Path2D(p.only === "first" ? first : rest.join("")); }) : list;
+    const areas = some(paths(pic.areas, p.areas)), solid = some(paths(pic.areas, p.solid ?? p.areas)), ink = paths(pic.ink, p.ink), black = paths(pic.black, p.black), cut = paths(pic.areas, p.cut), under = paths(pic.areas, p.under);
     const fill = (g: G, list: Path2D[]) => { g.fillStyle = PAPER; for (const d of list) g.fill(d); };
     const full = (g: G, list: Path2D[]) => { fill(g, list); g.strokeStyle = PAPER; g.lineWidth = INK; g.lineJoin = "round"; for (const d of list) g.stroke(d); };
     const shape: Shape = {
@@ -462,7 +475,7 @@ function pieces(sheet: SheetId, actor: Actor): Piece[] {
     if (under.length) shape.under = (g) => over(g, under);
     shape.dark = p.dark;
     if (p.bare) shape.trim = (g) => { g.lineWidth = 26; g.stroke(areas[0]); };
-    return { shape, depth: p.depth, z: p.z ?? 0, at: p.at, wave: p.wave ?? 0, move: p.move, pair: p.pair, on: p.on, walls: p.box ? p.areas.map((i) => pic.areas[i]) : undefined };
+    return { shape, depth: p.depth, z: p.z ?? 0, at: p.at, wave: p.wave ?? 0, move: p.move, pair: p.pair, on: p.on, glow: p.glow, walls: p.box ? p.areas.map((i) => pic.areas[i]) : undefined };
   });
 }
 
@@ -553,6 +566,9 @@ export class Alive {
   private readonly camera = new PerspectiveCamera(FOV, W / H, 100, 6000);
   private readonly ambient = new AmbientLight(0xffffff);
   private readonly sun = new DirectionalLight(0xffffff);
+  /** Schwaches Licht von vorn: Was der Sonne abgewandt ist, bleibt erkennbar */
+  private readonly fill = new DirectionalLight(0xffffff);
+  private halo: { mesh: ReturnType<typeof halo>; of: Body } | null = null;
   private bodies: Body[] = [];
   private track = TRACKS[0];
   private stage: Stage | null = null;
@@ -566,12 +582,12 @@ export class Alive {
   constructor() {
     // Bildebene z = 0 deckt sich genau mit dem Blatt
     this.camera.position.z = H / 2 / Math.tan(FOV * Math.PI / 360);
-    this.sun.position.set(-1000, 2000, 1700);
+    this.fill.position.set(0, 300, 1000);
     this.sun.castShadow = true;
     const { camera, mapSize } = this.sun.shadow;
     camera.left = -1500; camera.right = 1500; camera.top = 1300; camera.bottom = -1300; camera.near = 200; camera.far = 6000;
     mapSize.set(2048, 2048); this.sun.shadow.normalBias = 5; this.sun.shadow.bias = -0.0006; this.sun.shadow.radius = 3;
-    this.scene.add(this.ambient, this.sun);
+    this.scene.add(this.ambient, this.sun, this.fill);
     this.hide();
   }
 
@@ -605,6 +621,7 @@ export class Alive {
       : blobs(picture).map((p, i) => ({ at: undefined, ground: undefined, puffs: undefined, drive: undefined, move: blobMove(variant, i), pieces: [p] }));
     if (!cast.length) return;
     this.bodies = cast.map((c) => assemble(c.at, c.move, c.pieces, picture, c.puffs, c.drive, c.ground));
+    this.daylight(actors?.findIndex((a) => a.light) ?? -1, cast.map((c) => c.pieces), picture);
     seen = null;
     const lead = cast.find((c) => c.drive)?.drive;
     this.track = TRACKS[(show ? show.track ?? 0 : variant) % TRACKS.length];
@@ -625,14 +642,31 @@ export class Alive {
     for (const l of this.layers) l.hidden = false;
   }
 
+  /** Das Licht kommt von dort, wo die Sonne gemalt ist, mit einem Hauch ihrer Farbe. Ohne Sonne von links oben. */
+  private daylight(index: number, parts: Piece[][], picture: HTMLCanvasElement): void {
+    const b = this.bodies[index];
+    this.sun.color.set(0xffffff);
+    if (!b) sunlight.value.set(-0.45, 1, 0.55);
+    else {
+      sunlight.value.set(b.home.x / 620, 1, 0.3);
+      const color = new Color(main(parts[index][0].shape, picture)), { r, g, b: blue } = color, white = Math.min(r, g, blue) > 0.8;
+      if (white) color.set(0xfff0b0);
+      this.sun.color.lerp(color, 0.25).multiplyScalar(1 / Math.max(this.sun.color.r, this.sun.color.g, this.sun.color.b));
+      this.halo = { mesh: halo(color.lerp(new Color(0xffffff), 0.25), b.wide || 100), of: b };
+      this.scene.add(this.halo.mesh);
+    }
+    sunlight.value.normalize();
+    this.sun.position.copy(sunlight.value).multiplyScalar(2800);
+  }
+
   stop(): void { if (this.running) this.stopAt = performance.now(); }
   /** Sofort weg, ohne Rückweg */
   clear(): void {
-    for (const o of [...this.bodies.map((b) => b.group), ...this.bodies.flatMap((b) => b.blot ? [b.blot] : []), ...(this.props ? [this.props.group] : []), ...(this.stage ? [this.stage.group] : [])]) {
+    for (const o of [...this.bodies.map((b) => b.group), ...this.bodies.flatMap((b) => b.blot ? [b.blot] : []), ...(this.props ? [this.props.group] : []), ...(this.stage ? [this.stage.group] : []), ...(this.halo ? [this.halo.mesh] : [])]) {
       o.traverse((m) => { if (m instanceof Mesh) { const q = m as Skin; q.geometry.dispose(); q.material.map?.dispose(); (q.material.userData.side as CanvasTexture | undefined)?.dispose(); q.material.dispose(); } });
       o.removeFromParent();
     }
-    this.stage = this.props = this.show = null;
+    this.stage = this.props = this.show = this.halo = null;
     this.bodies = [];
     this.from = this.stopAt = 0;
     this.hide();
@@ -650,8 +684,9 @@ export class Alive {
     const ease = (v: number) => { const q = Math.max(0, Math.min(1, v)); return q * q * (3 - 2 * q); };
     // Erst aufblasen, dann loslegen; auf dem Rückweg steht die Zeit still
     const age = ((this.stopAt || now) - this.from) / 1000, k = ease(age / 1.1) * (1 - ease(back)), t = style.fps ? Math.floor(Math.max(0, age - 1.1) * style.fps) / style.fps : Math.max(0, age - 1.1);
-    this.ambient.intensity = Math.PI * (1 - 0.4 * k);
-    this.sun.intensity = Math.PI * 0.62 * k;
+    this.ambient.intensity = Math.PI * (1 - 0.5 * k);
+    this.sun.intensity = Math.PI * 0.72 * k;
+    this.fill.intensity = Math.PI * 0.2 * k;
     this.sun.shadow.intensity = 0.75 * k;
     this.stage?.frame(k, t);
     for (const b of this.bodies) {
@@ -663,8 +698,9 @@ export class Alive {
       if (b.blot) {
         // Schatten bleibt am Boden und wird blasser, je höher die Figur springt
         const high = Math.max(0, b.group.position.y - b.home.y), s = b.group.scale.x / (1 + high / 500), z = b.group.position.z, far = 1903 / (1903 - z);
-        b.blot.position.set(b.group.position.x, b.ground + (far - 1) * 90 * Math.sign(z), z - 230 * s);
-        b.blot.scale.set(b.wide * s, 34 * s, 1); b.blot.material.opacity = 0.26 * k / (1 + high / 160);
+        const lean = -sunlight.value.x / sunlight.value.y; // fällt von der Sonne weg
+        b.blot.position.set(b.group.position.x + lean * (b.wide * 0.35 * s + high * 0.5), b.ground + (far - 1) * 90 * Math.sign(z), z - 230 * s);
+        b.blot.scale.set(b.wide * s * (1 + 0.3 * Math.abs(lean)), 34 * s, 1); b.blot.material.opacity = 0.26 * k / (1 + high / 160);
       }
       for (const [i, c] of b.bits.entries()) {
         // Flach liegen alle Teile fast aufeinander: der Reihe nach stapeln, sonst flimmern sie durcheinander
@@ -674,6 +710,11 @@ export class Alive {
         c.k.value = k; c.time.value = t; c.bend.value = c.wave * k * Math.min(1, t);
       }
       b.puffs.forEach((m, i) => puff(m, t, k, i));
+    }
+    if (this.halo) {
+      const { mesh, of } = this.halo, q = of.group;
+      mesh.position.set(q.position.x, q.position.y, q.position.z - 90); mesh.scale.setScalar(q.scale.x * (1 + 0.06 * sin(t * 2.2 - 0.5)));
+      mesh.material.opacity = 0.75 * k;
     }
     this.props?.frame(t, k);
     const w = this.view.clientWidth, h = this.view.clientHeight, ratio = Math.min(this.sharp, devicePixelRatio);
