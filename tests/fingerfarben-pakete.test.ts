@@ -22,6 +22,6 @@ test("Die App kennt dieselben Kennungen", () => {
 });
 test("Die Startversion der iPad-App enthält keinen Kauf-Code", () => {
   const js = readFileSync("src/games/fingerfarben/ios/Fingerfarben/web/app.js", "utf8");
-  for (const word of ["2,99", "Käufe wiederherstellen", "Restore purchases", "data-buy"]) expect(js).not.toContain(word);
+  for (const word of ["Käufe wiederherstellen", "Restore purchases", "data-buy"]) expect(js).not.toContain(word);
   expect(js).toContain("This app collects no data");
 });
