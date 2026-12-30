@@ -414,14 +414,15 @@ function connect(): void {
 }
 
 // ---------- Finger ----------
-const fingers = new Map<number, Stroke>();
+/** Zeiger (Maus, Stift) nach Nummer, Finger als "f" + Nummer */
+const fingers = new Map<number | string, Stroke>();
 const nonce = random(8);
 let next = 0, box = sheetBox.getBoundingClientRect();
 const measure = () => { box = sheetBox.getBoundingClientRect(); };
 new ResizeObserver(measure).observe(board);
-const place = (e: PointerEvent): [number, number] => [Math.round((e.clientX - box.left) / box.width * W), Math.round((e.clientY - box.top) / box.height * H)];
+const place = (e: { clientX: number; clientY: number }): [number, number] => [Math.round((e.clientX - box.left) / box.width * W), Math.round((e.clientY - box.top) / box.height * H)];
 
-function begin(id: number, x: number, y: number, like?: Stroke): void {
+function begin(id: number | string, x: number, y: number, like?: Stroke): void {
   const used = new Set([...fingers.values()].map((s) => s.color));
   const unused = COLORS.map((_, i) => i).filter((i) => !used.has(i)), pool = unused.length ? unused : COLORS.map((_, i) => i);
   const s: Stroke = {
@@ -433,36 +434,58 @@ function begin(id: number, x: number, y: number, like?: Stroke): void {
   paper.add(s);
 }
 if (!watch) {
-  board.addEventListener("pointerdown", (e) => {
-    if (e.button > 0) return;
-    if (busy) return;
-    if (alive.running) { send({ t: "play", on: false }); play(false); return; } // Tippen holt die Figuren zurück
+  /** Darf hier jetzt gemalt werden? Tippen holt laufende Figuren zurück. */
+  const may = (): boolean => {
+    if (busy) return false;
+    if (alive.running) { send({ t: "play", on: false }); play(false); return false; }
     if (playing) send({ t: "play", on: false });
     measure();
-    // Finger bleiben von selbst an der Fläche. Ausdrücklich festhalten nur Maus und Stift:
-    // Manche Browser lassen beim Festhalten des zweiten Fingers den ersten los.
-    if (e.pointerType !== "touch") try { board.setPointerCapture(e.pointerId); } catch { /* schon wieder weg */ }
+    return true;
+  };
+  const further = (id: number | string, list: { clientX: number; clientY: number }[]) => {
+    for (const p of list) {
+      const s = fingers.get(id);
+      if (!s) return;
+      const [x, y] = place(p), n = s.pts.length;
+      if (Math.hypot(x - s.pts[n - 2], y - s.pts[n - 1]) < 5) continue;
+      s.pts.push(x, y);
+      if (s.pts.length >= SPLIT) { paper.draw(s); s.done = true; begin(id, x, y, s); }
+    }
+  };
+  const up = (id: number | string) => { const s = fingers.get(id); if (s) { paper.draw(s); s.done = true; fingers.delete(id); } };
+
+  // Finger über Touch-Ereignisse: Pointer-Ereignisse meldet iOS alle auf einmal ab, sobald es beim zweiten Finger ans Zoomen denkt.
+  // Hier zählt nur, welche Finger gerade wirklich liegen. Der Stift kommt als Zeiger.
+  const touch = (e: TouchEvent) => {
+    if (e.cancelable) e.preventDefault();
+    const down = [...e.touches].filter((t) => board.contains(t.target as Node) && (t as Touch & { touchType?: string }).touchType !== "stylus");
+    const lying = new Set(down.map((t) => "f" + t.identifier));
+    if (e.type === "touchend") for (const t of e.changedTouches) further("f" + t.identifier, [t]);
+    for (const id of [...fingers.keys()]) if (typeof id === "string" && !lying.has(id)) up(id);
+    if (e.type === "touchend" || e.type === "touchcancel") return;
+    const fresh = e.type === "touchstart" ? new Set([...e.changedTouches].map((t) => t.identifier)) : null;
+    for (const t of down) {
+      const id = "f" + t.identifier;
+      if (fingers.has(id)) further(id, [t]);
+      else if (fresh?.has(t.identifier)) { if (!may()) return; begin(id, ...place(t)); }
+      // Finger lag schon, als das Blatt wechselte oder die Animation lief: jetzt weitermalen lassen
+      else if (!busy && !playing && !alive.running) { measure(); begin(id, ...place(t)); }
+    }
+  };
+  for (const kind of ["touchstart", "touchmove", "touchend", "touchcancel"] as const) board.addEventListener(kind, touch, { passive: false });
+
+  // Maus und Stift
+  board.addEventListener("pointerdown", (e) => {
+    if (e.button > 0 || e.pointerType === "touch" || !may()) return;
+    try { board.setPointerCapture(e.pointerId); } catch { /* schon wieder weg */ }
     begin(e.pointerId, ...place(e));
   });
   board.addEventListener("pointermove", (e) => {
-    if (!fingers.has(e.pointerId)) {
-      // Finger lag schon, als das Blatt wechselte oder die Animation lief: jetzt weitermalen lassen
-      if (e.pointerType !== "touch" || busy || playing || alive.running) return;
-      measure();
-      return begin(e.pointerId, ...place(e));
-    }
+    if (!fingers.has(e.pointerId)) return;
     const list = e.getCoalescedEvents?.() ?? []; // fehlt ohne HTTPS
-    for (const p of list.length ? list : [e]) {
-      const s = fingers.get(e.pointerId)!, [x, y] = place(p), n = s.pts.length;
-      if (Math.hypot(x - s.pts[n - 2], y - s.pts[n - 1]) < 5) continue;
-      s.pts.push(x, y);
-      if (s.pts.length >= SPLIT) { paper.draw(s); s.done = true; begin(e.pointerId, x, y, s); }
-    }
+    further(e.pointerId, list.length ? list : [e]);
   });
-  const up = (e: PointerEvent) => { const s = fingers.get(e.pointerId); if (s) { paper.draw(s); s.done = true; fingers.delete(e.pointerId); } };
-  board.addEventListener("pointerup", up);
-  board.addEventListener("pointercancel", up);
-  board.addEventListener("lostpointercapture", (e) => { if (e.pointerType !== "touch") up(e); });
+  for (const kind of ["pointerup", "pointercancel", "lostpointercapture"] as const) board.addEventListener(kind, (e) => up(e.pointerId));
   // Zählen, was das Gerät wirklich meldet: Steht im Elternbereich, falls nur ein Finger malt
   for (const kind of ["touchstart", "touchmove"]) addEventListener(kind, (e) => counted((e as TouchEvent).touches.length), { passive: true });
   // Erst wenn kein Finger mehr liegt: Der Wechsel ins Vollbild würde laufende Striche abreißen
