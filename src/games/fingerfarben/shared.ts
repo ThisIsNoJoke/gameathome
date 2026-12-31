@@ -45,6 +45,8 @@ export type ServerMsg =
   | { t: "more"; id: string; pts: number[] }
   | { t: "end"; id: string }
   | { t: "undo"; id: string }
+  /** Nur an das eigene Tablet: Geht es gerade einen Schritt zurück oder vor? */
+  | { t: "steps"; back: boolean; forth: boolean }
   | { t: "play"; on: boolean; variant: number }
   | { t: "who"; count: Partial<Record<SheetId, number>> }
   /** An ein Tablet, das allein malt: Fernseher schaut zu, bitte alles übertragen (oder damit aufhören) */
@@ -63,4 +65,4 @@ export type ClientMsg =
   /** Malt allein. wand: gerade den Zauberstab benutzt */
   | { t: "solo"; wand: boolean }
   | { t: "mirror"; m: MirrorMsg }
-  | { t: "undo" } | { t: "clear" } | { t: "quit" };
+  | { t: "undo" } | { t: "redo" } | { t: "clear" } | { t: "quit" };

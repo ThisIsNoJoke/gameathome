@@ -25,6 +25,8 @@ const HOLD_MS = 2500;
 const svg = (d: string) => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 const ICON = {
   undo: svg(`<path d="M9 5 4 10l5 5M4 10h10a5 5 0 0 1 0 10h-3"/>`),
+  redo: svg(`<path d="m15 5 5 5-5 5M20 10H10a5 5 0 0 0 0 10h3"/>`),
+  stop: svg(`<path d="M6 6l12 12M18 6 6 18"/>`),
   sheets: svg(`<path d="M21 12.5V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h7.5M3 15l4.5-4.5 4 4 2.5-2 1.5 1.2"/><circle cx="15.5" cy="8.3" r="1.5"/><path d="M18.5 15v7M15 18.5h7" stroke-width="2.4"/>`),
   lock: svg(`<rect x="5" y="11" width="14" height="10" rx="2"/><path class="shut" d="M8 11V7a4 4 0 0 1 8 0v4"/><path class="free" d="M8 11V7a4 4 0 0 1 7.500-2"/>`),
   wand: svg(`<path d="m4 20 10-10M12 8l4 4M17 2v4M15 4h4M20 10v4M18 12h4M8 3v3M6.500 4.500h3"/>`),
@@ -41,17 +43,19 @@ const own = q.get("pid") ?? q.get("partyPid") ?? store.get("ff-pid") ?? random(1
 if (!q.has("pid") && !q.has("partyPid")) store.set("ff-pid", own);
 const pid = watch ? "tv" + random(10) : own;
 
+const WAND = say("Lebendig machen", "Bring it to life");
 const app = document.createElement("div");
 app.id = "app";
 app.innerHTML = `
   <nav id="inks" aria-label="${say("Farben", "Colors")}">${[...COLORS.map((_, i) => i), RAINBOW, MIXED].map((c) => `<button data-color="${c}" aria-label="${c === RAINBOW ? say("Regenbogen", "Rainbow") : c === MIXED ? say("Jeder Finger eine andere Farbe", "A different color for every finger") : `${say("Farbe", "Color")} ${c + 1}`}" style="${c < RAINBOW ? `background:${COLORS[c]}` : ""}"></button>`).join("")}
-    <button data-free="0" class="tool" aria-label="${say("In den Formen malen", "Paint inside the shapes")}">${ICON.inside}</button><button data-free="1" class="tool" aria-label="${say("Frei über alles malen", "Paint anywhere")}">${ICON.across}</button>
-    <button data-undo class="tool" aria-label="${say("Rückgängig", "Undo")}">${ICON.undo}</button><button data-lock class="tool" aria-label="${say("Für Erwachsene: gedrückt halten", "For grown-ups: press and hold")}">${ICON.lock}</button>
+    <i class="group steps"></i><button data-undo class="tool back" aria-label="${say("Zurück", "Undo")}">${ICON.undo}</button><button data-redo class="tool forth" aria-label="${say("Wieder vor", "Redo")}">${ICON.redo}</button>
+    <button data-lock class="tool" aria-label="${say("Für Erwachsene: gedrückt halten", "For grown-ups: press and hold")}">${ICON.lock}</button>
     <button data-sheets class="tool big" aria-label="${say("Bilder: neu anfangen oder weitermalen", "Pictures: start new or continue")}">${ICON.sheets}</button></nav>
   <main id="board"><div id="sheet"></div></main>
   <nav id="kit" aria-label="${say("Muster und Pinsel", "Patterns and brushes")}">${TEXTURES.map((t, i) => `<button data-tex="${i}" aria-label="${texture(i, t)}"></button>`).join("")}
-    ${SIZES.map((_, i) => `<button data-size="${i}" class="tool" aria-label="${say("Pinsel", "Brush")} ${i + 1}"><i style="--s:${[18, 38, 66][i]}%"></i></button>`).join("")}<button data-tex="${ERASER}" class="tool" aria-label="${say("Radierer", "Eraser")}">${ICON.eraser}</button>
-    <button data-play class="tool big" aria-label="${say("Lebendig machen", "Bring it to life")}" aria-pressed="false">${ICON.wand}</button></nav>
+    <i class="group modes"></i><button data-free="0" class="tool m0" aria-label="${say("In den Formen malen", "Paint inside the shapes")}">${ICON.inside}</button><button data-free="1" class="tool m1" aria-label="${say("Frei über alles malen", "Paint anywhere")}">${ICON.across}</button><button data-tex="${ERASER}" class="tool m2" aria-label="${say("Radierer", "Eraser")}">${ICON.eraser}</button>
+    <i class="group sizes"></i>${SIZES.map((_, i) => `<button data-size="${i}" class="tool s${i}" aria-label="${say("Pinsel", "Brush")} ${i + 1}"><i style="--s:${[18, 38, 66][i]}%"></i></button>`).join("")}
+    <button data-play class="tool big" aria-label="${WAND}" aria-pressed="false">${ICON.wand}${ICON.stop}</button></nav>
   <div id="net" role="status" hidden>Keine Verbindung. Weitermalen geht trotzdem.</div>
   <section id="picker" hidden></section>
   <section id="start" ${watch ? "hidden" : ""}><div><button id="solo"><svg viewBox="0 0 100 100" aria-hidden="true">${hand(0, 0, 1, "#e5322d")}</svg><b>Allein</b></button>
@@ -68,10 +72,12 @@ const alive = new Alive();
 sheetBox.append(...paper.layers, ...alive.layers);
 
 // ---------- Werkzeuge ----------
-let color = 0, tex = 0, size = 1, free = store.get("ff-free") === "1";
+/** ink: Muster, zu dem es nach dem Radieren zurückgeht */
+let color = 0, tex = 0, ink = 0, size = 1, free = store.get("ff-free") === "1";
+const blank = () => !PICTURES[paper.sheet].areas.length;
 function tools(): void {
   for (const b of app.querySelectorAll<HTMLElement>("[data-color],[data-tex],[data-size],[data-free]")) {
-    const d = b.dataset, on = d.color ? +d.color === color && tex !== ERASER : d.tex ? +d.tex === tex : d.free ? (d.free === "1") === free : +d.size! === size;
+    const d = b.dataset, on = d.color ? +d.color === color && tex !== ERASER : d.tex ? +d.tex === tex : d.free ? tex !== ERASER && (d.free === "1") === (free || blank()) : +d.size! === size;
     b.setAttribute("aria-pressed", String(on));
     if (d.tex && +d.tex !== ERASER) {
       const c = document.createElement("canvas"), g = c.getContext("2d")!;
@@ -84,13 +90,16 @@ function tools(): void {
 }
 function press(b: HTMLElement): void {
   const d = b.dataset;
-  if (busy && !picker.contains(b)) return;
-  if (d.color) { color = +d.color; if (tex === ERASER) tex = 0; tools(); }
-  else if (d.tex) { tex = +d.tex; tools(); }
+  if (busy && !picker.contains(b) && !("play" in d && leave)) return;
+  if (d.color) { color = +d.color; tex = ink; tools(); }
+  else if (d.tex) { tex = +d.tex; if (tex !== ERASER) ink = tex; tools(); }
   else if (d.size) { size = +d.size; tools(); }
-  else if (d.free) { free = d.free === "1"; store.set("ff-free", d.free); tools(); }
+  // Drinnen, drüber, radieren: immer genau eins davon. Leere Blätter haben kein Drinnen.
+  else if (d.free) { if (!blank()) { free = d.free === "1"; store.set("ff-free", d.free); } else if (d.free === "0") return; tex = ink; tools(); }
   else if ("undo" in d) { flush(); send({ t: "undo" }); } // erst das Strichende melden, sonst trifft es den vorletzten
+  else if ("redo" in d) { flush(); send({ t: "redo" }); }
   else if ("play" in d) {
+    if (leave) { if (!send({ t: "play", on: false })) play(false); return; }
     // Sofort sperren, nicht erst nach der Antwort: Kinder tippen schneller
     hush(WAIT_MS, !playing);
     if (!send({ t: "play", on: !playing })) ready();
@@ -114,7 +123,7 @@ for (const box of [$("#inks"), $("#kit"), picker]) {
   });
 }
 
-/** Nach dem Zauberstab ist alles außer dem Schloss gesperrt, sonst reißt wildes Tippen die Animation gleich wieder ab */
+/** Nach dem Zauberstab ist alles außer dem Schloss und dem Knopf zum Aufhören gesperrt, sonst reißt wildes Tippen die Animation gleich wieder ab */
 let busy = 0;
 /** Höchstens so lange auf Server und Aufbau warten */
 const WAIT_MS = 6000;
@@ -138,10 +147,20 @@ let playing = false;
 let show = 0;
 /** Laufende Nummer, und der Zeitgeber, der das Bild nach der Geschichte zurückholt */
 let act = 0, curtain = 0;
+/** Der Zauberstab ist jetzt der Knopf zum Aufhören. Kurz nach dem Start noch nicht, sonst bricht ein Doppeltipp gleich wieder ab. */
+let leave = false, door = 0;
+const DOOR_MS = 900;
+function exit(open: boolean): void {
+  clearTimeout(door);
+  leave = open;
+  document.body.classList.toggle("leave", open);
+  $("[data-play]").setAttribute("aria-label", open ? say("Aufhören, zurück zum Bild", "Stop, back to the picture") : WAND);
+}
 function play(on: boolean, variant = 0): void {
   playing = on;
   if (on) act = variant;
   clearTimeout(curtain);
+  exit(false);
   if (on && den) tell({ t: "solo", wand: true });
   if (on) {
     // Finger, die noch liegen, fertig malen, damit ihre Striche mitkommen
@@ -157,6 +176,7 @@ function play(on: boolean, variant = 0): void {
       if (!alive.running) return ready();
       hush(SHOWS[paper.sheet] ? STORY_MS : SHOW_MS);
       sound.magic(paper.sheet);
+      door = window.setTimeout(() => { if (turn === show && alive.running && !camera) exit(true); }, DOOR_MS);
       if (SHOWS[paper.sheet]) curtain = window.setTimeout(() => { if (turn === show && alive.running) send({ t: "play", on: false }); }, length(paper.sheet, act) * 1000 + CURTAIN_MS);
     }));
     return;
@@ -168,7 +188,9 @@ function play(on: boolean, variant = 0): void {
 }
 /** Neues Blatt aufgeschlagen: Figuren weg */
 function fresh(): void {
-  document.body.classList.toggle("blank", !PICTURES[paper.sheet].areas.length);
+  document.body.classList.toggle("blank", blank());
+  tools();
+  exit(false);
   playing = false;
   clearTimeout(curtain);
   sound.quiet();
@@ -213,6 +235,7 @@ function record(): void {
     if (!c) return note(say("Auf diesem Gerät lässt sich leider kein Video aufnehmen.", "Sorry, this device can’t record a video."));
     const long = length(paper.sheet, act) * 1000 + 600;
     hush(long + 1000);
+    exit(false);
     setTimeout(async () => {
       camera = null;
       const b = await c.stop();
@@ -343,7 +366,7 @@ const me: Conn = { pid: own, room: "SOLO", name: "", watch: false, send: (d) => 
 /** Direkt an den Server, auch wenn allein gemalt wird */
 const tell = (m: ClientMsg): void => { if (ws?.readyState === 1) ws.send(JSON.stringify(m)); };
 /** Der Fernseher als stiller Zuschauer im eigenen Raum. Sitzt nur dort, wenn der Server darum bittet. */
-const screen: Conn = { pid: "screen", room: "SOLO", name: "", watch: true, send: (d) => { const m = JSON.parse(d as string) as ServerMsg; if (m.t !== "who" && m.t !== "quit" && m.t !== "mirror") tell({ t: "mirror", m }); } };
+const screen: Conn = { pid: "screen", room: "SOLO", name: "", watch: true, send: (d) => { const m = JSON.parse(d as string) as ServerMsg; if (m.t !== "who" && m.t !== "quit" && m.t !== "mirror" && m.t !== "steps") tell({ t: "mirror", m }); } };
 function choose(next: "solo" | "team"): void {
   $("#start").hidden = true;
   lock();
@@ -365,7 +388,7 @@ function choose(next: "solo" | "team"): void {
   }
   turn(paper.sheet);
 }
-const send = (m: ClientMsg): boolean => { if (den) { if (m.t === "begin" || m.t === "more" || m.t === "undo" || m.t === "clear") dirty = true; den.receive(me, JSON.stringify(m)); return true; } if (ws?.readyState !== 1) return false; ws.send(JSON.stringify(m)); return true; };
+const send = (m: ClientMsg): boolean => { if (den) { if (m.t === "begin" || m.t === "more" || m.t === "undo" || m.t === "redo" || m.t === "clear") dirty = true; den.receive(me, JSON.stringify(m)); return true; } if (ws?.readyState !== 1) return false; ws.send(JSON.stringify(m)); return true; };
 
 /** Blatt aufschlagen; bis der Server antwortet, sammeln sich eigene Striche in mine */
 function turn(sheet: SheetId): void {
@@ -385,6 +408,10 @@ function flush(): void {
     if (m.s.done) { send({ t: "end", id }); mine.delete(id); }
   }
 }
+function steps(back: boolean, forth: boolean): void {
+  $("[data-undo]").setAttribute("aria-disabled", String(!back));
+  $("[data-redo]").setAttribute("aria-disabled", String(!forth));
+}
 function receive(m: ServerMsg): void {
   if (m.t === "quit") return quit();
   if (m.t === "mirror") {
@@ -393,11 +420,13 @@ function receive(m: ServerMsg): void {
     if (m.on) den.join(screen);
     return;
   }
+  if (m.t === "steps") return steps(m.back, m.forth);
   if (m.t === "who") { count = m.count; return badges(); }
   if (m.t === "sheet") {
     if (!watch && m.sheet !== paper.sheet) return; // schon weitergeblättert
     // Geleert, während noch Finger liegen: Deren Striche enden hier
     if (synced && !watch) { mine.clear(); fingers.clear(); }
+    steps(false, false); // sagt der Raum gleich danach neu
     paper.open(m.sheet, m.strokes);
     fresh();
     for (const p of mine.values()) { p.sent = -1; paper.add(p.s); }

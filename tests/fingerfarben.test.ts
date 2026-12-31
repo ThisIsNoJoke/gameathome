@@ -57,6 +57,39 @@ test("Zurück nimmt nur den eigenen letzten fertigen Strich, und nur einen frisc
   expect(b.of("undo")).toHaveLength(1);
 });
 
+test("Vor holt Zurückgenommenes in derselben Reihenfolge wieder, bis neu gemalt wird, und jedes Tablet nur seins", () => {
+  const { tablet } = table(), a = tablet("anna"), b = tablet("bennu");
+  const paint = (t: typeof a, id: string) => { t.send({ t: "begin", stroke: stroke(id) }); t.send({ t: "end", id }); };
+  const ids = () => tablet("cleo").sheet().strokes.map((s) => s.id);
+  paint(a, "aaaa-1"); paint(a, "aaaa-2"); paint(a, "aaaa-3");
+  expect(a.of("steps")).toEqual([{ t: "steps", back: true, forth: false }]);
+  a.send({ t: "undo" }); a.send({ t: "undo" });
+  b.send({ t: "redo" });
+  expect(ids()).toEqual(["aaaa-1"]);
+  expect(a.of("steps").at(-1)).toEqual({ t: "steps", back: true, forth: true });
+  a.send({ t: "redo" }); a.send({ t: "redo" }); a.send({ t: "redo" });
+  expect(ids()).toEqual(["aaaa-1", "aaaa-2", "aaaa-3"]);
+  expect(b.of("begin").slice(-2)).toMatchObject([{ stroke: { id: "aaaa-2", done: true } }, { stroke: { id: "aaaa-3", done: true } }]);
+  a.send({ t: "undo" });
+  paint(b, "bbbb-1"); // andere dürfen weitermalen
+  a.send({ t: "redo" });
+  expect(ids()).toEqual(["aaaa-1", "aaaa-2", "bbbb-1", "aaaa-3"]);
+  a.send({ t: "undo" }); paint(a, "aaaa-4"); a.send({ t: "redo" });
+  expect(ids()).toEqual(["aaaa-1", "aaaa-2", "bbbb-1", "aaaa-4"]);
+  a.send({ t: "undo" }); a.send({ t: "clear" }); a.send({ t: "redo" });
+  expect(ids()).toEqual([]);
+});
+
+test("Zurück reicht nie weiter, als der Browser noch einzelne Striche kennt", () => {
+  const { tablet } = table(), a = tablet("anna");
+  for (let i = 0; i < 100; i++) { a.send({ t: "begin", stroke: stroke(`aaaa-${i}`) }); a.send({ t: "end", id: `aaaa-${i}` }); }
+  for (let i = 0; i < 99; i++) a.send({ t: "undo" });
+  expect(a.of("undo")).toHaveLength(UNDO_WINDOW);
+  expect(a.of("steps").at(-1)).toEqual({ t: "steps", back: false, forth: true });
+  for (let i = 0; i < 99; i++) a.send({ t: "redo" });
+  expect(tablet("bennu").sheet().strokes.map((s) => s.id)).toEqual(Array.from({ length: 100 }, (_, i) => `aaaa-${i}`));
+});
+
 test("Nach einem Funkloch wird ein Strich ersetzt, nicht verdoppelt", () => {
   const { room, tablet } = table(), a = tablet("anna");
   a.send({ t: "begin", stroke: stroke("aaaa-1") });

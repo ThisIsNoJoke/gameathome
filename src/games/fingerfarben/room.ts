@@ -3,7 +3,7 @@ import type { Conn } from "../types";
 import { COLORS, ERASER, FREE, H, MAX_REGION, MAX_SHEET, MAX_STROKE, RAINBOW, SHEETS, SIZES, UNDO_WINDOW, SHOWS, VARIANTS, W, type MirrorMsg, type ServerMsg, type SheetId, type Stroke } from "./shared";
 
 type Kept = Stroke & { pid: string; by: Conn };
-type Sheet = { strokes: Kept[]; numbers: number; playing: boolean; /** Letzte Bewegung, -1 = noch keine */ variant: number; /** Schon gezeigte dieser Runde */ seen: number[] };
+type Sheet = { strokes: Kept[]; numbers: number; /** Zurückgenommenes, das Neueste zuletzt */ undone: Kept[]; /** Ab diesem Strich lässt sich zurücknehmen, davor ist im Browser alles eingebacken */ low: number; playing: boolean; /** Letzte Bewegung, -1 = noch keine */ variant: number; /** Schon gezeigte dieser Runde */ seen: number[] };
 /** So viele Finger zugleich je Gerät */
 const MAX_FINGERS = 20;
 
@@ -51,6 +51,8 @@ export class Room {
   /** Das davon, das zuletzt gezaubert hat, und das, das gerade überträgt */
   private star: Conn | null = null;
   private live: Conn | null = null;
+  /** Was jedes Tablet zuletzt über seine Knöpfe Zurück und Vor weiß */
+  private readonly told = new Map<Conn, string>();
 
   constructor(readonly code: string, private readonly now: () => number = Date.now, private readonly maxSheet = MAX_SHEET, private readonly random: () => number = Math.random) {}
 
@@ -65,6 +67,7 @@ export class Room {
     this.finish(c);
     this.conns.delete(c);
     this.solos.delete(c);
+    this.told.delete(c);
     if (!this.conns.size) this.emptyAt = this.now();
     this.who();
   }
@@ -101,21 +104,35 @@ export class Room {
     if (m.t === "undo") {
       this.play(key, false);
       const i = sheet.strokes.findLastIndex((s) => s.pid === c.pid && s.done);
-      if (i < 0 || i < sheet.strokes.length - UNDO_WINDOW) return;
+      if (i < sheet.low) return;
       const [gone] = sheet.strokes.splice(i, 1);
       sheet.numbers -= gone.pts.length;
-      return this.cast({ t: "undo", id: gone.id }, key);
+      sheet.undone.push(gone);
+      if (sheet.undone.length > UNDO_WINDOW * 4) sheet.undone.shift();
+      this.cast({ t: "undo", id: gone.id }, key);
+      return this.steps(key);
+    }
+    if (m.t === "redo") {
+      this.play(key, false);
+      const i = sheet.undone.findLastIndex((s) => s.pid === c.pid);
+      if (i < 0) return;
+      const [back] = sheet.undone.splice(i, 1);
+      this.push(sheet, back);
+      this.cast({ t: "begin", stroke: wire(back) }, key);
+      this.trim(sheet);
+      return this.steps(key);
     }
     if (m.t === "clear") {
       this.play(key, false);
       this.sheets.delete(key);
-      return this.cast({ t: "sheet", sheet: key, strokes: [] }, key);
+      return this.spread(key, []);
     }
     const s = sheet.strokes.findLast((x) => x.id === m.id && x.by === c && !x.done);
     if (!s) return;
     if (m.t === "end") {
       s.done = true;
       this.cast({ t: "end", id: s.id }, key, c);
+      this.steps(key);
     } else if (m.t === "more") {
       const pts = points(m.pts, MAX_STROKE - s.pts.length);
       if (!pts) return;
@@ -149,9 +166,31 @@ export class Room {
   /** Anderes Bild auf dasselbe Blatt legen, leer oder ein aufgehobenes. Ungültige Striche fallen weg. */
   lay(c: Conn, key: SheetId, strokes: unknown[]): void {
     const sheet = this.sheet(key);
-    sheet.strokes = []; sheet.numbers = 0; sheet.playing = false;
+    sheet.strokes = []; sheet.undone = []; sheet.numbers = sheet.low = 0; sheet.playing = false;
     for (const v of strokes) { this.begin(c, key, sheet, v); for (const s of sheet.strokes.slice(-1)) s.done = true; }
-    this.cast({ t: "sheet", sheet: key, strokes: sheet.strokes.map(wire) }, key, c);
+    this.spread(key, sheet.strokes, c);
+  }
+  /** Ganzes Blatt neu an alle, die es offen haben */
+  private spread(key: SheetId, strokes: Stroke[], except?: Conn): void {
+    this.cast({ t: "sheet", sheet: key, strokes: strokes.map(wire) }, key, except);
+    for (const [c, on] of this.conns) if (on === key) this.told.delete(c);
+    this.steps(key);
+  }
+  /** Sagt jedem Tablet auf dem Blatt, ob Zurück und Vor gerade etwas bewirken. Nur wenn sich etwas ändert. */
+  private steps(key: SheetId): void {
+    const sheet = this.sheet(key);
+    for (const [c, on] of this.conns) {
+      if (on !== key || c.watch) continue;
+      const back = sheet.strokes.findLastIndex((s) => s.pid === c.pid && s.done) >= sheet.low, forth = sheet.undone.some((s) => s.pid === c.pid), now = `${back}${forth}`;
+      if ((this.told.get(c) ?? "falsefalse") === now) continue;
+      this.told.set(c, now);
+      c.send(JSON.stringify({ t: "steps", back, forth } satisfies ServerMsg));
+    }
+  }
+  private push(sheet: Sheet, s: Kept): void {
+    sheet.strokes.push(s);
+    sheet.numbers += s.pts.length;
+    sheet.low = Math.max(sheet.low, sheet.strokes.length - UNDO_WINDOW);
   }
 
   private begin(c: Conn, key: SheetId, sheet: Sheet, v: unknown): void {
@@ -162,20 +201,25 @@ export class Room {
     if (old >= 0 && sheet.strokes[old].pid !== c.pid) return;
     if (sheet.strokes.filter((s) => s.by === c && !s.done).length >= MAX_FINGERS) return;
     const s: Kept = { ...q, done: false, pid: c.pid, by: c };
-    if (old >= 0) { sheet.numbers -= sheet.strokes[old].pts.length; sheet.strokes[old] = s; } else sheet.strokes.push(s);
-    sheet.numbers += s.pts.length;
+    if (old >= 0) { sheet.numbers += s.pts.length - sheet.strokes[old].pts.length; sheet.strokes[old] = s; }
+    else {
+      this.push(sheet, s);
+      // Wer weitermalt, kann das Zurückgenommene nicht mehr vorholen
+      sheet.undone = sheet.undone.filter((q) => q.pid !== c.pid);
+    }
     this.cast({ t: "begin", stroke: wire(s) }, key, c);
     this.trim(sheet);
+    this.steps(key);
   }
 
   /** Speicher begrenzen: Ganz alte Striche fallen weg. Wer schon malt, behält sie im Bild. */
   private trim(sheet: Sheet): void {
-    while (sheet.numbers > this.maxSheet && sheet.strokes[0]?.done) sheet.numbers -= sheet.strokes.shift()!.pts.length;
+    while (sheet.numbers > this.maxSheet && sheet.strokes[0]?.done) { sheet.numbers -= sheet.strokes.shift()!.pts.length; sheet.low = Math.max(0, sheet.low - 1); }
   }
 
   private sheet(key: SheetId): Sheet {
     let s = this.sheets.get(key);
-    if (!s) this.sheets.set(key, (s = { strokes: [], numbers: 0, playing: false, variant: -1, seen: [] }));
+    if (!s) this.sheets.set(key, (s = { strokes: [], numbers: 0, undone: [], low: 0, playing: false, variant: -1, seen: [] }));
     return s;
   }
 
@@ -184,6 +228,8 @@ export class Room {
     if (!this.count()[key]) sheet.playing = false; // alle waren weg
     this.conns.set(c, key);
     c.send(JSON.stringify({ t: "sheet", sheet: key, strokes: sheet.strokes.map(wire) } satisfies ServerMsg));
+    this.told.delete(c);
+    this.steps(key);
     if (sheet.playing) c.send(JSON.stringify({ t: "play", on: true, variant: Math.max(0, sheet.variant) } satisfies ServerMsg));
   }
 
@@ -192,6 +238,7 @@ export class Room {
     const key = this.conns.get(c);
     if (!key) return;
     for (const s of this.sheet(key).strokes) if (s.by === c && !s.done) { s.done = true; this.cast({ t: "end", id: s.id }, key, c); }
+    this.steps(key);
   }
 
   private count(): Partial<Record<SheetId, number>> {
