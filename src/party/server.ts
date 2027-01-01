@@ -32,7 +32,9 @@ export function backHome(req: Request, url: URL, gameId: string): Response | nul
 /** HTML-Seite ausliefern; party.js bringt laufende Spiele wieder zurück zur Auswahl */
 export async function page(path: string): Promise<Response> {
   const html = await Bun.file(path).text();
-  return new Response(html.replace("<head>", `<head><script src="/party.js"${OPEN_GAMES ? " data-open" : ""}></script>`), {
+  // Ohne die erste Zeile öffnen ältere iPhones ein Symbol vom Home-Bildschirm wieder mit Browserleisten
+  const home = `<meta name="apple-mobile-web-app-capable" content="yes" />${html.includes("apple-touch-icon") ? "" : `<link rel="apple-touch-icon" href="/start/icon.png" />`}`;
+  return new Response(html.replace("<head>", `<head>${home}<script src="/party.js"${OPEN_GAMES ? " data-open" : ""}></script>`), {
     headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache" },
   });
 }
@@ -47,6 +49,15 @@ export async function handlePartyRequest(req: Request, url: URL): Promise<Respon
   if (path === "/api/info") {
     const list = addresses();
     return Response.json({ port: PORT, lanIp: list[0]?.ip ?? null, ipAddresses: list.map((a) => a.ip), addresses: list, advertisedHost: advertisedHost(req) });
+  }
+  // Das iPhone legt beim Speichern auf dem Home-Bildschirm diese Startadresse ab: immer der persönliche Link, nie das gerade laufende Spiel
+  if (path === "/app.webmanifest") {
+    const pid = url.searchParams.get("p") ?? "";
+    return new Response(JSON.stringify({
+      name: "Spieleabend", short_name: "Spieleabend", lang: "de", display: "standalone", scope: "/",
+      start_url: /^[a-zA-Z0-9_-]{8,24}$/.test(pid) ? `/join?p=${pid}` : "/join",
+      background_color: "#14463d", theme_color: "#14463d", icons: [{ src: "/start/icon.png", sizes: "180x180", type: "image/png" }],
+    }), { headers: { "Content-Type": "application/manifest+json", "Cache-Control": "no-store" } });
   }
   if (path === "/api/host" && req.method === "POST") {
     const body = (await req.json().catch(() => null)) as { ip?: unknown } | null;

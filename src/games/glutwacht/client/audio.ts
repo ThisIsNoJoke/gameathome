@@ -60,7 +60,7 @@ function howl(t: number, f: number, vol: number): void {
 }
 const chord = (t: number, notes: number[], step: number, vol: number, dur: number, type: OscillatorType = "triangle") => notes.forEach((f, i) => tone(f, t + i * step, dur, vol, type));
 
-const GAP: Record<string, number> = { chop: 0.1, pick: 0.12, mine: 0.1, hit: 0.08, swing: 0.1, bite: 0.1, shot: 0.08, eat: 0.6 };
+const GAP: Record<string, number> = { chop: 0.1, dig: 0.1, heal: 0.3, pick: 0.12, mine: 0.1, hit: 0.08, swing: 0.1, bite: 0.1, shot: 0.08, eat: 0.6 };
 /** Der Name entspricht dem Ereignis aus engine.ts */
 export function play(s: string): void {
   if (!ctx || muted || ctx.state !== "running") return;
@@ -71,6 +71,9 @@ export function play(s: string): void {
     case "chop": hiss(t, 0.07, 0.35, 900 * r, 2); tone(170 * r, t, 0.08, 0.22, "triangle", 90); break;
     case "pick": hiss(t, 0.12, 0.2, 2600 * r, 1.5); break;
     case "mine": tone(1500 * r, t, 0.12, 0.09, "triangle", 1350); hiss(t, 0.04, 0.2, 3200, 3); break;
+    case "dig": hiss(t, 0.14, 0.3, 480 * r, 1); tone(120 * r, t, 0.1, 0.16, "sine", 70); break;
+    case "idea": chord(t, [523, 659, 880, 1175], 0.1, 0.16, 0.8); break;
+    case "heal": chord(t, [440, 554, 659], 0.07, 0.1, 0.5); break;
     case "swing": hiss(t, 0.12, 0.12, 1500 * r, 1.2); break;
     case "hit": hiss(t, 0.08, 0.4, 600 * r, 1.5); tone(130 * r, t, 0.1, 0.3, "triangle", 70); break;
     case "bite": tone(190 * r, t, 0.16, 0.13, "sawtooth", 95); hiss(t, 0.1, 0.18, 800, 1); break;

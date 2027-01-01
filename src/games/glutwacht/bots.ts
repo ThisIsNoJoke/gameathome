@@ -1,10 +1,11 @@
 // src/games/glutwacht/bots.ts — einfache Mitspieler zum Prüfen der Balance (Tests). Im Spiel selbst gibt es keine Computer.
-import { BEACON, BEASTS, LEASH, PLAYER } from "./defs";
+import { BEACON, BEASTS, BUILDS, canPay, GOODS, LEASH, NODE, PLAYER, UPGRADES, type Upgrade } from "./defs";
 import type { Player, Wilds } from "./engine";
 
 /** Entscheidet wie ein durchschnittlicher Mensch und bedient dieselben Knöpfe */
 export class Troop {
   private route: number[] = [];
+  private tried = new Set<string>();
   private stuck = new Map<number, { x: number; y: number; n: number }>();
   constructor(private readonly w: Wilds, private readonly size: number) {}
 
@@ -31,19 +32,33 @@ export class Troop {
     if (!up.length) return;
     const lead = up[0], next = w.beacons.find((s) => s.known && !s.done);
     if (w.tick % 20 === 1 || !this.route.length) {
-      const fire = [...w.structures.filter((q) => q.kind === "fire" && q.fuel > 0), ...w.sites.filter((q) => q.done && (q.kind === "hut" || q.kind === "beacon"))].sort((a, b) => Math.hypot(a.x - lead.x, a.y - lead.y) - Math.hypot(b.x - lead.x, b.y - lead.y))[0];
+      const fire = [...w.structures.filter((q) => q.fuel > 0), ...w.sites.filter((q) => q.done && (q.kind === "hut" || q.kind === "beacon"))].sort((a, b) => Math.hypot(a.x - lead.x, a.y - lead.y) - Math.hypot(b.x - lead.x, b.y - lead.y))[0];
       const rest = up.some((p) => p.warm < 35 || p.hp < 45) || (w.night && up.some((p) => p.warm < 90));
       if (rest && !(fire && Math.hypot(fire.x - lead.x, fire.y - lead.y) < 14)) w.build(lead.pid, "fire");
       const ready = w.stock.wood >= BEACON.cost(w.lit).wood! + 6 && w.stock.stone >= BEACON.cost(w.lit).stone! && w.stock.food >= 2, away = fire && rest;
-      const goal = away ? fire : w.night && fire && Math.hypot(fire.x - lead.x, fire.y - lead.y) < 14 ? fire : ready && next ? next : this.supply(lead);
+      const oven = this.oven, smelt = oven && w.stock.ore > 2 && w.stock.wood > 8 && Math.hypot(oven.x - lead.x, oven.y - lead.y) < 30;
+      const goal = away ? fire : w.night && fire && Math.hypot(fire.x - lead.x, fire.y - lead.y) < 14 ? fire : smelt ? oven : ready && next ? next : this.supply(lead);
       this.route = goal ? this.path(lead, goal.x, goal.y) : [];
-      for (const u of ["blade", "coat", "bow", "blade", "coat"]) if (w.stock.wood > 14 || u !== "bow") w.upgrade(lead.pid, u);
+      if (w.tick % 120 === 1) this.tinker(lead);
+      if (!this.oven && w.stock.wood > 12 && !w.night) w.build(lead.pid, "oven");
+      for (const u of ["axe", "blade", "pick", "coat", "bow", "torch"] as Upgrade[]) { const c = UPGRADES[u][w.up[u]]?.cost; if (c && canPay(w.stock, c) && (w.stock.wood > 14 || !c.wood)) w.upgrade(lead.pid, u); }
+      // Rast in der Nacht: ein paar Stacheln rund ums Feuer
+      if (w.night && fire && w.stock.wood > 16 && w.stock.stone > 4 && w.structures.filter((q) => q.kind === "spikes" && Math.hypot(q.x - lead.x, q.y - lead.y) < 6).length < 6) w.build(up[w.tick % up.length].pid, "spikes");
+      if (up.some((p) => p.hp < 50)) w.craft(lead.pid, "salve");
     }
     for (const p of up) this.drive(p, lead);
   }
-  /** Nächster Vorrat: Holz oder Nahrung, was knapper ist */
+  /** Alle paar Sekunden eine neue Kombination ausprobieren, zwei Sorten vor drei */
+  private tinker(p: Player): void {
+    const had = GOODS.filter((g) => this.w.had.has(g)), sets = had.flatMap((a, i) => [[a], ...had.slice(i + 1).map((b) => [a, b])]);
+    sets.push(...had.flatMap((a, i) => had.slice(i + 1).flatMap((b, j) => had.slice(i + j + 2).map((c) => [a, b, c]))));
+    const next = sets.sort((a, b) => a.length - b.length).find((s) => !this.tried.has(s.join()));
+    if (next) { this.tried.add(next.join()); this.w.mix(p.pid, next); }
+  }
+  private get oven() { return this.w.structures.find((s) => s.kind === "oven"); }
+  /** Nächster Vorrat: Holz, Nahrung, Stein oder Lehm, was gerade fehlt */
   private supply(p: Player): { x: number; y: number } | null {
-    const want = this.w.stock.food < 4 ? 1 : this.w.stock.wood < BEACON.cost(this.w.lit).wood! + 6 ? 0 : 2;
+    const k = this.w.stock, want = k.food < 4 ? NODE.bush : k.wood < BEACON.cost(this.w.lit).wood! + 6 ? NODE.tree : k.stone >= 8 && k.clay < BUILDS.oven.cost.clay! && !this.oven && [...this.w.nodes].some(([id, n]) => n.t === NODE.clay && this.w.explored[id] && Math.hypot((id % this.size) - p.x, id / this.size - p.y) < 25) ? NODE.clay : NODE.mine;
     let best: { x: number; y: number } | null = null, d = 1e9;
     for (const [id, n] of this.w.nodes) if (n.t === want || (want === 1 && n.t === 0 && this.w.stock.wood < 8)) { const x = (id % this.size) + 0.5, y = Math.floor(id / this.size) + 0.5, q = Math.hypot(x - p.x, y - p.y); if (q < d && this.w.explored[id]) { d = q; best = { x, y }; } }
     if (want === 1) for (const b of this.w.beasts) if (BEASTS[b.kind].shy && Math.hypot(b.x - p.x, b.y - p.y) < Math.min(d, 12)) { best = b; d = Math.hypot(b.x - p.x, b.y - p.y); }

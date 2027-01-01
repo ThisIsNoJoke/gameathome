@@ -1,12 +1,12 @@
 // client/scene.ts — Darstellung am Fernseher: Gelände, Figuren, Tiere, Feuerschein, Tag und Nacht, Nebel über Unentdecktem.
 // Entstanden aus der Szene von Winterreich (gleicher Boden, gleiche Wälder), gekürzt und um Licht und Tiere erweitert.
 import * as THREE from "three";
-import { COLORS } from "../defs";
+import { COLORS, NODE } from "../defs";
 import { noise } from "../map";
 import type { Assets } from "./assets";
 import { FIRE_MAX, liteBlob, groundTones, liteGround, liteModel, liteParts, type LiteUniforms } from "./lite";
 import { hideTexture } from "./sculpt";
-import { beaconModel, BEAST_MODELS, chestModel, fireModel } from "./models";
+import { beaconModel, BEAST_MODELS, chestModel, clayModel, fireModel, mudModel, ovenModel, spikesModel } from "./models";
 
 const PARTS = /* glsl */ `
 attribute vec2 aMat; // Struktur der Haut, Leuchten
@@ -356,6 +356,10 @@ export class Scene {
     this.things.beacon = this.batch(beaconModel().build(), 8);
     this.things.chest = this.batch(chestModel(false).build(), 30);
     this.things.chestOpen = this.batch(chestModel(true).build(), 30);
+    this.things.oven = this.batch(ovenModel().build(), 20);
+    this.things.spikes = this.batch(spikesModel().build(), 90);
+    this.things.mud = this.batch(mudModel().build(), 90);
+    this.things.clay = this.batch(clayModel().build(), 60);
 
     // Partikel
     for (const [n, k] of [["position", 3], ["aCol", 4], ["aSize", 1]] as [string, number][]) this.pGeo.setAttribute(n, new THREE.BufferAttribute(new Float32Array(MAXP * k), k).setUsage(THREE.DynamicDrawUsage));
@@ -653,6 +657,7 @@ export class Scene {
     if (grew) this.nodesDirty = true;
   }
 
+  private pits: { x: number; z: number; i: number }[] = [];
   private fillNodes(): void {
     const reach = this.dist * 1.15 + 8;
     if (!this.nodesDirty && Math.hypot(this.lastCam.x - this.target.x, this.lastCam.z - this.target.z) < 2 && Math.abs(this.lastCam.y - this.dist) < 2) return;
@@ -660,6 +665,7 @@ export class Scene {
     this.nodesDirty = false;
     const names = ["tree0", "tree1", "tree2", "bush", "mine1", "mine2", "rock1", "rock2"], M = this.models;
     for (const k of names) M[k].begin();
+    this.pits = [];
     const fog = this.u.uFogOn.value > 0.5, tint = this.white;
     for (const [id, n] of this.nodes) {
       const x = n.x + 0.5, z = n.y + 0.5;
@@ -669,7 +675,8 @@ export class Scene {
       if (n.t === 0) {
         const k = r2 < 0.68 ? "tree0" : r2 < 0.78 ? "tree1" : "tree2", s = 0.72 + r * 0.42;
         M[k].add(x + (r - 0.5) * 0.5, y - 0.05, z + (r2 - 0.5) * 0.5, r * 6.28, s, tint, 1, 1, 0, id % 7, s * (0.9 + r2 * 0.3));
-      } else if (n.t === 1) M.bush.add(x, y - 0.03, z, r * 6.28, 1.05 + r2 * 0.25, tint, 1, 1, 0, 0);
+      } else if (n.t === NODE.clay) this.pits.push({ x, z, i: n.y * this.size + n.x });
+      else if (n.t === 1) M.bush.add(x, y - 0.03, z, r * 6.28, 1.05 + r2 * 0.25, tint, 1, 1, 0, 0);
       else M[id % 2 ? "mine1" : "mine2"].add(x, y - 0.04, z, r * 6.28, 0.95 + r2 * 0.25, tint, 1, 1, 0, 0, 1.25);
     }
     for (const q of this.stones) {
@@ -718,6 +725,8 @@ export class Scene {
     e[1] = (this.height(x + r, z) - this.height(x - r, z)) * 0.625; e[9] = (this.height(x, z + r) - this.height(x, z - r)) * 0.625;
     this.blobs.setMatrixAt(this.blobN++, this.mat4);
   }
+  /** Lehmgruben im Bild */
+  clay(): void { for (const p of this.pits) if (this.nodes.has(p.i) && this.inView(p.x, p.z)) this.thing("clay", p.x, p.z, p.i % 6, 1.1); }
   ring(x: number, z: number, r: number, color: string): void { this.flat(this.rings, this.ringN++, x, this.height(x, z) + 0.07, z, r, r, color); }
   warn(x: number, z: number, r: number, fill: number): void { const c = "#ff3b20"; this.disc(x, z, r * fill, c); this.flat(this.warns, this.warnN++, x, this.height(x, z) + 0.12, z, r, r, c); }
   disc(x: number, z: number, r: number, color: string): void { this.flat(this.discs, this.discN++, x, this.height(x, z) + 0.12, z, r, r, color); }

@@ -1,22 +1,30 @@
 // client/pad.ts — das Handy als Controller: Daumenstick, großer Knopf, Bogen, Bauen
-import { BUILDS, BUILD_KEYS, canPay, COLORS, GOODS, GOOD_NAMES, MOODS, SIZES, UPGRADES, UPGRADE_KEYS, type Build, type Cost, type Stock } from "../defs";
+import { BASICS, BUILDS, BUILD_KEYS, canPay, COLORS, GOODS, GOOD_NAMES, MIX_MAX, MOODS, RECIPES, SALVE, SIZES, UPGRADES, UPGRADE_KEYS, type Build, type Cost, type Good, type Stock } from "../defs";
 import type { HandMsg, LobbyMsg } from "../host";
 import { $, connect, esc, FLAME, GOOD_ICONS, HEART, shareUrl, WARM } from "./net";
+
+/** Am iPhone gibt es kein Vollbild, dort zeigt party.js stattdessen eine Anleitung */
+const howFull = () => (window as { howFull?: () => void }).howFull;
 
 const buzz = (p: number | number[]) => { try { navigator.vibrate?.(p); } catch { /* iPhone */ } };
 
 export function startPad(pid: string, name: string): void {
   let lobby: LobbyMsg | null = null, hand: HandMsg | null = null, page = "", tvUrl = "", tried: Build | null = null;
+  /** Kombinieren: was gerade zusammenliegt und was zuletzt dabei herauskam */
+  const tray = new Set<Good>();
+  let note: { ok: boolean; text: string } | null = null, goodsSeen = 2, pressing = false;
+  const sortsHad = (h: HandMsg) => h.had.filter(Boolean).length;
   const ctl = { x: 0, y: 0, a: false, b: false }, keys = new Set<string>();
   document.body.className = "pad";
   const send = connect({ pid, name }, (m) => {
-    if (m.t === "lobby") { lobby = m; if (!m.running) hand = null; draw(); }
+    if (m.t === "lobby") { lobby = m; if (!m.running) { hand = null; goodsSeen = 2; tray.clear(); note = null; } draw(); }
     else if (m.t === "hand") {
       const was = hand?.over;
       hand = m;
       if (m.buzz) buzz(m.buzz === 3 ? [200, 80, 300] : m.buzz === 2 ? [40, 40, 40] : 55);
       if (page !== "play" || m.over !== (was ?? "")) draw(); else status();
-    } else if (m.t === "say") { if (m.ok) { buzz(30); sheet(false); if (tried && $("#again")) { $("#again").textContent = "+ " + BUILDS[tried].name; $("#again").dataset.build = tried; $("#again").hidden = false; } } else say(m.text); }
+    } else if (m.t === "say") { if (m.ok) { buzz(30); sheet(false); tray.clear(); note = null; if (tried && $("#again")) { $("#again").textContent = "+ " + BUILDS[tried].name; $("#again").dataset.build = tried; $("#again").hidden = false; } } else say(m.text); }
+    else if (m.t === "mixed") { note = m; if (m.ok) { buzz([30, 40, 80]); tray.clear(); } else buzz(20); if (hand && $("#sheet") && !$("#sheet").hidden) fill(); }
   });
   void shareUrl("/").then((u) => { tvUrl = u; if (page === "lobby") draw(); });
 
@@ -53,12 +61,14 @@ export function startPad(pid: string, name: string): void {
     if (page !== "play" || !hand) return;
     const h = hand;
     for (const [k, v] of [["hp", h.hp], ["warm", h.warm], ["food", h.food]] as const) { const el = $(`.bar.${k}`); el.style.setProperty("--v", v + "%"); el.classList.toggle("low", v < 30); }
-    const html = h.stock.map((n, i) => `<span>${GOOD_ICONS[i]}${n}</span>`).join("") + `<span>${FLAME}${h.embers}</span>`;
+    const html = h.stock.map((n, i) => (i < 3 || h.had[i] ? `<span>${GOOD_ICONS[i]}${n}</span>` : "")).join("") + `<span>${FLAME}${h.embers}</span>`;
     if ($(".stock").innerHTML !== html) $(".stock").innerHTML = html;
     const label = $("#a span");
     if (label.textContent !== h.verb) label.textContent = h.verb;
     $("#a").classList.toggle("ready", h.verb !== "Schlagen" && !h.verb.startsWith("Braucht"));
     $("#b").hidden = !h.up[2];
+    // Neuer Rohstoff im Vorrat: Zeit zum Tüfteln
+    $("button.build").classList.toggle("new", sortsHad(h) > goodsSeen);
     $("#ui").classList.toggle("fallen", h.down > 0);
     const lie = $(".lying");
     lie.hidden = h.down <= 0;
@@ -71,30 +81,53 @@ export function startPad(pid: string, name: string): void {
   let drawn = "";
   function fill(): void {
     const h = hand!, s = Object.fromEntries(GOODS.map((g, i) => [g, h.stock[i]])) as Stock;
+    const knows = (id: string) => h.known.includes(id), total = RECIPES.length - BASICS.length, found = h.known.length - BASICS.length;
+    const card = (attr: string, ok: boolean, name: string, text: string, foot: string, off = false) => `<button ${attr} class="${ok ? "" : "poor"}" ${off ? "disabled" : ""}><b>${name}</b><small>${text}</small>${foot}</button>`;
+    const gear = UPGRADE_KEYS.map((k, i) => {
+      const lvl = h.up[i], next = UPGRADES[k][lvl], has = UPGRADES[k][lvl - 1], ready = next && knows(k + (lvl + 1));
+      if (ready) return card(`data-up="${k}"`, (next.cost.iron ? h.oven : h.fire) && canPay(s, next.cost), next.name, next.text + (next.cost.iron ? " Nur am Ofen." : ""), cost(next.cost, s));
+      return has ? card("", false, has.name, has.text, `<span class="cost">Habt ihr</span>`, true) : "";
+    }).join("");
     const html = `<header><h2>Vor dir bauen</h2><button data-do="sheet" aria-label="Schließen">×</button></header>
-      <div class="cards">${BUILD_KEYS.map((k) => `<button data-build="${k}" class="${canPay(s, BUILDS[k].cost) ? "" : "poor"}"><b>${BUILDS[k].name}</b><small>${BUILDS[k].text}</small>${cost(BUILDS[k].cost, s)}</button>`).join("")}</div>
-      <h2>Für alle verbessern${h.fire ? "" : ` <small>nur an einem Feuer</small>`}</h2>
-      <div class="cards">${UPGRADE_KEYS.map((k, i) => { const u = UPGRADES[k], c = u.costs[h.up[i]]; return `<button data-up="${k}" class="${c && h.fire && canPay(s, c) ? "" : "poor"}" ${c ? "" : "disabled"}><b>${u.name} ${"●".repeat(h.up[i])}${"○".repeat(u.costs.length - h.up[i])}</b><small>${u.text}</small>${c ? cost(c, s) : `<span class="cost">Höchste Stufe</span>`}</button>`; }).join("")}</div>`;
+      <div class="cards">${BUILD_KEYS.filter(knows).map((k) => card(`data-build="${k}"`, canPay(s, BUILDS[k].cost), BUILDS[k].name, BUILDS[k].text, cost(BUILDS[k].cost, s))).join("")}${knows("salve") ? card(`data-craft="salve"`, canPay(s, SALVE.cost), SALVE.name, SALVE.text, cost(SALVE.cost, s)) : ""}</div>
+      <h2>Kombinieren <small>${found} von ${total} Ideen</small></h2>
+      <div class="mix"><div class="goods">${GOODS.map((g, i) => (h.had[i] ? `<button data-mix="${g}" aria-pressed="${tray.has(g)}">${GOOD_ICONS[i]}${GOOD_NAMES[g]}</button>` : "")).join("")}</div>
+        <button class="go" data-do="mix" ${tray.size ? "" : "disabled"}>Ausprobieren</button>
+        <p class="${note ? (note.ok ? "gut" : "nix") : ""}" role="status">${note ? esc(note.text) : `Was passt zusammen? Wählt bis zu ${MIX_MAX} Rohstoffe, Ausprobieren kostet nichts.`}</p></div>
+      ${gear ? `<h2>Ausrüstung für alle${h.fire ? "" : ` <small>fertigen nur an einem Feuer</small>`}</h2><div class="cards">${gear}</div>` : ""}`;
+    if (pressing) return; // nicht unter dem Finger austauschen, sonst geht der Tipp verloren
     if (html !== drawn || !$("#sheet").innerHTML) { drawn = html; $("#sheet").innerHTML = html; }
   }
-  function sheet(open: boolean): void { const el = $("#sheet"); if (!el || el.hidden === !open) return; if (open) { release(); fill(); } el.hidden = !open; }
+  function sheet(open: boolean): void { const el = $("#sheet"); if (!el || el.hidden === !open) return; if (open) { release(); note = null; goodsSeen = sortsHad(hand!); fill(); } el.hidden = !open; }
   let sayTimer = 0;
   function say(text: string): void { const el = $("#say"); if (!el) return; el.textContent = text; el.hidden = false; buzz(20); clearTimeout(sayTimer); sayTimer = window.setTimeout(() => { el.hidden = true; }, 1900); }
 
+  document.addEventListener("pointerdown", () => { pressing = true; }, true);
+  for (const k of ["pointerup", "pointercancel"]) document.addEventListener(k, () => setTimeout(() => { pressing = false; }, 60), true);
   document.addEventListener("click", (e) => {
-    const el = (e.target as Element).closest<HTMLElement>("[data-do],[data-set],[data-build],[data-up]");
+    pressing = false;
+    const el = (e.target as Element).closest<HTMLElement>("[data-do],[data-set],[data-build],[data-up],[data-craft],[data-mix]");
     if (!el) return;
     const d = el.dataset;
     if (d.set) return send({ t: d.set, v: d.v });
     if (d.build) { tried = d.build as Build; return send({ t: "build", kind: d.build }); }
     if (d.up) { tried = null; return send({ t: "upgrade", kind: d.up }); }
+    if (d.craft) { tried = null; return send({ t: "craft", kind: d.craft }); }
+    if (d.mix) {
+      const g = d.mix as Good;
+      if (!tray.delete(g)) { if (tray.size >= MIX_MAX) tray.delete([...tray][0]); tray.add(g); }
+      note = null;
+      return fill();
+    }
+    if (d.do === "mix") return send({ t: "mix", goods: [...tray] });
     if (d.do === "sheet") return sheet($("#sheet").hidden);
     if (d.do === "menu") {
       const m = $<HTMLDialogElement>("#menu");
-      m.innerHTML = `<h2>Menü</h2><button data-do="close" class="go">Weiterspielen</button>${document.fullscreenEnabled ? `<button data-do="full">Vollbild</button>` : ""}${lobby?.boss ? `<button data-do="stop">Partie für alle beenden</button>` : ""}<a href="/">Spiel verlassen</a>`;
+      m.innerHTML = `<h2>Menü</h2><button data-do="close" class="go">Weiterspielen</button>${document.fullscreenEnabled || howFull() ? `<button data-do="full">Vollbild</button>` : ""}${lobby?.boss ? `<button data-do="stop">Partie für alle beenden</button>` : ""}<a href="/">Spiel verlassen</a>`;
       return m.showModal();
     }
     if (d.do === "close" || d.do === "full" || d.do === "stop") $<HTMLDialogElement>("#menu").close();
+    if (d.do === "full" && howFull()) return howFull()!();
     if (d.do === "full") return void document.documentElement.requestFullscreen().catch(() => {});
     if (d.do === "close") return;
     send({ t: d.do });

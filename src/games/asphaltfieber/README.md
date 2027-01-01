@@ -17,6 +17,7 @@ bun run dev
 - Windschatten zieht auf Geraden. Neben der Strecke bremsen Gras und Kies. Wer feststeckt, wird zurückgesetzt oder tippt „Zurück“.
 - Kommt vom Handy nichts mehr (lädt, gesperrt, Funkloch), fährt so lange ein Computer.
 - Am Rechner: Pfeile oder WASD, C Kamera, R zurücksetzen.
+- Jeder wählt in der Aufstellung sein Auto: vier Stock Cars und der flache Sportwagen. Alle fahren gleich, Computer nehmen nur Stock Cars.
 - Wer zuerst im Raum ist, wählt Strecke, Runden, Aufholhilfe und Computerfahrer.
 
 ## Aufbau
@@ -24,6 +25,7 @@ bun run dev
 | Datei | Aufgabe |
 |---|---|
 | `track.ts` | Strecken aus Stützpunkten: Höhe, Krümmung, Ideallinie, erlaubtes Tempo, Leitplanken |
+| `cars.ts` | Liste der Autos |
 | `physics.ts` | Fahrphysik mit festem Schritt von 1/60 s, läuft gleich auf Server und Handy |
 | `bots.ts` | Computerfahrer und Fahrhilfe |
 | `race.ts` | Start, Runden, Platzierung, Nachrichten |
@@ -32,6 +34,7 @@ bun run dev
 | `client/stage.ts` | Bild am Handy: Kamera, Spiegelwürfel, Grafikstufen, selbsttätige Auflösung |
 | `client/post.ts` | Nachbearbeitung: Leuchten, Verschattung, Bewegungsunschärfe, Farbkurve, Filmkorn |
 | `client/world.ts`, `car.ts`, `look.ts`, `fx.ts` | Landschaft, Autos, Licht, Rauch und Spuren |
+| `client/stock.ts` | Stock Cars: Karosserie aus Längsprofilen (`SHAPES`), Räder, gemalte Folierung mit Nummer und Werbung |
 | `client/tv.ts` | Fernseher, reines 2D |
 | `client/audio.ts` | Motor, Reifen, Wind, alles berechnet |
 
@@ -50,6 +53,11 @@ Bilder pro Sekunde, Bildpunkte, Stufe und Grafikchip.
 
 Stände kommen über `src/kit/rooms.ts` erst vollständig, dann nur als Änderung. `Feed` in `client/drive.ts` setzt sie zusammen.
 
+## Neues Auto
+
+Eintrag in `cars.ts` und an derselben Stelle ein Eintrag in `SHAPES` (`client/stock.ts`): Oberkante, Breite und Dachlinie als Punkte
+über die Länge, dazu Fenster und Leuchten. Die Folierung richtet sich danach. Zum Schluss `cars-top.webp` neu erzeugen (eine Zeile je Auto).
+
 ## Herkunft der Bilder und Modelle
 
 | Datei in `public/games/asphaltfieber/` | Herkunft | Lizenz |
@@ -62,7 +70,7 @@ Stände kommen über `src/kit/rooms.ts` erst vollständig, dann nur als Änderun
 | `assets/noise.webp` | selbst berechnet | |
 | `title.woff2`, `text.woff2` | Barlow Condensed | OFL, siehe `title-LICENSE.txt` |
 
-Werbetafeln, Namen und Strecken sind erfunden.
+Stock Cars, Teams, Werbetafeln, Namen und Strecken sind erfunden, die Stock Cars sind vollständig berechnet.
 
 ## Bilder neu bauen
 

@@ -121,3 +121,21 @@ dialog a { min-height: 40px; display: grid; place-items: center; }
   .lobby footer .go { justify-self: stretch; }
 }
 #meter { position: fixed; left: 50%; top: 34px; translate: -50% 0; padding: 3px 10px; border-radius: 8px; background: rgba(8,12,18,.72); color: #dfeaf0; font: 600 11px/1.4 system-ui, sans-serif; white-space: nowrap; pointer-events: none; z-index: 5; }
+/* Sehr schmal: Teams untereinander, sonst passen die Knöpfe nicht neben den Namen */
+@media (max-width: 359px) { .teams { grid-template-columns: minmax(0, 1fr); gap: 14px; } }
+/* Handy quer: wenig Höhe, darum Menü zweispaltig und Fußzeile flach */
+@media (orientation: landscape) and (max-height: 460px) {
+  dialog { width: min(94vw, 540px); padding: 14px 18px; }
+  dialog button:not(.go) { padding: 4px 8px; font-size: 15px; }
+  .lobby { gap: 10px; }
+  .lobby h1 { font-size: 26px; }
+  dialog[open] { grid-template-columns: 1fr 1fr; gap: 8px; }
+  dialog h2, dialog .go { grid-column: 1 / -1; }
+  dialog .go { min-height: 46px; padding: 4px 20px; }
+  .lobby footer { padding: 5px 0; grid-auto-flow: column; justify-content: start; align-items: center; gap: 14px; }
+  .lobby footer .go { min-height: 44px; font-size: 20px; padding: 4px 26px; order: -1; }
+  .result { gap: 9px; padding: 14px 18px; }
+  .result li { min-height: 34px; }
+  .result .go { min-height: 46px; }
+}
+@media (orientation: landscape) and (max-height: 310px) { dialog h2 { display: none; } }

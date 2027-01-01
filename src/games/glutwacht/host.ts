@@ -80,10 +80,11 @@ class Room {
     const me = this.people.find((p) => p.pid === c.pid), lead = c.watch || (!!me && this.boss() === me);
     if (this.world && !this.world.over) {
       if (me && m.t === "in") this.world.input(me.pid, m);
-      else if (me && (m.t === "build" || m.t === "upgrade")) {
+      else if (me && (m.t === "build" || m.t === "upgrade" || m.t === "craft")) {
         const why = this.world[m.t](me.pid, String(m.kind));
         c.send(JSON.stringify({ t: "say", ok: !why, text: why }));
-      } else if (me && lead && m.t === "stop") this.stop();
+      } else if (me && m.t === "mix") c.send(JSON.stringify({ t: "mixed", ...this.world.mix(me.pid, m.goods) }));
+      else if (me && lead && m.t === "stop") this.stop();
       return;
     }
     if (m.t === "color" && me) {

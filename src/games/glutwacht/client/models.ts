@@ -259,3 +259,44 @@ export function chestModel(open: boolean): Model {
   if (open) return m.box(0.64, 0.02, 0.38, "#1b120b", 0, 0.385, 0);
   return m.box(0.1, 0.14, 0.05, "#d9a94a", 0, 0.36, 0.26, { glow: 0.5 }).box(0.7, 0.05, 0.42, SNOW, 0, 0.525, -0.02);
 }
+/** Kuppelofen aus Stein und Lehm. Das Feuerloch zeigt zur Kamera, also nach +x und +z */
+export function ovenModel(): Model {
+  const m = new Model(), clay = "#7a5642", dark = "#5c3e2f", q = Math.PI / 4;
+  for (let k = 1; k < 9; k++) { const a = q + (k / 9) * 6.283; m.rock(0.19, STONE, Math.cos(a) * 0.52, 0.12, Math.sin(a) * 0.52, { rot: [k, k * 2, 0], s: [1.15, 0.9, 1.15], jitter: 0.3 }); }
+  m.cyl(0.54, 0.58, 0.2, 14, "#565a62", 0, 0.1, 0);
+  m.ball(0.56, clay, 0, 0.36, 0, { s: [1, 1.1, 1], jitter: 0.14 }).ball(0.3, "#8a6650", -0.06, 0.8, -0.06, { s: [1, 0.55, 1] });
+  m.cyl(0.11, 0.17, 0.42, 9, dark, -0.16, 1.02, -0.2, { jitter: 0.15 }).cyl(0.15, 0.13, 0.08, 9, clay, -0.16, 1.25, -0.2).cyl(0.09, 0.09, 0.02, 9, "#160d09", -0.16, 1.295, -0.2);
+  const at = (side: number, out: number) => [Math.SQRT1_2 * (out + side), Math.SQRT1_2 * (out - side)];
+  // Dunkles Feuerloch mit Glut, darum ein gemauerter Bogen und eine Steinplatte davor
+  const [hx, hz] = at(0, 0.46), [gx, gz] = at(0, 0.58), [px, pz] = at(0, 0.66);
+  m.ball(0.25, "#1a0d08", hx, 0.4, hz, { s: [1, 1.05, 0.62], rot: [0, q, 0] }).ball(0.16, "#ff7a1e", gx, 0.27, gz, { s: [1.1, 0.55, 0.5], rot: [0, q, 0], glow: 0.9 });
+  for (let k = 0; k <= 6; k++) { const a = (k / 6) * Math.PI, [x, z] = at(Math.cos(a) * 0.29, 0.53); m.box(0.13, 0.14, 0.2, k % 2 ? "#7b808a" : "#62676f", x, 0.36 + Math.sin(a) * 0.3, z, { rot: [0, q, a], jitter: 0.2 }); }
+  return m.box(0.62, 0.1, 0.24, "#6a6f78", px, 0.13, pz, { rot: [0, q, 0], jitter: 0.15 });
+}
+/** Gekreuzte, angespitzte Pfähle mit Steinen am Fuß */
+export function spikesModel(): Model {
+  const m = new Model(), tip = "#d9b98a";
+  for (let k = 0; k < 8; k++) {
+    const a = (k / 8) * 6.283 + 0.2, c = Math.cos(a), s = Math.sin(a), out = k % 2 ? 0.56 : 0.48, h = k % 2 ? 0.62 : 0.86;
+    m.rod([-c * 0.12, 0.02, -s * 0.12], [c * out, h, s * out], 0.06, 0.045, WOOD, { jitter: 0.25 });
+    m.rod([c * out, h, s * out], [c * (out + 0.13), h + 0.17, s * (out + 0.13)], 0.045, 0.004, tip);
+  }
+  m.cyl(0.15, 0.17, 0.12, 8, "#9c7a4e", 0, 0.24, 0);
+  for (let k = 0; k < 5; k++) m.rock(0.12, STONE, Math.cos(k * 1.257) * 0.26, 0.06, Math.sin(k * 1.257) * 0.26, { rot: [k, k, 0], jitter: 0.3 });
+  return m;
+}
+/** Ein Feld Lehmwall, schließt mit Nachbarn lückenlos ab */
+export function mudModel(): Model {
+  const m = new Model();
+  m.box(1.06, 0.34, 0.98, "#5a3f31", 0, 0.14, 0, { jitter: 0.12 }).box(1, 0.66, 0.84, "#76543f", 0, 0.6, 0, { jitter: 0.12 });
+  for (let r = 0; r < 3; r++) for (const x of [-0.26, 0.26]) for (const z of [-0.43, 0.43]) m.box(0.46, 0.15, 0.06, r % 2 ? "#85614a" : "#694835", x + (r % 2 ? 0.06 : -0.03), 0.4 + r * 0.2, z, { jitter: 0.25 });
+  for (const x of [-0.38, 0.38]) for (const z of [-0.3, 0.3]) m.cyl(0.055, 0.065, 1.25, 7, WOOD, x, 0.6, z, { jitter: 0.2 });
+  return m.ball(0.3, SNOW, -0.16, 0.92, 0.06, { s: [1.1, 0.25, 0.9] }).ball(0.2, SNOW, 0.28, 0.92, -0.14, { s: [1, 0.25, 1] });
+}
+/** Lehmgrube: rotbraune Buckel, ein Spaten voll ist schon abgestochen */
+export function clayModel(): Model {
+  const m = new Model(), c = ["#7d4f39", "#68402e", "#8d5f47"];
+  for (const [x, z, r, k] of [[0, 0, 0.42, 0], [0.3, 0.2, 0.28, 1], [-0.3, 0.16, 0.3, 2], [0.06, -0.32, 0.28, 1], [-0.22, -0.24, 0.22, 0]]) m.ball(r, c[k], x, r * 0.2, z, { s: [1, 0.72, 1], jitter: 0.2 });
+  m.box(0.2, 0.14, 0.17, c[2], 0.44, 0.07, -0.2, { rot: [0, 0.5, 0], jitter: 0.25 }).box(0.17, 0.13, 0.16, c[0], 0.42, 0.2, -0.17, { rot: [0, 1.1, 0.1], jitter: 0.25 });
+  return m.ball(0.2, SNOW, -0.3, 0.24, 0.12, { s: [1, 0.3, 1] }).ball(0.16, SNOW, 0.05, 0.32, -0.12, { s: [1.2, 0.25, 1] });
+}

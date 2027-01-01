@@ -1,5 +1,6 @@
 // src/games/asphaltfieber/client/main.ts — Verbindung, Aufstellung, Steuerung und Anzeigen. Das Bild zeichnet stage.ts (Handy) oder tv.ts (Fernseher).
 import { esc } from "../../../kit/client";
+import { CARS, carIndex } from "../cars";
 import type { LobbyMsg } from "../../../kit/rooms";
 import { assist } from "../bots";
 import { type Car, gear, type Input } from "../physics";
@@ -55,11 +56,14 @@ let ws: WebSocket | null = null, lobby: LobbyMsg | null = null, intro: Intro | n
 let got = 0, told = 0, quiet = 0;
 const feed = new Feed(), send = (m: object) => { if (ws?.readyState === 1) ws.send(JSON.stringify(m)); };
 
+/** Eigenes Auto, bleibt auf diesem Gerät gemerkt */
+const myCar = () => Math.max(0, carIndex(store.get("auto-modell")));
+
 // ---------- Verbindung ----------
 function connect(): void {
   quiet = 0;
   ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/asphaltfieber?${new URLSearchParams({ pid, name, ...(watch ? { watch: "1" } : {}) })}`);
-  ws.onopen = () => { $("#net").hidden = true; };
+  ws.onopen = () => { $("#net").hidden = true; if (!watch) send({ t: "car", v: CARS[myCar()].id }); };
   ws.onmessage = (e) => {
     const m = JSON.parse(e.data as string); quiet = 0;
     if (m.t === "lobby") { lobby = m as LobbyMsg; if (!lobby.running) { feed.reset(); drive = null; snap = null; intro = null; tv?.stop(); } prepare(); show(); }
@@ -82,7 +86,7 @@ function prepare(): void {
   const l = lobby; if (!l) return;
   if (tv) { if (!l.running) tv.show(l.settings.track); return; }
   if (!stage) return;
-  const track = intro?.track ?? l.settings.track, cars = intro ? intro.seats : [{ color: l.seats[l.you]?.color ?? 0 }], you = intro ? l.you : 0, key = `${track}|${cars.map((c) => c.color)}|${you}|${stage.level}|${!!intro}`;
+  const track = intro?.track ?? l.settings.track, cars = intro ? intro.seats : [{ color: l.seats[l.you]?.color ?? 0, car: myCar() }], you = intro ? l.you : 0, key = `${track}|${cars.map((c) => `${c.color}.${c.car}`)}|${you}|${stage.level}|${!!intro}`;
   if (key === scene) { shown = intro ? drive : shown; return; }
   scene = key; loading = true; busy();
   const d = intro ? drive! : new Drive(getTrack(track), 0, 1, () => {});
@@ -113,6 +117,7 @@ function lobbyView(l: LobbyMsg): void {
   const me = l.seats[l.you], old = ui.querySelector(".scroll"), top = old?.scrollTop ?? 0, open = [...ui.querySelectorAll("details")].map((d) => d.open);
   ui.innerHTML = `${me ? `<div class="mine"><button class="chip" data-do="color" style="--c:${PAINT[me.color].a}" aria-label="Andere Farbe">↻</button><span style="text-shadow:0 1px 4px #000">${PAINT[me.color].name}</span></div>` : ""}<section class="lobby"><div class="scroll"><header><h1>Asphaltfieber</h1></header>
     ${broken ? `<p>${broken}</p>` : ""}${l.options.map((o) => `<fieldset${l.boss ? "" : " disabled"}><legend>${esc(o.label)}</legend><div class="pick">${o.values.map((v) => `<button data-do="set" data-key="${o.key}" data-v="${v.v}" aria-pressed="${l.settings[o.key] === v.v}">${esc(v.label)}</button>`).join("")}</div>${o.key === "track" ? `<small>${esc(t.text)}, ${(getTrack(t.id).length / 1000).toFixed(1).replace(".", ",")} km</small>` : ""}</fieldset>`).join("")}
+    ${me ? `<fieldset><legend>Dein Auto</legend><div class="pick">${CARS.map((c, i) => `<button data-do="car" data-v="${c.id}" aria-pressed="${i === myCar()}">${c.name}</button>`).join("")}</div><small>${CARS[myCar()].text}. Alle Autos fahren gleich schnell.</small></fieldset>` : ""}
     <div><h2>Am Start: ${l.seats.length} von ${l.max}</h2></div><ul class="seats">${l.seats.map((s, i) => `<li class="${i === l.you ? "me" : ""} ${s.on ? "" : "off"}">${chip(s.color)}<span class="who">${esc(s.name)}</span>${s.bot ? (l.boss ? `<button data-do="bot" data-i="${i}" aria-label="Stärke ändern">${LEVELS[s.bot]}</button>` : `<small>${LEVELS[s.bot]}</small>`) : ""}${l.boss && i !== l.you ? `<button data-do="kick" data-i="${i}" aria-label="${esc(s.name)} entfernen">×</button>` : ""}</li>`).join("")}</ul>${l.boss && l.seats.length < l.max ? `<button class="add" data-do="bot+">+ Computerfahrer</button>` : ""}
     <details><summary>Meine Einstellungen</summary>${prefs()}</details>
     <details><summary>So wird gefahren</summary><ul><li>Handy quer halten. Linker Daumen: antippen und zur Seite ziehen lenkt.</li><li>Rechter Daumen: Bremse. Gas gibt das Auto von selbst, das lässt sich umstellen.</li><li>Vor der Kurve bremsen, nicht darin. Außen anfahren, innen treffen, außen raus.</li><li>Dicht hinter einem anderen Auto zieht dich der Windschatten.</li><li>Am Computer: Pfeiltasten oder WASD, C wechselt die Kamera, R setzt zurück.</li></ul></details>
@@ -131,8 +136,10 @@ function show(): void {
     <p class="soft">${mine >= 0 && snap.c[l.you][16] ? `Deine beste Runde: ${fmt(snap.c[l.you][16])}. ` : ""}Schnellste Runde: ${best < 1e9 ? `${fmt(best)} (${esc(intro.seats[o.find((x) => x.c[16] === best)!.i].name)})` : "keine"}</p>
     ${l.boss ? `<div class="btns"><button class="go" data-do="again">Noch ein Rennen</button><button data-do="lobby">Strecke wechseln</button></div>` : `<p class="soft">Gleich geht es weiter.</p>`}</section>`;
 }
+/** Am iPhone gibt es kein Vollbild, dort zeigt party.js stattdessen eine Anleitung */
+const howFull = () => (window as { howFull?: () => void }).howFull;
 function openMenu(): void {
-  menu.innerHTML = `<h2>Menü</h2>${prefs()}<div class="btns"><button data-do="mute">Ton ${sound.on ? "ausschalten" : "einschalten"}</button>${document.fullscreenEnabled ? `<button data-do="full">Vollbild</button>` : ""}${lobby?.boss ? `<button data-do="lobby">Rennen abbrechen</button>` : ""}<a href="/" style="align-self:center">Spiel verlassen</a></div><small>${stage ? `${Math.round(stage.fps)} Bilder pro Sekunde, ${stage.renderer.domElement.width} × ${stage.renderer.domElement.height} Bildpunkte, Stufe ${stage.level}<br>${esc(stage.gpu)}${stage.note ? `<br>${esc(stage.note)}` : ""}` : ""}</small><button data-do="close" class="go">Weiterfahren</button>`;
+  menu.innerHTML = `<h2>Menü</h2>${prefs()}<div class="btns"><button data-do="mute">Ton ${sound.on ? "ausschalten" : "einschalten"}</button>${document.fullscreenEnabled || howFull() ? `<button data-do="full">Vollbild</button>` : ""}${lobby?.boss ? `<button data-do="lobby">Rennen abbrechen</button>` : ""}<a href="/" style="align-self:center">Spiel verlassen</a></div><small>${stage ? `${Math.round(stage.fps)} Bilder pro Sekunde, ${stage.renderer.domElement.width} × ${stage.renderer.domElement.height} Bildpunkte, Stufe ${stage.level}<br>${esc(stage.gpu)}${stage.note ? `<br>${esc(stage.note)}` : ""}` : ""}</small><button data-do="close" class="go">Weiterfahren</button>`;
   if (!menu.open) menu.showModal();
 }
 document.addEventListener("click", (e) => {
@@ -146,10 +153,11 @@ document.addEventListener("click", (e) => {
   switch (d.do) {
     case "join": readName(); return enter();
     case "mute": sound.set(!sound.on); return openMenu();
-    case "full": void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}); return menu.close();
+    case "full": if (howFull()) { menu.close(); return howFull()!(); } void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}); return menu.close();
     case "close": return menu.close();
     case "back": return send({ t: "in", back: true });
     case "set": return send({ t: "set", key: d.key, v: d.v });
+    case "car": store.set("auto-modell", d.v!); send({ t: "car", v: d.v }); prepare(); return show();
     case "start": case "again": full(); break;
     case "lobby": menu.close();
   }

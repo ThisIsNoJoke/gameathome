@@ -74,9 +74,9 @@ export const GEAR: Gear[] = [
     ways: [{ name: "Gewitter", text: "Springt auf sieben Ziele", power: 1.15, gun: { chain: 7 } }, { name: "Überladung", text: "Weniger Sprünge, viel mehr Schaden", power: 1.6, gun: { chain: 1 } }] },
   { name: "Eichen\u00adplanken", text: "Mehr Rumpf", info: "Du hältst mehr Treffer aus.", price: 200, hp: 350,
     ways: [{ name: "Eisenplatten", text: "Noch viel mehr Rumpf", power: 1.6 }, { name: "Leichtbau", text: "Etwas mehr Rumpf und schneller", power: 1.1, add: { speed: 0.12 } }] },
-  { name: "Großsegel", text: "Schneller fahren", info: "Mehr Tempo, immer.", price: 200, speed: 0.12,
+  { name: "Groß\u00adsegel", text: "Schneller fahren", info: "Mehr Tempo, immer.", price: 200, speed: 0.12,
     ways: [{ name: "Sturmsegel", text: "Noch schneller", power: 1.4 }, { name: "Starke Masten", text: "Dazu ein dicker Rumpf", power: 1, add: { hp: 550 } }] },
-  { name: "Zimmermann", text: "Repariert ständig", info: "Flickt dein Schiff laufend, auch im Kampf.", price: 240, repair: 9,
+  { name: "Zimmer\u00admann", text: "Repariert ständig", info: "Flickt dein Schiff laufend, auch im Kampf.", price: 240, repair: 9,
     ways: [{ name: "Werftmeister", text: "Repariert viel schneller", power: 1.7 }, { name: "Stückmeister", text: "Dazu laden Waffen schneller", power: 1, add: { rate: 0.2 } }] },
   { name: "Fernrohr", text: "Mehr Reichweite", info: "Alle Waffen reichen weiter.", price: 260, range: 0.12,
     ways: [{ name: "Adlerauge", text: "Noch mehr Reichweite", power: 1.35 }, { name: "Zielhilfe", text: "Dazu laden Waffen schneller", power: 1, add: { rate: 0.2 } }] },
@@ -112,8 +112,19 @@ export const TROOPS: Troop[] = [
   // Neutrale in den Buchten, segeln in keiner Welle mit
   { name: "Pirat", hp: 260, damage: 17, reload: 1.1, range: 5.5, speed: 3, gold: 35, r: 0.75, siege: 1 },
   { name: "Krake", hp: 2300, damage: 55, reload: 1.6, range: 6, speed: 0, gold: 120, r: 1.7, siege: 1 },
+  // Nur gemeinsam gegen die See. Brander: damage ist die Explosion, range der Abstand, ab dem er sein Ziel ansteuert
+  { name: "Brander", hp: 120, damage: 190, reload: 1, range: 6.5, speed: 4.3, gold: 24, r: 0.6, siege: 1.3 },
+  { name: "Bombenschiff", hp: 430, damage: 62, reload: 3.2, range: 11.5, speed: 2, gold: 65, r: 0.9, siege: 1.8 },
+  { name: "Flickboot", hp: 300, damage: 0, reload: 1.5, range: 5, speed: 2.9, gold: 45, r: 0.75, siege: 1 },
+  { name: "Goldschiff", hp: 900, damage: 30, reload: 1.6, range: 5, speed: 1.9, gold: 80, r: 1.1, siege: 1 },
+  { name: "Geisterschiff", hp: 1500, damage: 46, reload: 1.3, range: 8, speed: 1.5, gold: 250, r: 1.7, siege: 1.5 },
+  { name: "Leviathan", hp: 1900, damage: 62, reload: 1.5, range: 7, speed: 1.7, gold: 300, r: 1.9, siege: 1.5 },
+  // Derselbe Leviathan, solange er getaucht ist: schnell und nicht zu treffen
+  { name: "Leviathan", hp: 1900, damage: 0, reload: 1, range: 0, speed: 4.2, gold: 300, r: 1.9, siege: 1 },
 ];
-export const PIRATE = 3, KRAKEN = 4;
+export const PIRATE = 3, KRAKEN = 4, BRANDER = 5, BOMBER = 6, MENDER = 7, TREASURE = 8, GHOST = 9, LEVIATHAN = 10, DIVED = 11;
+/** Große Gegner: Haken, Frost und Flutwelle bewegen sie nicht */
+export const isBig = (kind: number): boolean => kind === KRAKEN || kind >= GHOST;
 /** So viel mehr Rumpf und Schaden haben neue Truppen je Minute Spielzeit */
 export const TROOP_GROWTH = 0.24;
 /** Höchstens so viele Truppen fahren je Welle in einer Straße */
@@ -136,6 +147,30 @@ export const QUEST_FIRST = 35, QUEST_PAUSE = 35, QUEST_STAYS = 110, CARGO_TIME =
 export const MAX_SEATS = 16;
 export const WAVE_EVERY = 16;
 export const TOWER = { hp: 1500, damage: 80, reload: 1.3, range: 8.5, r: 1.5 };
+/** Ausbau eines Turms für das ganze Team: Vielfaches von Mauer und Schaden, dazu Reichweite. Der Platz in der Liste ist die Stufe minus 1 */
+export const TOWER_LEVELS = [{ price: 0, hp: 1, damage: 1, range: 0 }, { price: 400, hp: 1.45, damage: 1.3, range: 0.75 }, { price: 800, hp: 2, damage: 1.65, range: 1.5 }];
+const TOWER_STATS = TOWER_LEVELS.map((q) => ({ ...TOWER, hp: TOWER.hp * q.hp, damage: TOWER.damage * q.damage, range: TOWER.range + q.range }));
+export const towerStats = (level: number): typeof TOWER => TOWER_STATS[level - 1];
 export const HARBOR = { hp: 4500, damage: 90, reload: 1, range: 9.5, r: 4 };
 /** So nah an der eigenen Festung kann man einkaufen und wird repariert */
 export const DOCK = 11;
+
+// ---------- Eigene Regeln einzelner Karten ----------
+/** Rumpf einer Eisscholle zu Beginn (die Startkanone braucht gut zwölf Sekunden, Gold gibt es dafür keins), Sekunden bis sie wieder zufriert */
+export const ICE_HP = 330, REFREEZE = 75;
+/** Treibeis: legt sich als Riegel quer über eine Fahrrinne, gespiegelt für beide Seiten. Umkreis und Rumpf je Scholle, erstes Mal, Abstand, Vorwarnung, so lange hält es. Ist die Stelle länger als `tries` Sekunden besetzt, bleibt sie frei */
+export const DRIFT = { r: 2.7, hp: 240, first: 22, every: 24, warn: 3, lasts: 40, tries: 9 };
+/** Strudelgold: liegt im Auge, erstes Mal, Sekunden bis zum nächsten, Lohn zu Beginn */
+export const SWIRL_GOLD = { first: 30, every: 35, gold: 240 };
+/** Kleine Strudel: entstehen paarweise an immer neuen Stellen mit Treibgut im Auge. Umkreis, erstes Mal, Abstand, Dauer, so lange wachsen sie */
+export const EDDY = { r: 4, first: 18, every: 24, lasts: 17, grow: 2 };
+/** Aus dieser Nähe sieht man Schiffe im Nebel; wer schießt, verrät sich für so viele Sekunden */
+export const FOG_SIGHT = 3.5, FOG_LOUD = 1.2;
+/** Gezeiten: so lange läuft die Strömung in eine Richtung, dann steht das Wasser kurz */
+export const TIDE_RUN = 28, TIDE_REST = 5;
+/** Vulkan: erster Ausbruch, Abstand, Vorwarnung in Sekunden, Schaden und Umkreis je Brocken */
+export const ERUPTION = { first: 30, every: 30, warn: 2.8, pairs: 6, damage: 230, r: 2.5 };
+/** Zwischen den Ausbrüchen spuckt er einzelne Brocken rund um den Krater: erstes Mal, Abstand, Entfernung vom Krater */
+export const SPIT = { first: 8, every: 5, near: 9, far: 24 };
+/** Lava bleibt auf dem Wasser liegen: Sekunden, Umkreis, Schaden je Sekunde */
+export const LAVA = { lasts: 7, r: 2.1, burn: 55 };
