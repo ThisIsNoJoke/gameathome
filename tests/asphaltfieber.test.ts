@@ -143,6 +143,24 @@ test("Wer weg ist, wird vertreten, und der neue Start beginnt bei null", () => {
   game.close(a); game.close(tv);
 });
 
+test("Ein Fernseher an zu dünner Leitung bleibt am Rennen dran, statt immer weiter zurückzufallen", () => {
+  // Je Takt kommt nur ein halber Stand durch, der Rest wartet in der Schlange
+  const line: string[] = [], feed = new Feed(); let worst = 0, shown = 0;
+  const tv: Conn = { pid: "tvslow", room: "DUENN", name: "", watch: true, send: (d) => { line.push(d as string); } };
+  const a: Conn = { pid: "anna2", room: "DUENN", name: "Anna", watch: false, send: () => {} };
+  game.open(tv); game.open(a); game.message(a, JSON.stringify({ t: "start" })); line.length = 0;
+  for (let k = 0; k < 30 * 60; k++) {
+    game.tick();
+    if (k % 2 || !line.length) continue;
+    const m = JSON.parse(line.shift()!), s = feed.take(m); if (!s) continue;
+    shown = s.n; game.message(tv, JSON.stringify({ t: "got", got: m.n }));
+    if (k > 300) worst = Math.max(worst, line.length);
+  }
+  expect(shown).toBeGreaterThan(0);
+  expect(worst).toBeLessThan(30);
+  game.close(a); game.close(tv);
+});
+
 test("alle Bilder und Netze liegen im Repo, nichts kommt aus dem Internet", async () => {
   for (const f of ["car.bin", "cars-top.webp", "asphalt.webp", "grass.webp", "gravel.webp", "forest.webp", "trees-hd.webp", "noise.webp", "tufts.webp", "trees.webp", "trees-n.webp", "trees-top.webp", "sky-morgen.webp", "sky-nachmittag.webp", "sky-kueste.webp"]) expect(existsSync(`public/games/asphaltfieber/assets/${f}`)).toBe(true);
   for (const f of ["index.html", "style.css"]) expect((await Bun.file(`public/games/asphaltfieber/${f}`).text()).replace(/http:\/\/www\.w3\.org\S*/g, "")).not.toMatch(/https?:\/\//);

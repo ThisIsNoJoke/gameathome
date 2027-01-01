@@ -51,20 +51,32 @@ if (watch) tv = new Tv(canvas, $("#tower"), $("#feed"));
 else try { stage = new Stage(canvas, pref("grafik") as Level); } catch { broken = "Dieser Browser kann kein WebGL. Bitte Chrome oder Safari in aktueller Fassung nutzen."; }
 
 let ws: WebSocket | null = null, lobby: LobbyMsg | null = null, intro: Intro | null = null, drive: Drive | null = null, snap: Snap | null = null, joinUrl = "", ended = false, loading = false, scene = "", shown: Drive | null = null;
+/** got: letzter angekommener Takt, quiet: Sekunden ohne Nachricht */
+let got = 0, told = 0, quiet = 0;
 const feed = new Feed(), send = (m: object) => { if (ws?.readyState === 1) ws.send(JSON.stringify(m)); };
 
 // ---------- Verbindung ----------
 function connect(): void {
+  quiet = 0;
   ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/asphaltfieber?${new URLSearchParams({ pid, name, ...(watch ? { watch: "1" } : {}) })}`);
   ws.onopen = () => { $("#net").hidden = true; };
   ws.onmessage = (e) => {
-    const m = JSON.parse(e.data as string);
+    const m = JSON.parse(e.data as string); quiet = 0;
     if (m.t === "lobby") { lobby = m as LobbyMsg; if (!lobby.running) { feed.reset(); drive = null; snap = null; intro = null; tv?.stop(); } prepare(); show(); }
-    else if (m.t === "start") { intro = m as Intro; feed.reset(); snap = null; ended = false; say(""); tv?.start(intro); if (stage) { drive = new Drive(getTrack(intro.track), lobby!.you, intro.seats.length, send); lastHud = ""; miniPath = null; } prepare(); show(); }
-    else { const s = feed.take(m); if (!s) return; snap = s; tv?.snap(snap); if (drive) { drive.snap(snap); events(snap); } if (snap.over !== ended) { ended = snap.over; setTimeout(show, 1800); } }
+    else if (m.t === "start") { intro = m as Intro; feed.reset(); got = told = 0; snap = null; ended = false; say(""); tv?.start(intro); if (stage) { drive = new Drive(getTrack(intro.track), lobby!.you, intro.seats.length, (x) => send({ ...x, got })); lastHud = ""; miniPath = null; } prepare(); show(); }
+    else { const s = feed.take(m); if (!s) return; snap = s; got = m.n;
+      // Bestätigen, damit der Server für langsame Geräte Stände auslässt, statt sie zu stauen. Wer fährt, bestätigt mit jeder Eingabe
+      if ((watch || !drive || drive.you < 0) && (m.t === "s" || got - told >= 3)) { told = got; send({ t: "got", got }); }
+      tv?.snap(snap); if (drive) { drive.snap(snap); events(snap); } if (snap.over !== ended) { ended = snap.over; setTimeout(show, 1800); } }
   };
   ws.onclose = () => { $("#net").hidden = false; setTimeout(connect, 1000); };
 }
+/** Im WLAN kann eine Verbindung tot sein, ohne dass der Browser es merkt: Das Bild bliebe stehen. Im Rennen kommt immer etwas, sonst neu verbinden */
+setInterval(() => {
+  if (!ws || !lobby?.running || document.hidden) { quiet = 0; return; }
+  if (++quiet < 5) return;
+  const old = ws; old.onopen = old.onmessage = old.onclose = null; old.close(); $("#net").hidden = false; connect();
+}, 1000);
 /** Strecke und Autos laden. In der Aufstellung steht das eigene Auto schon auf der gewählten Strecke */
 function prepare(): void {
   const l = lobby; if (!l) return;
