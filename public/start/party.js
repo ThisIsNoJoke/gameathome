@@ -28,7 +28,7 @@
     e.preventDefault();
     location.href = home;
   }, true);
-  let ws, state = null, askedBy = 0;
+  let ws, state = null, askedBy = 0, askEnd = 0;
 
   const host = document.createElement("div");
   const root = host.attachShadow({ mode: "open" });
@@ -50,16 +50,17 @@
   function draw() {
     if (!state) return;
     const here = state.members.filter((m) => m.on), want = here.filter((m) => m.again), me = state.members[state.you];
-    const text = !me && here.length ? "Ein neues Spiel wählt ihr an den Handys: dort links auf den kleinen Reiter tippen."
-      : want.length ? `${want.map((m) => m.name).join(", ")} ${want.length > 1 ? "möchten" : "möchte"} ein neues Spiel wählen (${want.length} von ${state.need} nötigen Stimmen).`
-      : state.need > 1 ? `Neues Spiel wählen? Dafür braucht es ${state.need} Stimmen.` : "Dieses Spiel verlassen und ein neues wählen?";
+    const stay = here.filter((m) => m.stay), names = (l) => `${l.map((m) => m.name).join(", ")} ${l.length > 1 ? "möchten" : "möchte"}`;
+    const text = !me && here.length && !want.length ? "Ein neues Spiel wählt ihr an den Handys: dort links auf den kleinen Reiter tippen."
+      : want.length ? `${names(want)} ein neues Spiel wählen.${stay.length ? ` ${names(stay)} weiterspielen.` : ""} ${want.length > stay.length ? `Ohne Widerspruch geht es in ${Math.max(0, Math.ceil((askEnd - Date.now()) / 1000))} s zur Auswahl.` : `${want.length} von ${state.need} nötigen Stimmen.`}`
+      : state.need > 1 ? `Neues Spiel wählen? Die anderen können 20 Sekunden lang widersprechen.` : "Dieses Spiel verlassen und ein neues wählen?";
     $("p").textContent = text;
     $("#yes").hidden = me ? me.again : here.length > 0;
     $("#yes").textContent = "Neues Spiel wählen";
   }
   $("#tab").onclick = () => { draw(); $("#box").hidden = !$("#box").hidden; };
   $("#yes").onclick = () => ws.send(JSON.stringify({ t: "again" }));
-  $("#no").onclick = () => { $("#box").hidden = true; if (state?.members[state.you]?.again) ws.send(JSON.stringify({ t: "again", on: false })); };
+  $("#no").onclick = () => { $("#box").hidden = true; if (askedBy && state?.members[state.you]) ws.send(JSON.stringify({ t: "again", on: false })); };
 
   function open() {
     ws = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws/party?${new URLSearchParams({ room: "HAUS", pid: id, ...(screen ? { watch: "1" } : {}) })}`);
@@ -68,6 +69,7 @@
       // Kein Platz mehr (lange weg, Server neu gestartet) oder die Runde wählt schon neu
       if (m.t !== "state" || m.phase !== "playing" || (state && state.room !== m.room)) { location.replace(home); return; }
       state = m;
+      askEnd = m.askLeft === null ? 0 : Date.now() + m.askLeft;
       const n = m.members.filter((x) => x.on && x.again).length;
       if (n > askedBy && !m.members[m.you]?.again) $("#box").hidden = false; // jemand fragt: allen zeigen
       if (!n && askedBy) $("#box").hidden = true;
@@ -76,6 +78,7 @@
     };
     ws.onclose = () => setTimeout(open, 1500);
   }
+  setInterval(() => { if (askEnd && !$("#box").hidden) draw(); }, 500);
   const begin = () => { document.body.append(host); open(); };
   if (document.body) begin(); else document.addEventListener("DOMContentLoaded", begin);
 })();

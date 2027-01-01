@@ -12,10 +12,12 @@ const ALL_MS = 6_000;
 /** Die Hälfte hat gewählt: die anderen haben noch so lange */
 const HALF_MS = 30_000;
 const REVEAL_MS = 3_500;
+/** Jemand will ein neues Spiel: Wer bis dahin nicht antwortet, zählt nicht mehr mit (Handy weggelegt, Tab im Hintergrund, WLAN weg) */
+const ASK_MS = 20_000;
 /** So lange weg: Der Platz verfällt, wer wiederkommt, landet auf der Auswahl */
 const FORGET_MEMBER_MS = 10 * 60_000;
 
-type Member = { pid: string; name: string; color: string; conn: Conn | null; offAt: number; vote: string | null; again: boolean };
+type Member = { pid: string; name: string; color: string; conn: Conn | null; offAt: number; vote: string | null; again: boolean; stay: boolean };
 type Phase = "vote" | "reveal" | "playing";
 type State = {
   members: Map<string, Member>;
@@ -25,6 +27,8 @@ type State = {
   deadline: number;
   urgency: "none" | "half" | "all";
   revealUntil: number;
+  /** Ende der Frage nach einem neuen Spiel, 0 = niemand fragt */
+  askUntil: number;
   game: Entry | null;
   tie: boolean;
   /** Nur intern: Jede Runde beginnt frisch, zu sehen bekommt das niemand */
@@ -37,7 +41,7 @@ export class Session {
 
   constructor(private readonly now: () => number = Date.now, private readonly random: () => number = Math.random) {
     this.s = {
-      members: new Map(), screens: new Set(), phase: "vote", deadline: 0, urgency: "none", revealUntil: 0,
+      members: new Map(), screens: new Set(), phase: "vote", deadline: 0, urgency: "none", revealUntil: 0, askUntil: 0,
       game: null, tie: false, room: "", dirty: true,
     };
   }
@@ -68,7 +72,7 @@ export class Session {
     const used = [...s.members.values()].map((q) => q.color);
     const count = (c: string) => used.filter((u) => u === c).length;
     const color = [...COLORS].sort((a, b) => count(a) - count(b))[0];
-    s.members.set(conn.pid, { pid: conn.pid, name: conn.name, color, conn, offAt: 0, vote: null, again: false });
+    s.members.set(conn.pid, { pid: conn.pid, name: conn.name, color, conn, offAt: 0, vote: null, again: false, stay: false });
   }
 
   leave(conn: Conn): void {
@@ -90,7 +94,7 @@ export class Session {
     if (!msg || typeof msg !== "object") return;
     s.dirty = true;
     if (msg.t === "again" && s.phase === "playing") {
-      if (m) m.again = msg.on !== false;
+      if (m) { m.again = msg.on !== false; m.stay = !m.again; }
       // Ohne Spieler darf auch der Bildschirm zurück, sonst entscheiden die Leute
       else if (conn.watch && online(s).length === 0) this.reopen(s);
       return;
@@ -102,8 +106,8 @@ export class Session {
   }
 
   private reopen(s: State): void {
-    Object.assign(s, { phase: "vote", game: null, urgency: "none", tie: false, dirty: true });
-    for (const m of s.members.values()) { m.vote = null; m.again = false; }
+    Object.assign(s, { phase: "vote", game: null, urgency: "none", tie: false, askUntil: 0, dirty: true });
+    for (const m of s.members.values()) { m.vote = null; m.again = false; m.stay = false; }
   }
 
   private decide(s: State): void {
@@ -139,7 +143,15 @@ export class Session {
       if (urgency !== "none" && now >= s.deadline) this.decide(s);
     } else if (s.phase === "reveal") {
       if (now >= s.revealUntil) { s.phase = "playing"; s.dirty = true; }
-    } else if (here.length && here.filter((m) => m.again).length >= needed(s)) this.reopen(s);
+    } else {
+      const want = here.filter((m) => m.again).length, stay = here.filter((m) => m.stay).length;
+      if (!want) {
+        // Niemand fragt (mehr): Ein altes Nein gilt nicht für die nächste Frage
+        if (s.askUntil) { s.askUntil = 0; s.dirty = true; }
+        for (const m of s.members.values()) m.stay = false;
+      } else if (!s.askUntil) { s.askUntil = now + ASK_MS; s.dirty = true; }
+      if (want >= needed(s) || (want > stay && now >= s.askUntil)) this.reopen(s);
+    }
     if (s.dirty) this.publish(s, now);
   }
 
@@ -150,9 +162,9 @@ export class Session {
       t: "state", phase: s.phase, room: s.room, tie: s.tie, game: s.game,
       games: CATALOG.map((g) => ({ ...g, playable: !g.needsScreen || s.screens.size > 0 })),
       // Ohne pid: Sie ist der persönliche Schlüssel eines Spielers
-      members: members.map((m) => ({ name: m.name, color: m.color, on: Boolean(m.conn), vote: valid(s, m) ? m.vote : null, again: m.again })),
+      members: members.map((m) => ({ name: m.name, color: m.color, on: Boolean(m.conn), vote: valid(s, m) ? m.vote : null, again: m.again, stay: m.stay })),
       left: s.phase === "vote" && s.urgency !== "none" ? Math.max(0, s.deadline - now) : null,
-      all: s.urgency === "all", need: needed(s),
+      all: s.urgency === "all", need: needed(s), askLeft: s.askUntil ? Math.max(0, s.askUntil - now) : null,
     };
     for (const c of s.screens) c.send(JSON.stringify({ ...base, you: -1 }));
     members.forEach((m, you) => m.conn?.send(JSON.stringify({ ...base, you })));
@@ -162,5 +174,5 @@ export class Session {
 const online = (s: State) => [...s.members.values()].filter((m) => m.conn);
 const playable = (s: State) => CATALOG.filter((g) => !g.needsScreen || s.screens.size > 0);
 const valid = (s: State, m: Member) => m.vote !== null && playable(s).some((g) => g.id === m.vote);
-/** Mehrheit der Anwesenden */
+/** Mehrheit der Anwesenden: wechselt sofort, ohne die Frist abzuwarten */
 const needed = (s: State) => Math.floor(online(s).length / 2) + 1;
