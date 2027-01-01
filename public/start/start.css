@@ -85,7 +85,7 @@ a.btn { display: inline-block; text-decoration: none; }
 .hand h1 { font-size: 2rem; }
 .hand .bar { position: sticky; top: max(10px, env(safe-area-inset-top)); z-index: 3; padding: 7px 7px 7px 16px; border-radius: 99px; display: flex; align-items: center; gap: 10px; font-weight: 800; }
 #me { display: flex; align-items: center; gap: .4em; }
-.hand .bar button { margin-left: auto; padding: .45em .8em; font-size: .9rem; }
+.hand .bar button { margin-left: auto; min-height: 40px; padding: .45em .9em; font-size: .9rem; }
 .hand form { display: grid; gap: 16px; margin-top: 8vh; padding: 24px 20px 20px; border-radius: 34px; }
 .hand input { font-size: 1.3rem; font-weight: 800; padding: .7em .9em; border-radius: 99px; border: 3px solid transparent; background: var(--card); color: var(--ink); width: 100%; }
 .hand input:focus { outline: none; border-color: var(--saffron); }
@@ -103,5 +103,7 @@ a.btn { display: inline-block; text-decoration: none; }
 #list .game.lead { transform: none; }
 #list .game.mine { box-shadow: 0 0 0 5px var(--saffron); }
 #status { font-weight: 800; min-height: 1.4em; font-variant-numeric: tabular-nums; }
-.link { margin-top: auto; padding: 16px 18px; border-radius: 26px; font-size: .86rem; line-height: 1.45; color: var(--soft); }
-.link button { padding: .45em .8em; margin-top: 8px; font-size: .9rem; }
+.link:not(#full) { margin-top: auto; }
+.link b { color: var(--card); }
+.link { padding: 16px 18px; border-radius: 26px; font-size: .86rem; line-height: 1.45; color: var(--soft); }
+.link button { min-height: 40px; padding: .45em .9em; margin-top: 8px; font-size: .9rem; }

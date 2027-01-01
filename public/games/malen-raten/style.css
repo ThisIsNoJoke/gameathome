@@ -56,7 +56,7 @@ fieldset:disabled [aria-pressed=false] { opacity: .55; }
 .card footer { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .card footer:has(.go) { position: sticky; bottom: 2px; z-index: 1; }
 .card footer button:not(.go) { background: rgba(20, 70, 61, .88); }
-summary { cursor: pointer; font-weight: 600; }
+summary { cursor: pointer; font-weight: 600; padding: 9px 0; }
 #cats fieldset { margin-top: 10px; }
 #cats button { min-height: 40px; font-size: 15px; }
 details p { margin-top: 8px; color: var(--soft); }

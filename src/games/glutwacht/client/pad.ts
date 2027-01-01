@@ -3,6 +3,9 @@ import { BASICS, BUILDS, BUILD_KEYS, canPay, COLORS, GOODS, GOOD_NAMES, MIX_MAX,
 import type { HandMsg, LobbyMsg } from "../host";
 import { $, connect, esc, FLAME, GOOD_ICONS, HEART, shareUrl, WARM } from "./net";
 
+/** Am iPhone gibt es kein Vollbild, dort zeigt party.js stattdessen eine Anleitung */
+const howFull = () => (window as { howFull?: () => void }).howFull;
+
 const buzz = (p: number | number[]) => { try { navigator.vibrate?.(p); } catch { /* iPhone */ } };
 
 export function startPad(pid: string, name: string): void {
@@ -120,10 +123,11 @@ export function startPad(pid: string, name: string): void {
     if (d.do === "sheet") return sheet($("#sheet").hidden);
     if (d.do === "menu") {
       const m = $<HTMLDialogElement>("#menu");
-      m.innerHTML = `<h2>Menü</h2><button data-do="close" class="go">Weiterspielen</button>${document.fullscreenEnabled ? `<button data-do="full">Vollbild</button>` : ""}${lobby?.boss ? `<button data-do="stop">Partie für alle beenden</button>` : ""}<a href="/">Spiel verlassen</a>`;
+      m.innerHTML = `<h2>Menü</h2><button data-do="close" class="go">Weiterspielen</button>${document.fullscreenEnabled || howFull() ? `<button data-do="full">Vollbild</button>` : ""}${lobby?.boss ? `<button data-do="stop">Partie für alle beenden</button>` : ""}<a href="/">Spiel verlassen</a>`;
       return m.showModal();
     }
     if (d.do === "close" || d.do === "full" || d.do === "stop") $<HTMLDialogElement>("#menu").close();
+    if (d.do === "full" && howFull()) return howFull()!();
     if (d.do === "full") return void document.documentElement.requestFullscreen().catch(() => {});
     if (d.do === "close") return;
     send({ t: d.do });
