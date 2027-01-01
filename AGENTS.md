@@ -9,7 +9,7 @@ Sie sehen einander nicht. Diese Datei sorgt dafür, dass sie sich nicht in die Q
 |---|---|---|
 | `winterreich` | Aufbau-Strategie im Winter | `src/games/winterreich/`, `public/games/winterreich/`, `tests/winterreich*` |
 | `turbo-kartel` | Rennspiel | `src/games/turbo-kartel/`, `public/games/turbo-kartel/`, `tests/turbo-kartel*` |
-| eigener Branch | Asphaltfieber, Breitseite, Glutwacht, Kistenkracher, Querschläger, Zappelbude, Malen und Raten, Fingerfarben | `src/games/<id>/`, `public/games/<id>/`, `tests/<id>*` |
+| eigener Branch | Alte Mauern, Asphaltfieber, Breitseite, Glutwacht, Kistenkracher, Nashornalarm, Querschläger, Zappelbude, Malen und Raten, Fingerfarben | `src/games/<id>/`, `public/games/<id>/`, `tests/<id>*` |
 | `basis` | nur Gemeinsames | alles Übrige (siehe unten) |
 
 **Erste Handlung in jeder Sitzung:** `git branch --show-current` ausführen, [PLAN.md](PLAN.md) lesen und nur in den Ordnern dieses Branches arbeiten.
@@ -17,7 +17,7 @@ Sie sehen einander nicht. Diese Datei sorgt dafür, dass sie sich nicht in die Q
 ## Gemeinsame Dateien
 
 `src/server.ts`, `src/games/{types,registry,host}.ts`, `scripts/`, `public/start/`, `package.json`, `bun.lock`,
-`src/kit/` (Räume, Aufstellung und Steuerung für Breitseite, Kistenkracher und Querschläger), `tsconfig.json`, `.github/`, `README.md`, `PLAN.md`, `AGENTS.md`, `CLAUDE.md` und das ältere Spiel Orb Rush
+`src/kit/` (Räume, Aufstellung und Steuerung für Breitseite, Kistenkracher und Querschläger; `src/kit/burg/` Burgbau für Nashornalarm und Alte Mauern), `tsconfig.json`, `.github/`, `README.md`, `PLAN.md`, `AGENTS.md`, `CLAUDE.md` und das ältere Spiel Orb Rush
 (`src/game/`, `src/protocol/`, `public/tv/`, `public/pad/`).
 
 Auf einem Spiel-Branch werden sie **nicht** geändert. Wenn es doch nötig ist (neue Abhängigkeit, neue Server-Funktion):

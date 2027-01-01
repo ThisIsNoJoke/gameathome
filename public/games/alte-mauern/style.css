@@ -1,0 +1,8 @@
+/* Schrift: New Rocker, OFL 1.1, siehe title-LICENSE.txt */
+@font-face { font-family: "New Rocker"; src: url(title.woff2) format("woff2"); font-display: swap; }
+:root {
+  --title: "New Rocker", Georgia, serif; --round: 8px;
+  --back: #1f232e; --card: #2b303e; --row: #373e4f; --btn: #4a5369; --ink: #eef0f4; --soft: #b4bccb;
+  --accent: #ffae42; --on-accent: #2a1803; --second: #8fa6d8;
+}
+h1 { font-size: clamp(27px, 6vw, 44px); }
