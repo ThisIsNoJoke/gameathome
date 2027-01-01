@@ -60,6 +60,10 @@
       #info { font-size: clamp(32px, 5vw, 54px); }
       #toast { font-size: 30px; }
     }
+    /* Rechts lenken: Knöpfe links, das Modul bleibt außen. Hochkant liegt die Lenkung ohnehin unten über die ganze Breite */
+    .swap #brake { order: 2; } .swap #drift { order: 3; }
+    @media (orientation: landscape) { .swap #race { grid-template-columns: 1fr 1.15fr; } .swap #steer { order: 2; } }
+    @media (min-width: 700px) and (min-height: 500px) { .swap #race { grid-template-columns: minmax(0, 400px) minmax(0, 400px); } .swap #steer { order: 2; } }
   </style>
 </head>
 <body>
@@ -73,6 +77,7 @@
       <div id="trackBox"><label>Strecke</label><div class="row" id="tracks" style="grid-auto-flow:row;grid-template-columns:repeat(auto-fit,minmax(130px,1fr))"></div></div>
       <div id="botBox" style="margin-top:14px"><label>Stärke der Bots</label><div class="row" id="bots" style="grid-auto-flow:row;grid-template-columns:repeat(3,1fr)"></div></div>
       <div style="margin-top:14px"><label>Lenkung</label><div class="row" id="feel"></div></div>
+      <div style="margin-top:14px"><label>Lenken mit</label><div class="row" id="side"></div></div>
       <div style="margin-top:14px"><label>Ton am Handy</label><div class="row" id="volume"></div></div>
     </div>
     <button id="go" type="button" hidden>START</button>
@@ -120,6 +125,10 @@
     const mark = (box, on) => [...box.children].forEach((b, i) => b.classList.toggle("on", i === on));
     choice(el("feel"), FEELS.map((f) => f[0]), (i) => { feel = i; store.set("kartLenkung", i); mark(el("feel"), i); });
     choice(el("volume"), ["Aus", "Effekte", "Mit Motor"], (i) => { sound.level = i; store.set("kartTon", i); mark(el("volume"), i); if (i) { sound.unlock(); sound.play("strike"); } });
+    // Gilt dauerhaft für dieses Gerät, nicht nur für diesen Abend
+    const setSide = (i) => { document.body.classList.toggle("swap", i === 1); mark(el("side"), i); };
+    choice(el("side"), ["Linkem Daumen", "Rechtem Daumen"], (i) => { try { localStorage.setItem("kartSeite", i); } catch {} setSide(i); });
+    setSide((() => { try { return localStorage.getItem("kartSeite") === "1" ? 1 : 0; } catch { return 0; } })());
     mark(el("feel"), feel);
     mark(el("volume"), sound.level);
 

@@ -312,6 +312,26 @@ test("Räume: Spielleiter, Fernseher, Wiederkommen, kaputte Nachrichten", () => 
   expect(a.last<LobbyMsg>("lobby").running).toBe(false);
 });
 
+test("Ein Fernseher, der nicht nachkommt, bleibt dran und verpasst nichts Entdecktes", () => {
+  const rooms = new Rooms(() => 7), line: string[] = [], a = device(rooms, "anna");
+  const good = device(rooms, "tv-gut", true), c = { pid: "tv-lahm", room: a.c.room, name: "", watch: true, send: (d: string | Uint8Array) => { line.push(d as string); } };
+  rooms.join(c); a.say({ t: "start" });
+  const seen = new Set<number>(), all = new Set<number>(); let worst = 0, k = 0, x = 1;
+  const read = () => { const m = JSON.parse(line.shift()!); if (m.t !== "s") return; for (const i of m.tiles) seen.add(i); k = m.k; rooms.receive(c, JSON.stringify({ t: "got", k })); };
+  for (let i = 0; i < 20 * 60; i++) {
+    if (i % 100 === 0) a.say({ t: "in", x: (x = -x), y: x * 0.4 });
+    rooms.tick();
+    if (i % 2 === 0 && line.length) read(); // nur jeder zweite Stand passt durch
+    if (i > 200) worst = Math.max(worst, line.length);
+  }
+  expect(worst).toBeLessThan(30);
+  while (line.length) read();
+  for (let i = 0; i < 30; i++) { rooms.tick(); while (line.length) read(); }
+  for (const m of good.got) if (m.t === "s") for (const i of (m as StateMsg).tiles) all.add(i);
+  expect(all.size).toBeGreaterThan(50);
+  expect(seen).toEqual(all);
+});
+
 test("Modellpaket enthält alles, was die Szene zeichnet", () => {
   const dir = "public/games/glutwacht/world/", man = JSON.parse(readFileSync(dir + "models.json", "utf8"));
   expect(readFileSync(dir + "models.bin").length).toBe(man.size);

@@ -7,6 +7,15 @@ const AWAY_MS = 3_000; // so lange bleibt die Figur stehen, wenn ein Handy weg i
 const LEAVE_MS = 20_000; // so lange bleibt der Platz in der Aufstellung frei
 const EMPTY_MS = 10 * 60_000;
 
+/** So viele Takte mehr als im besten Fall darf ein Bildschirm hinterher sein, bevor Stände ausgelassen werden (0,6 s) */
+const SLACK = 12, FAR = 6;
+/** Im Stau kommt höchstens jeder so vielte Stand; ohne Lebenszeichen (Seite im Hintergrund) noch seltener */
+const SLOWEST = 5, REST = 20, AWAY = 60;
+/** So viele Ereignisse (Töne, Funken) werden höchstens nachgeliefert. Entdecktes und Gefälltes geht nie verloren */
+const KEEP = 60;
+/** Was ein Bildschirm schon hat. got: letzter bestätigter Takt, best: kleinster Rückstand, held: noch nicht Gesendetes */
+type Feed = { sent: number; got: number; best: number; pause: number; held: Fresh | null };
+
 type Person = { pid: string; name: string; color: number; on: boolean; offAt: number };
 export type LobbyMsg = {
   t: "lobby"; code: string; you: number; boss: boolean; running: boolean; screens: number; size: Size; mood: Mood;
@@ -25,6 +34,7 @@ class Room {
   mood: Mood = "rau";
   emptyAt = Date.now();
   private hands = new Map<string, string>();
+  private readonly feeds = new Map<Conn, Feed>();
   private turn = 0;
   private told = false;
 
@@ -49,11 +59,12 @@ class Room {
     }
     this.hands.delete(c.pid);
     this.lobby();
-    if (this.world && c.watch) c.send(this.intro());
+    if (this.world && c.watch) { this.feeds.delete(c); c.send(this.intro()); }
   }
   private intro(): string { const m: WorldMsg = { t: "world", ...this.world!.intro() }; return JSON.stringify(m); }
 
   leave(c: Conn): void {
+    this.feeds.delete(c);
     if (this.conns.get(c.pid) !== c) return; // alte Verbindung nach dem Wiederverbinden
     this.conns.delete(c.pid);
     const p = this.people.find((q) => q.pid === c.pid);
@@ -77,6 +88,11 @@ class Room {
     let m: Record<string, unknown>;
     try { m = JSON.parse(typeof raw === "string" ? raw : new TextDecoder().decode(raw)) as Record<string, unknown>; } catch { return; }
     if (!m || typeof m !== "object" || Array.isArray(m)) return;
+    if (m.t === "got") {
+      const f = this.feeds.get(c), k = m.k as number;
+      if (f && Number.isInteger(k) && k > 0 && k <= f.sent) { f.got = Math.max(f.got, k); f.best = Math.min(f.best, f.sent - k); }
+      return;
+    }
     const me = this.people.find((p) => p.pid === c.pid), lead = c.watch || (!!me && this.boss() === me);
     if (this.world && !this.world.over) {
       if (me && m.t === "in") this.world.input(me.pid, m);
@@ -103,7 +119,7 @@ class Room {
     if (!this.people.length) return;
     this.world = new Wilds(this.size, this.mood, this.seed(), this.people.length);
     this.told = false;
-    this.hands.clear();
+    this.hands.clear(); this.feeds.clear();
     for (const p of this.people) this.world.join(p.pid, p.name, p.color);
     this.lobby();
     const intro = this.intro();
@@ -117,18 +133,30 @@ class Room {
     return this.people.length < n;
   }
 
+  /** Kommt ein Bildschirm nicht nach, lässt der Server Stände aus. Sonst fiele er immer weiter zurück */
+  private screen(c: Conn, s: StateMsg, fresh: Fresh, text: string): void {
+    let f = this.feeds.get(c);
+    if (!f) this.feeds.set(c, (f = { sent: s.k - 1, got: 0, best: Infinity, pause: 1, held: null }));
+    const behind = s.k - f.got, late = f.got > 0 && behind > Math.min(f.best, FAR) + SLACK;
+    f.pause = late ? Math.min(SLOWEST, f.pause + 0.2) : Math.max(1, f.pause - 0.02);
+    const h = f.held, all: Fresh = h ? { ev: [...h.ev, ...fresh.ev].slice(-KEEP), news: [...h.news, ...fresh.news].slice(-2), tiles: [...h.tiles, ...fresh.tiles], gone: [...h.gone, ...fresh.gone] } : fresh;
+    if (!s.over && s.k - f.sent < (late && behind > AWAY ? REST : Math.floor(f.pause))) { f.held = all; return; }
+    c.send(h ? JSON.stringify({ ...s, ...all }) : text);
+    f.sent = s.k; f.held = null;
+  }
+
   tick(): void {
     const w = this.world;
     if (!w) { if (this.tidy(LEAVE_MS)) this.lobby(); return; }
     if (this.told) return;
     for (const p of this.people) if (!p.on && Date.now() - p.offAt > AWAY_MS) w.leave(p.pid);
     w.step();
-    const s: StateMsg = { t: "s", ...w.snapshot(), ...w.flush() };
+    const fresh = w.flush(), s: StateMsg = { t: "s", ...w.snapshot(), ...fresh };
     if (w.over) { s.result = w.players.map((p) => ({ name: p.name, color: p.color, ...p.stats })); this.told = true; }
     const text = JSON.stringify(s);
     this.turn++;
     for (const c of this.conns.values()) {
-      if (c.watch) { c.send(text); continue; }
+      if (c.watch) { this.screen(c, s, fresh, text); continue; }
       const p = w.players.find((q) => q.pid === c.pid);
       if (!p || (this.turn % 3 && !p.buzz && !w.over)) continue;
       const h: HandMsg = { t: "hand", buzz: p.buzz, ...w.hand(p) }, line = JSON.stringify(h);

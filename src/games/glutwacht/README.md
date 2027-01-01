@@ -48,6 +48,8 @@ Neue Rezepte entstehen allein durch einen Eintrag in `defs.ts`: Die Zutaten sind
 
 Fernseher, Sticks und Boxen erkennt das Spiel und zeichnet dort von Anfang an sparsam (`client/lite.ts`): Licht pro Eckpunkt,
 Feuerschein und Baumschatten aus einer kleinen Kartentextur, weiche Flecken statt echter Schatten, 432 bis 900 statt 1080 Bildzeilen.
+iPads starten ebenfalls sparsam, aber schärfer (900 Zeilen, bis 1300). Mehr als 60 Bilder je Sekunde zeichnet das Spiel nirgends.
+Kommt ein Bildschirm im Netz nicht nach, lässt der Server Stände aus (`host.ts`), und `src/kit/playback.ts` gleicht schwankendes WLAN aus.
 Die Auflösung passt sich nach etwa anderthalb Sekunden von selbst an und bleibt für das nächste Mal gespeichert.
 Von Hand: Knopf „Bild“ unten links in der Aufstellung, Taste `B` oder `?bild=flott`, `?bild=schoen`, `?bild=auto` in der Adresse.
 
