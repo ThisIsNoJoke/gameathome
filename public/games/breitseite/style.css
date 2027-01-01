@@ -110,3 +110,7 @@ body:not(.playing) #shopBtn, body:not(.playing) #shop { display: none; }
 /* Die Stärke der See gibt es nur dort, und mit einem einzigen Team gibt es nichts zu tauschen */
 .opts:has([data-key=mode][data-v=teams][aria-pressed=true]) fieldset:has([data-key=sea]) { display: none; }
 .lobby:has([data-key=mode][data-v=see][aria-pressed=true]) [data-do=move] { display: none; }
+.yard { position: relative; margin: 0 0 10px; border-radius: var(--round); background: var(--sea) center / 100% 100%; }
+.yard button { position: absolute; width: 44px; height: 44px; min-height: 0; margin: -22px; padding: 0; display: grid; place-items: center; background: none; }
+.yard i, .item .num { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; box-shadow: 0 0 0 2px #10232b; color: #10232b; font: 800 14px/1 system-ui, sans-serif; }
+.yard .fallen { opacity: .6; }

@@ -42,11 +42,15 @@ In der Aufstellung wählt man die **Spielart**: gegeneinander oder gemeinsam geg
 
 **Karten mit eigener Regel** (Werte am Ende von `defs.ts`, Strudel und Strömung in `sail.ts`):
 
-- **Mahlstrom:** Der Strudel trägt Heldenschiffe im Kreis und zieht sie zur Mitte. Im Auge liegt etwa alle 35 Sekunden Strudelgold. Wer hineingerät, wird in Fahrtrichtung rund 30 Einheiten weit geschleudert, fast bis zur Festung.
+- **Mahlstrom:** Der Strudel trägt Heldenschiffe im Kreis und zieht sie zur Mitte. Im Auge liegt etwa alle 35 Sekunden Strudelgold. Wer hineingerät, wird in Fahrtrichtung rund 30 Einheiten weit geschleudert, fast bis zur Festung. Dazu entstehen alle 24 Sekunden zwei kleine Strudel an neuen Stellen, gespiegelt für beide Seiten: Treibgut im Auge, ein kürzerer Schubs, nach 17 Sekunden sind sie weg.
 - **Packeis:** Schollen versperren die Mitte und die Durchgänge. Waffen schießen von selbst darauf, wenn kein Gegner in Reichweite ist. Gold gibt es dafür nicht. Nach 75 Sekunden friert die Stelle wieder zu, aber nie über einem Schiff. Die Straßen der Truppen sind frei.
 - **Vulkan:** Alle 36 Sekunden fliegt Glut auf eine zufällige Straße, auf beiden Seiten gleich. Rote Kreise warnen knapp drei Sekunden vorher. Sie trifft Schiffe und Truppen aller Teams.
 - **Gezeitenstrom:** Zwei gegenläufige Strömungen zwischen den Straßen, alle 28 Sekunden drehen sie um.
 - **Schmugglerriff:** Wer in einer Nebelbank liegt, ist nur aus nächster Nähe zu treffen. Wer schießt, verrät sich kurz.
+
+## Türme ausbauen
+
+In der Werft unter **Türme**: drei Stufen, 400 und 800 Gold (`TOWER_LEVELS` in `defs.ts`). Mehr Mauer, mehr Schaden, mehr Reichweite. Einer bezahlt, alle haben etwas davon. Gefallene Türme lassen sich nicht ausbauen. Gegen die See behalten wieder aufgebaute Türme ihre Stufe. Computer kaufen ebenfalls.
 
 ## Gemeinsam gegen die See
 
@@ -54,8 +58,8 @@ Alle sitzen in einem Team und verteidigen eine Festung, auf jeder Karte. Eigene 
 
 - **Wellen:** 10, 15 oder 25, je nach eingestellter Dauer. Größe und Zahl der Straßen richten sich nach der Zahl der Schiffe, jede Welle ist zäher als die davor. Oben steht, was als Nächstes kommt, rote Pfeile zeigen, woher. Ist alles versenkt, gibt es Gold und Reparatur, und die nächste Welle kommt früher.
 - **Besondere Boote:** Brander (explodieren am Ziel), Bombenschiffe (schießen weiter als Türme), Flickboote (reparieren die anderen), Goldschiff (Beute für alle, flieht nach einer Weile).
-- **Endgegner:** Geisterschiff (ruft Kutter), Leviathan (taucht ab, ist dann nicht zu treffen). Danach stehen gefallene Türme wieder.
-- **Stärke der See:** leicht, mittel, schwer (`SEAS` in `siege.ts`). Mit mittleren Computern auf einem Teil der Karten simuliert: Gruppen gewinnen leicht fast immer, mittel meistens, schwer gut jede zweite Partie. Allein ist es auf einigen Karten schon auf mittel sehr schwer, auf schwer fast aussichtslos. Mit echten Spielern ist das noch nicht erprobt.
+- **Endgegner:** Geisterschiff (ruft Kutter), Leviathan (taucht ab, ist dann nicht zu treffen und lässt einen kleinen Strudel zurück). Danach stehen gefallene Türme wieder.
+- **Stärke der See:** leicht, mittel, schwer (`SEAS` in `siege.ts`). Mit mittleren Computern auf einem Teil der Karten simuliert: Gruppen gewinnen leicht fast immer, mittel meistens, schwer zu viert etwa jede zweite Partie, zu acht deutlich öfter. Allein ist es auf einigen Karten schon auf mittel sehr schwer, auf schwer fast aussichtslos. Mit echten Spielern ist das noch nicht erprobt.
 
 Der gemeinsame Bildschirm (`?watch=1`) zeigt das ganze Meer mit beschilderten Aufträgen und unten je Team eine Tafel: Türme, Truppen, alle Schiffe mit Zustand, Rumpf und Abschüssen. Jedes Handy zeigt das eigene Schiff von oben mit kleiner Seekarte. Ohne Fernseher geht es auch.
 

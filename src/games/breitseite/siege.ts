@@ -15,7 +15,7 @@ export const THEMES = [
 const RUSH = 5, GHOSTLY = 6, DEEP = 7;
 export type Plan = { theme: number; lanes: number[]; boats: { lane: number; kind: number }[] };
 /** Stärke der See: Menge der Boote und wie schnell sie von Welle zu Welle zäher werden */
-export const SEAS = { leicht: { many: 0.75, grow: 0.085 }, mittel: { many: 1, grow: 0.12 }, schwer: { many: 1.4, grow: 0.17 } };
+export const SEAS = { leicht: { many: 0.75, grow: 0.085 }, mittel: { many: 1, grow: 0.12 }, schwer: { many: 1.5, grow: 0.19 } };
 export type Force = keyof typeof SEAS;
 /** So viel kostet ein Boot vom Budget der Welle: Kutter, Mörserboot, Galeone */
 const COST = [1, 1.3, 4];

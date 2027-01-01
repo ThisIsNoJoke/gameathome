@@ -45,7 +45,7 @@ class SeaView implements View<Snap> {
   private aims = new Map<number, number[]>(); private kicks = new Map<number, number[]>();
   private clock = 0; private shake = 0; private cam = { x: 0, y: 0, set: false }; private at = { ox: 0, oy: 0, s: 1 }; private heard: Record<string, number> = {};
   private puff = 0; private boats: number[][] = []; private rows: BoatRow[] | null = null; /** Takte: gezeigter Stand, der davor, Beginn und Dauer der Truppenbewegung */ private n = 0; private was = 0; private from = 0; private span = 2; private rowsAt = 0; private helm: Helm | null = null; private storm = false;
-  private together = false; private embers: { x: number; y: number; left: number; life: number }[] = []; private heat = 0;
+  private together = false; private embers: { x: number; y: number; left: number; life: number }[] = []; private heat = 0; /** Kleine Strudel sind schon einmal erklärt */ private warned = false;
 
   private zoom = savedZoom(); private scale = 0; private base = 25; private fit = 8; private chart = { x: 0, y: 0, w: 0, h: 0 };
 
@@ -66,7 +66,7 @@ class SeaView implements View<Snap> {
     this.embers = []; this.heat = 0; this.lobby = l; this.ground = this.mini = null; this.cam.set = false; this.scale = 0; this.storm = false;
     this.flights = []; this.rings = []; this.arcs = []; this.pops = []; this.news = []; this.wake.list = []; this.foam.clear(); this.phase.clear(); this.smoke.list = []; this.bits.list = [];
     this.boats = []; this.rows = null; this.n = this.was = this.from = this.rowsAt = 0; this.span = 2; this.helm = new Helm(this.m); this.pos.clear(); this.before.clear(); this.after.clear(); this.aims.clear(); this.kicks.clear();
-    shop.hide();
+    shop.hide(); shop.yard(this.m.w, this.m.h, () => layer(this.m.w * 5, this.m.h * 5, (q) => { q.scale(5, 5); sea(q, this.m); }).toDataURL()); this.warned = false;
     document.querySelector("#right")?.classList.add("two");
   }
   private team(i: number): number { return this.lobby.seats[i]?.team ?? 0; }
@@ -170,6 +170,8 @@ class SeaView implements View<Snap> {
       // Eigene Regeln der Karten
       else if (k === "crack") { const p = this.m.ice[n]; this.bits.burst(p.x, p.y, 26, 6, ["#eef8fb", "#9fd0e2", "#fff"], 0.4, 1); this.rings.push({ x: p.x, y: p.y, r: p.r * 1.4, left: 0.5, life: 0.5, c: "#eef8fb" }); this.hear("crack", p.x, p.y, (v) => { sound("noise", 3200, 300, 0.4, 0.4 * v); sound("triangle", 700, 90, 0.25, 0.2 * v); }); }
       else if (k === "prize") say("Im Auge des Mahlstroms liegt Gold", "#ffd977");
+      else if (k === "eddy") { if (this.m.eddies.length && !this.warned) { this.warned = true; say("Kleine Strudel tauchen auf, im Auge treibt Gold", "#a9e6f0"); } this.hear("eddy", n, m, (v) => sound("noise", 260, 900, 1.1, 0.25 * v)); }
+      else if (k === "tower") { const p = this.place(m), level = Number(e[3]), mates = you < 0 || this.team(n) === this.team(you); this.rings.push({ x: p.x, y: p.y, r: 3.4, left: 0.8, life: 0.8, c: "#ffd977" }); this.bits.burst(p.x, p.y, 14, 4, ["#ffd977", "#cfccbd"], 0.24, 0.8); if (n === you) shop.say(`Turm auf Stufe ${level} ausgebaut`, true); else if (mates) say(`${l.seats[n]?.name} baut einen Turm aus (Stufe ${level})`, this.color(n)); }
       else if (k === "tide") { say("Die Strömung dreht", "#a9e6f0"); if (you < 0 || this.m.streams.length) sound("noise", 300, 1100, 1.2, 0.12); }
       else if (k === "fire") { this.heat = 1; this.shake = Math.max(this.shake, 0.5); say("Der Vulkan bricht aus! Raus aus den roten Kreisen", "#ff9a5c"); sound("noise", 160, 50, 1.8, 0.5); const q = this.m.craters[0]; if (q) this.bits.burst(q.x, q.y, 40, 9, ["#ff8126", "#ffd76a", "#c43d12"], 0.4, 1.4); }
       else if (k === "glut") this.embers.push({ x: n, y: m, left: Number(e[3]), life: Number(e[3]) });
@@ -186,7 +188,7 @@ class SeaView implements View<Snap> {
       else if (k === "win") { shop.toggle(false); [392, 523, 659, 784].forEach((f, i) => sound("square", f, f, 0.22, 0.08, i * 0.13)); }
     }
     const me = s.p[you];
-    if (me && !s.over && !this.gone(this.team(you), s)) shop.update(me); else shop.hide();
+    if (me && !s.over && !this.gone(this.team(you), s)) shop.update(me, this.m.towers.flatMap((t, k) => (t.team === this.team(you) ? [{ k, x: t.x, y: t.y, hp: s.f[k + this.m.harbors.length], level: s.tl[k] }] : [])), this.color(you)); else shop.hide();
     document.body.classList.toggle("sailing", !!me && !s.over);
   }
   private blast(x: number, y: number, r: number): void {
@@ -248,7 +250,7 @@ class SeaView implements View<Snap> {
     g.strokeStyle = this.storm ? "rgba(230,250,250,.34)" : "rgba(215,248,244,.22)"; g.lineWidth = 0.07; g.beginPath();
     for (let k = 0; k < m.w * 2.2; k++) { const wx = (k * 37.7 + this.clock * (this.storm ? 1.6 : 0.5)) % m.w, wy = (k * 23.3 + Math.sin(k) * 7 + m.h) % m.h, z = Math.sin(this.clock * 1.4 + k * 1.7); if (z < 0 || wx < x0 || wx > x1 || wy < y0 || wy > y1) continue; g.moveTo(wx - z * 0.6, wy); g.quadraticCurveTo(wx, wy - z * 0.24, wx + z * 0.6, wy); }
     g.stroke();
-    swirls(g, m, this.clock); if (m.streams.length) streams(g, m, this.clock, b.td ?? 0);
+    swirls(g, [...m.swirls, ...b.wh.map(([, x, y, r]) => ({ x, y, r }))], this.clock); if (m.streams.length) streams(g, m, this.clock, b.td ?? 0);
     this.heat = Math.max(0, this.heat - dt * 0.35); craters(g, m, this.clock, this.heat);
     if (m.craters.length && Math.random() < dt * (3 + this.heat * 20)) { const q = m.craters[0]; this.smoke.burst(q.x + (Math.random() - 0.5) * 2, q.y - 0.6, 1, 1.2, ["rgba(52,46,46,.45)", "rgba(96,84,80,.4)"], 0.55 + this.heat * 0.5, 2.2); }
     // Woher die nächste Welle kommt
@@ -280,7 +282,7 @@ class SeaView implements View<Snap> {
     for (const q of this.embers) if (q.left > 0) emberMark(g, q.x, q.y, ERUPTION.r, q.left, q.life, this.clock);
     m.harbors.forEach((h, k) => h.x > x0 - 4 && h.x < x1 + 4 && h.y > y0 - 4 && h.y < y1 + 4 && harbor(g, h.x, h.y, Number(this.west(h)), this.gone(k, b) ? "#6f6d68" : TEAM[k].color, !!b.o[k] || this.gone(k, b), this.clock));
     if (Math.random() < dt * 5) m.harbors.forEach((h, k) => { if (this.gone(k, b)) this.smoke.burst(h.x + (Math.random() - 0.5) * 4, h.y + (Math.random() - 0.5) * 4, 1, 0.9, ["rgba(45,43,42,.55)"], 1.6, 2.2); });
-    m.towers.forEach((w, k) => inside({ ...w, d: 0 }) && tower(g, w.x, w.y, TEAM[w.team].color, b.f[k + m.harbors.length], this.aims.get(TOWER_ID + k)?.[0] ?? (this.west(w) ? Math.PI : 0), this.kicks.get(TOWER_ID + k)?.[0] ?? 0));
+    m.towers.forEach((w, k) => inside({ ...w, d: 0 }) && tower(g, w.x, w.y, TEAM[w.team].color, b.f[k + m.harbors.length], this.aims.get(TOWER_ID + k)?.[0] ?? (this.west(w) ? Math.PI : 0), this.kicks.get(TOWER_ID + k)?.[0] ?? 0, b.tl[k]));
     for (const c of this.boats) { const w = this.pos.get(c[0]); if (!w || !inside(w)) continue; g.save(); g.translate(w.x, w.y); if (c[1] === KRAKEN) kraken(g, this.clock); else if (c[1] === GHOST) ghostShip(g, w.d, this.clock); else if (c[1] === LEVIATHAN || c[1] === DIVED) leviathan(g, w.d, this.clock, c[1] === DIVED); else troop(g, c[1], this.flag(c[2]), w.d); g.restore(); }
     if (own && me.on) {
       const w = this.pos.get(l.you)!, reach = reachOf(me.sl);
@@ -447,6 +449,7 @@ class SeaView implements View<Snap> {
     box(g, x - 2, y - 2, w + 4, h + 4, 4, "rgba(8,24,32,.8)"); g.globalAlpha = 0.85; g.drawImage(this.mini, x, y, w, h); g.globalAlpha = 1;
     b.i?.forEach((v, n) => { const q = m.ice[n]; if (v) disc(g, x + q.x * k, y + q.y * k, Math.max(2, q.r * k), "#eef8fb"); });
     for (const f of b.l) if (f[3] === 2) { disc(g, x + f[1] * k, y + f[2] * k, 5, "#10232b"); disc(g, x + f[1] * k, y + f[2] * k, 3.2 + Math.sin(this.clock * 5) * 0.8, "#ffd34d"); }
+    for (const q of b.wh) { disc(g, x + q[1] * k, y + q[2] * k, Math.max(1, q[3] * k), "#0a2a3e"); g.strokeStyle = "#a9e6f0"; g.lineWidth = 1; g.beginPath(); g.arc(x + q[1] * k, y + q[2] * k, Math.max(1, q[3] * k), this.clock * 3, this.clock * 3 + 4.4); g.stroke(); }
     for (const q of this.embers) disc(g, x + q.x * k, y + q.y * k, 2.5, "#ff6a3c");
     for (const c of this.boats) { if (c[2] === WILD) continue; const r = c[1] >= GHOST ? 3 : this.together && c[2] === RAIDERS ? 1.5 : 1; g.fillStyle = this.flag(c[2]); g.fillRect(x + c[3] * k - r, y + c[4] * k - r, r * 2, r * 2); }
     if (b.w && b.w[2] >= 0) for (const n of b.w.slice(3)) { const p = laneAt(m.lanes[n], siegeStart(m.lanes[n])); g.strokeStyle = SEA.color; g.lineWidth = 2; g.beginPath(); g.arc(x + p.x * k, y + p.y * k, 4 + Math.sin(this.clock * 4) * 1.5, 0, 7); g.stroke(); }
@@ -458,7 +461,7 @@ class SeaView implements View<Snap> {
     b.p.forEach((p, i) => { if (!p.on || (p.fg && this.team(i) !== this.team(this.lobby.you))) return; const mine = i === this.lobby.you; disc(g, x + p.x * k, y + p.y * k, mine ? 4.5 : 3.5, mine ? "#fff" : "#10232b"); disc(g, x + p.x * k, y + p.y * k, mine ? 2.8 : 2.4, this.color(i)); });
   }
 
-  fresh(n: number, s: Snap, now: number): void { if (this.lobby.you >= 0 && s.tm >= 0) this.helm?.server(n, s.p, this.lobby.you, s.f.slice(this.m.harbors.length), now, s.i, s.td); }
+  fresh(n: number, s: Snap, now: number): void { if (this.lobby.you >= 0 && s.tm >= 0) this.helm?.server(n, s.p, this.lobby.you, s.f.slice(this.m.harbors.length), now, s.i, s.td, s.wh); }
   sent(q: number, m: object, now: number): void { const { x, y } = m as { x: number; y: number }; this.helm?.sent(q, x, y, now); }
   input(c: Ctl): object {
     let { x, y } = c;
@@ -498,13 +501,13 @@ runGame<Snap>({
     "Lenk dein Schiff mit dem linken Daumen. <b>Deine Waffen schießen von selbst</b> auf alles in Reichweite.",
     "Deine Truppen segeln ständig zur gegnerischen Festung. Fahr hinter ihnen her: Türme schießen zuerst auf Truppen, dann auf dich.",
     "Versenkte Gegner bringen Gold. Oben links geht es zur <b>Werft</b>: Waffen, Ausbau und größere Rümpfe gibt es im Hafen oder während du versenkt bist.",
-    "Gleiches noch einmal kaufen verbessert es bis Stufe 3, danach wählst du eine von zwei Meisterstufen. Schiffe baust du auf vier Wegen aus: Jagd, Panzer, Kanonen, Helfer. Das <b>i</b> zeigt alle Einzelheiten. „Zum Hafen“ bringt dich nach 3 Sekunden Stillhalten heim, ein Treffer bricht ab.",
+    "Gleiches noch einmal kaufen verbessert es bis Stufe 3, danach wählst du eine von zwei Meisterstufen. Schiffe baust du auf vier Wegen aus: Jagd, Panzer, Kanonen, Helfer. Unter <b>Türme</b> baust du die Türme eures Teams aus: mehr Mauer, härtere Schüsse, mehr Reichweite. Das <b>i</b> zeigt alle Einzelheiten. „Zum Hafen“ bringt dich nach 3 Sekunden Stillhalten heim, ein Treffer bricht ab.",
     "In den <b>Buchten</b> warten Nebenaufträge: Wrack bergen, Piraten versenken, Eilfracht liefern, Signalfeuer entzünden, später der Krake. Der Pfeil am Bildrand zeigt zum nächsten. Im Moor bremst der braune Morast dein Schiff.",
     "Sind in einer Straße alle Türme gefallen, ist die Festung angreifbar. <b>Fällt die Festung, ist die Partie gewonnen.</b> Nach gut der Hälfte der Zeit kommt Sturm auf, dann bröckeln alle Mauern.",
     "<b>Zoomen:</b> zwei Finger auf dem Meer auseinander- oder zusammenziehen, oder die Knöpfe + und − oben rechts. Ein Tipp auf die kleine Seekarte zeigt das ganze Meer.",
     "Auf den Karten <b>Dreispitz</b> und <b>Windrose</b> kämpfen drei oder vier Teams, jedes gegen jedes. Fällt eine Festung, scheidet ihr Team aus. Die letzte Festung gewinnt.",
     "<b>Gemeinsam gegen die See:</b> Alle verteidigen eine Festung gegen immer stärkere Wellen. Oben steht, was als Nächstes kommt, rote Pfeile zeigen, woher. Ist eine Welle versenkt, gibt es Gold und die Türme werden repariert. Nach einem Endgegner stehen gefallene Türme wieder.",
-    "<b>Karten mit eigener Regel:</b> Im <b>Mahlstrom</b> liegt im Auge des Strudels immer wieder viel Gold, und das Auge schleudert dich in Fahrtrichtung weit hinaus: ein Katapult zur gegnerischen Festung oder nach Hause. Im <b>Packeis</b> schießt du dir Abkürzungen frei. Beim <b>Vulkan</b> raus aus den roten Kreisen. Im <b>Gezeitenstrom</b> trägt dich die Strömung und wechselt alle halbe Minute die Richtung. Im <b>Schmugglerriff</b> sieht dich im Nebel nur, wer nah ist, bis du schießt.",
+    "<b>Karten mit eigener Regel:</b> Im <b>Mahlstrom</b> liegt im Auge des Strudels immer wieder viel Gold, und das Auge schleudert dich in Fahrtrichtung weit hinaus: ein Katapult zur gegnerischen Festung oder nach Hause. Kleine Strudel entstehen immer woanders, mit Treibgut im Auge und einem kürzeren Schubs. Im <b>Packeis</b> schießt du dir Abkürzungen frei. Beim <b>Vulkan</b> raus aus den roten Kreisen. Im <b>Gezeitenstrom</b> trägt dich die Strömung und wechselt alle halbe Minute die Richtung. Im <b>Schmugglerriff</b> sieht dich im Nebel nur, wer nah ist, bis du schießt.",
     "Am PC: Mausrad zoomt, WASD oder Maustaste halten, Leertaste für die Fähigkeit, E zum Hafen, Q für die Werft.",
   ],
   preview(option, value) {

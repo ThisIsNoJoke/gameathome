@@ -147,6 +147,10 @@ export const QUEST_FIRST = 35, QUEST_PAUSE = 35, QUEST_STAYS = 110, CARGO_TIME =
 export const MAX_SEATS = 16;
 export const WAVE_EVERY = 16;
 export const TOWER = { hp: 1500, damage: 80, reload: 1.3, range: 8.5, r: 1.5 };
+/** Ausbau eines Turms für das ganze Team: Vielfaches von Mauer und Schaden, dazu Reichweite. Der Platz in der Liste ist die Stufe minus 1 */
+export const TOWER_LEVELS = [{ price: 0, hp: 1, damage: 1, range: 0 }, { price: 400, hp: 1.45, damage: 1.3, range: 0.75 }, { price: 800, hp: 2, damage: 1.65, range: 1.5 }];
+const TOWER_STATS = TOWER_LEVELS.map((q) => ({ ...TOWER, hp: TOWER.hp * q.hp, damage: TOWER.damage * q.damage, range: TOWER.range + q.range }));
+export const towerStats = (level: number): typeof TOWER => TOWER_STATS[level - 1];
 export const HARBOR = { hp: 4500, damage: 90, reload: 1, range: 9.5, r: 4 };
 /** So nah an der eigenen Festung kann man einkaufen und wird repariert */
 export const DOCK = 11;
@@ -156,6 +160,8 @@ export const DOCK = 11;
 export const ICE_HP = 330, REFREEZE = 75;
 /** Strudelgold: liegt im Auge, erstes Mal, Sekunden bis zum nächsten, Lohn zu Beginn */
 export const SWIRL_GOLD = { first: 30, every: 35, gold: 240 };
+/** Kleine Strudel: entstehen paarweise an immer neuen Stellen mit Treibgut im Auge. Umkreis, erstes Mal, Abstand, Dauer, so lange wachsen sie */
+export const EDDY = { r: 4, first: 18, every: 24, lasts: 17, grow: 2 };
 /** Aus dieser Nähe sieht man Schiffe im Nebel; wer schießt, verrät sich für so viele Sekunden */
 export const FOG_SIGHT = 3.5, FOG_LOUD = 1.2;
 /** Gezeiten: so lange läuft die Strömung in eine Richtung, dann steht das Wasser kurz */

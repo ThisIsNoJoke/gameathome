@@ -1,5 +1,7 @@
 // src/games/breitseite/maps.ts — Seekarten. Beschrieben wird nur die linke Hälfte, die rechte ist gespiegelt: fair für beide Teams.
 // Karten für drei und vier Teams beschreiben nur den Teil von Team 0 (siehe star).
+import { EDDY } from "./defs";
+
 export type Point = { x: number; y: number };
 export type Isle = Point & { r: number };
 /** Fahrrinne der Truppen, vom ersten der beiden Teams (ends) zum zweiten */
@@ -12,6 +14,8 @@ export type Stream = Point & { w: number; h: number; dir: number };
 export type Extras = {
   /** Strudel: ziehen Schiffe im Kreis und zur Mitte, das Auge schleudert sie in Fahrtrichtung hinaus */
   swirls: Isle[];
+  /** Hier entstehen zusätzlich immer wieder kleine Strudel, an diesen Stellen der linken Hälfte und gespiegelt rechts */
+  eddies: Point[];
   /** Eisschollen: versperren den Weg, bis jemand sie zerschießt */
   ice: Isle[];
   streams: Stream[];
@@ -30,7 +34,7 @@ export type SeaMap = {
   mud: Isle[];
 } & Extras;
 
-type Half = { id: string; name: string; land: Land; w: number; h: number; lanes: number[][][]; isles?: number[][]; coast?: number[][][]; towers: number[][][]; loot: number[][]; bays: number[][]; mud?: number[][]; swirls?: number[][]; ice?: number[][]; fog?: number[][]; craters?: number[][]; /** [x, y, Breite, Höhe, Richtung], schon fertig gespiegelt */ streams?: number[][] };
+type Half = { id: string; name: string; land: Land; w: number; h: number; lanes: number[][][]; isles?: number[][]; coast?: number[][][]; towers: number[][][]; loot: number[][]; bays: number[][]; mud?: number[][]; swirls?: number[][]; /** Kleine Strudel ab diesem x */ eddies?: number; ice?: number[][]; fog?: number[][]; craters?: number[][]; /** [x, y, Breite, Höhe, Richtung], schon fertig gespiegelt */ streams?: number[][] };
 const flipY = (h: number) => (p: number[]) => [p[0], h - p[1], ...p.slice(2)];
 /** Beides: so wie beschrieben und nach unten gespiegelt */
 const both = (h: number, list: number[][]) => [...list, ...list.map(flipY(h))];
@@ -57,13 +61,24 @@ function build(m: Half): SeaMap {
   });
   const rounds = (list: number[][]): Isle[] => list.flatMap(([x, y, r]) => (x === m.w / 2 ? [{ x, y, r }] : [{ x, y, r }, { x: m.w - x, y, r }]));
   const points = (list: number[][]): Point[] => rounds(list).map(({ x, y }) => ({ x, y }));
-  return {
+  const map: SeaMap = {
     id: m.id, name: m.name, land: m.land, w: m.w, h: m.h, lanes, isles: rounds([...(m.isles ?? []), ...(m.coast ?? []).flatMap(ridge)]), mud: rounds(m.mud ?? []),
     towers: [0, 1].flatMap((team) => m.towers.flatMap((list, lane) => list.map(([x, y]) => ({ x: team ? m.w - x : x, y, team, lane })))),
     harbors: [{ x: 4, y: m.h / 2 }, { x: m.w - 4, y: m.h / 2 }], loot: points(m.loot), bays: points(m.bays),
     rows: points(m.bays).map((p, _, all) => [...new Set(all.map((q) => q.y))].indexOf(p.y)),
-    swirls: rounds(m.swirls ?? []), ice: rounds(m.ice ?? []), fog: rounds(m.fog ?? []), craters: rounds(m.craters ?? []), streams: (m.streams ?? []).map(([x, y, w, h, dir]) => ({ x, y, w, h, dir })),
+    eddies: [], swirls: rounds(m.swirls ?? []), ice: rounds(m.ice ?? []), fog: rounds(m.fog ?? []), craters: rounds(m.craters ?? []), streams: (m.streams ?? []).map(([x, y, w, h, dir]) => ({ x, y, w, h, dir })),
   };
+  if (m.eddies) map.eddies = calmSpots(map, m.eddies);
+  return map;
+}
+/** Freies Wasser neben den Straßen, mit Abstand zu allem, was fest steht */
+function calmSpots(m: SeaMap, from: number): Point[] {
+  const spots: Point[] = [], far = (x: number, y: number, list: Point[], d: number) => list.every((q) => Math.hypot(q.x - x, q.y - y) > d + ((q as Partial<Isle>).r ?? 0));
+  for (let x = from; x < m.w / 2 - EDDY.r; x++) for (let y = 5; y < m.h - 4; y++) {
+    const lane = Math.min(...m.lanes.map((l) => laneGap(l, x, y)));
+    if (lane > 3.5 && lane < 11 && far(x, y, m.isles, 2.2) && far(x, y, m.swirls, 2.5) && far(x, y, m.towers, 5) && far(x, y, m.bays, 5)) spots.push({ x, y });
+  }
+  return spots;
 }
 
 /** Bewegung, die Team 0 auf ein anderes Team abbildet: Punkt und neue Nummern der Teams */
@@ -78,7 +93,7 @@ function star(m: Part, turns: Turn[]): SeaMap {
   const harbors: Point[] = [];
   for (const t of turns) harbors[t.team[0]] = pt(t.move(m.harbor));
   return {
-    id: m.id, name: m.name, land: m.land, w: m.w, h: m.h, harbors, mud: [], swirls: [], ice: [], fog: [], craters: [], streams: [],
+    id: m.id, name: m.name, land: m.land, w: m.w, h: m.h, harbors, mud: [], eddies: [], swirls: [], ice: [], fog: [], craters: [], streams: [],
     lanes: pairs.map((w) => path([w.from, w.to], [...w.half, ...back(w).half.slice(0, -1).reverse()])),
     towers: harbors.flatMap((_, team) => ways.filter((w) => w.from === team).flatMap((w) => w.towers.map((p) => ({ ...p, team, lane: pairs.findIndex((o) => o === w || back(o) === w) })))),
     isles: [...all(m.isles ?? []), ...(m.coast ?? []).flatMap((c) => all(ridge(c)))].map(isle), loot: all(m.loot).map(pt), bays: all(m.bays).map(pt), rows: m.bays.flatMap((b, k) => spread(b).map(() => k)),
@@ -169,7 +184,7 @@ export const MAPS: SeaMap[] = [
     isles: both(60, [[34, 23.5, 3], [29, 21.5, 2.4], [43.5, 17, 2.4]]),
     towers: [[[21.5, 12.2], [42, 5.6]], [[21.5, 47.8], [42, 54.4]]],
     loot: both(60, [[52, 22], [37, 30]]), bays: [[27, 30], ...both(60, [[52, 15.2]])],
-    swirls: [[52, 30, 12.5]],
+    swirls: [[52, 30, 12.5]], eddies: 17,
   }),
   build({
     id: "packeis", name: "Packeis", land: "eis", w: 104, h: 56,

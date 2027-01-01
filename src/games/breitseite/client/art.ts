@@ -146,16 +146,22 @@ export function kraken(g: G, clock: number): void {
   for (const q of [-1, 1]) { disc(g, q * 0.42, 0.38, 0.27, "#ffe9a0"); disc(g, q * 0.42, 0.43, 0.13, "#1b1026"); }
 }
 
-export function tower(g: G, x: number, y: number, c: string, hp: number, aim: number, kick: number): void {
+export function tower(g: G, x: number, y: number, c: string, hp: number, aim: number, kick: number, level = 1): void {
   g.save(); g.translate(x, y);
   if (!hp) { for (let k = 0; k < 9; k++) disc(g, Math.cos(k * 2.4) * (0.3 + (k % 3) * 0.35), Math.sin(k * 2.4) * (0.3 + (k % 3) * 0.35), 0.24 + (k % 2) * 0.12, k % 2 ? "#6d6f6c" : "#8c8f8a"); g.restore(); return; }
-  stamp(g, `turm ${c}`, 3, 3, (g) => {
+  g.scale(1 + (level - 1) * 0.1, 1 + (level - 1) * 0.1);
+  stamp(g, `turm ${c} ${level}`, 3.4, 3.4, (g) => {
   disc(g, 0.18, 0.22, 1.2, "rgba(0,0,0,.28)");
   disc(g, 0, 0, 1.18, "#77766e");
   for (let k = 0; k < 10; k++) { g.save(); g.rotate((k / 10) * Math.PI * 2); box(g, 0.86, -0.2, 0.36, 0.4, 0.05, "#a9a79b"); g.restore(); }
   disc(g, 0, 0, 0.92, "#c2bfb0"); disc(g, 0, 0, 0.72, shade(c, -0.25)); disc(g, 0, 0, 0.6, c);
+  // Ausgebaut: eiserner Ring, auf der höchsten Stufe golden mit Zinnen
+  if (level > 1) { g.strokeStyle = "#2c3338"; g.lineWidth = 0.24; g.beginPath(); g.arc(0, 0, 1.06, 0, 7); g.stroke(); g.strokeStyle = level > 2 ? "#f2b632" : "#aeb9bf"; g.lineWidth = 0.13; g.stroke(); }
+  if (level > 2) for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2; disc(g, Math.cos(a) * 1.06, Math.sin(a) * 1.06, 0.17, "#8a5a10"); disc(g, Math.cos(a) * 1.06, Math.sin(a) * 1.06, 0.12, "#ffe08a"); }
   });
-  g.rotate(aim); box(g, 0.05 - kick * 0.2, -0.17, 1.15, 0.34, 0.08, "#24292d"); box(g, 0.05 - kick * 0.2, -0.17, 1.12, 0.14, 0.06, "#59636a"); disc(g, 0, 0, 0.32, "#30373c");
+  g.rotate(aim);
+  for (let k = 0; k < level; k++) { const v = (k - (level - 1) / 2) * 0.36, w = level > 1 ? 0.28 : 0.34; box(g, 0.05 - kick * 0.2, v - w / 2, 1.15 + level * 0.06, w, 0.08, "#24292d"); box(g, 0.05 - kick * 0.2, v - w / 2, 1.12 + level * 0.06, w * 0.42, 0.06, "#59636a"); }
+  disc(g, 0, 0, 0.32, "#30373c");
   g.restore();
 }
 export function harbor(g: G, x: number, y: number, team: number, c: string, open: boolean, clock: number): void {

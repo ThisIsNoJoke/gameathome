@@ -35,9 +35,9 @@ export class Helm {
     if (this.orders.length > 60) this.orders.shift();
   }
   /** Neuester Stand, gleich bei Ankunft. towers, ice: Zustand der Türme und Eisschollen */
-  server(n: number, all: HeroView[], you: number, towers: number[], now: number, ice: number[] = [], tide = 0): void {
+  server(n: number, all: HeroView[], you: number, towers: number[], now: number, ice: number[] = [], tide = 0, eddies: number[][] = []): void {
     const was = this.p?.on ? this.reckon(now) : null, p = all[you];
-    this.sea.solid = ice.map(Boolean); this.sea.tide = tide;
+    this.sea.solid = ice.map(Boolean); this.sea.tide = tide; this.sea.eddies = eddies.map(([, x, y, r]) => ({ x, y, r }));
     if (!p) { this.p = null; return; }
     if (p.q !== this.ack) {
       this.ack = p.q;

@@ -1,10 +1,12 @@
 // src/games/breitseite/sail.ts — wie ein Heldenschiff fährt. Server und Handy rechnen damit dasselbe, deshalb ohne Zustand des Spiels.
-import { HARBOR, HULLS, TOWER } from "./defs";
+import { EDDY, HARBOR, HULLS, TOWER } from "./defs";
 import type { Isle, SeaMap } from "./maps";
 
 const CELL = 4;
 /** Auge eines Strudels und die Fahrt, mit der es ein Schiff hinausschleudert: trägt etwa 30 Einheiten weit, auf dem Mahlstrom fast bis zur Festung */
 export const EYE = 1.9, FLING = 24;
+/** Dasselbe für kleine Strudel: ein Schubs von gut zehn Einheiten */
+export const EDDY_EYE = 1.1, EDDY_FLING = 15;
 /** Tempo der Gezeitenströmung, knapp unter dem der langsamsten Schiffe: Dagegen kommt man nur mühsam an */
 const STREAM = 3.8;
 export type Body = { x: number; y: number; r: number };
@@ -18,6 +20,8 @@ export class Sea {
   solid: boolean[];
   /** Strömung: 1 = Flut, -1 = Ebbe, 0 = Stillwasser */
   tide = 0;
+  /** Kleine Strudel, die es gerade gibt. r wächst und schrumpft */
+  eddies: Isle[] = [];
   constructor(readonly map: SeaMap) {
     this.solid = map.ice.map(() => true);
     for (const q of map.isles) for (let u = Math.floor((q.x - q.r - 2) / CELL); u <= (q.x + q.r + 2) / CELL; u++) for (let v = Math.floor((q.y - q.r - 2) / CELL); v <= (q.y + q.r + 2) / CELL; v++) {
@@ -29,13 +33,15 @@ export class Sea {
   foggy(u: Body): boolean { return this.map.fog.some((q) => Math.hypot(q.x - u.x, q.y - u.y) < q.r); }
   /** Strudel und Strömung tragen ein Heldenschiff mit */
   drift(h: Sailing, dt: number): void {
-    for (const q of this.map.swirls) {
+    const whirl = (q: Isle, eye: number, fling: number, spin: number) => {
       const dx = h.x - q.x, dy = h.y - q.y, d = Math.hypot(dx, dy);
-      if (d >= q.r) continue;
-      if (d < EYE) { h.speed = Math.max(h.speed, FLING); continue; }
-      const k = 1 - d / q.r, round = 4.6 * Math.sqrt(k), pull = Math.min(1.5, 4 * k); // zusammen etwa so schnell wie das langsamste Schiff, sonst käme es nie heraus
+      if (d >= q.r) return;
+      if (d < eye) { h.speed = Math.max(h.speed, fling); return; }
+      const k = 1 - d / q.r, round = spin * Math.sqrt(k), pull = Math.min(1.5, 4 * k); // zusammen etwa so schnell wie das langsamste Schiff, sonst käme es nie heraus
       h.x += ((-dy * round - dx * pull) / d) * dt; h.y += ((dx * round - dy * pull) / d) * dt;
-    }
+    };
+    for (const q of this.map.swirls) whirl(q, EYE, FLING, 4.6);
+    for (const q of this.eddies) whirl(q, q.r > EDDY.r * 0.75 ? EDDY_EYE : 0, EDDY_FLING, 3.4);
     if (this.tide) for (const q of this.map.streams) {
       const rim = Math.min(q.w / 2 - Math.abs(h.x - q.x), q.h / 2 - Math.abs(h.y - q.y));
       if (rim > 0) h.x += STREAM * q.dir * this.tide * Math.min(1, rim) * dt;

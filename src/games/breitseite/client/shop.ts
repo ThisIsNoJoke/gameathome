@@ -1,16 +1,18 @@
 // client/shop.ts — Werft: Knopf mit Gold, drei Reiter mit kurzen Karten, Einzelheiten im Info-Fenster. Einkaufen geht im Hafen und während man versenkt ist.
 import { buzz, sound } from "../../../kit/client";
-import { ABILITIES, GEAR, gearName, gearPrice, gearStats, gearValue, HULL_REPAIR, hullOpen, HULLS, hullPrice, MAX_LEVEL, PATHS, wayOf } from "../defs";
+import { ABILITIES, GEAR, gearName, gearPrice, gearStats, gearValue, HULL_REPAIR, hullOpen, HULLS, hullPrice, MAX_LEVEL, PATHS, TOWER_LEVELS, towerStats, wayOf } from "../defs";
 import type { HeroView } from "../engine";
 import { portrait } from "./art";
 import { COIN, GEAR_COLOR, GEAR_ICON } from "./icons";
 
-const TABS = ["Schiff", "Waffen", "Ausbau"];
+const TABS = ["Schiff", "Waffen", "Ausbau", "Türme"], YARD = 3;
+/** Turm des eigenen Teams. hp in Prozent */
+export type Tower = { k: number; x: number; y: number; hp: number; level: number };
 const comma = (v: number, n = 1) => v.toLocaleString("de", { maximumFractionDigits: n });
 
 export class Shop {
   private tab = 0;
-  /** Offenes Info-Fenster: "g3" = Teil 3, "h5" = Schiff 5 */
+  /** Offenes Info-Fenster: "g3" = Teil 3, "h5" = Schiff 5, "t2" = Turm 2 */
   private about = "";
   private sheet = ""; private bar = "";
   private readonly button = document.createElement("button");
@@ -18,6 +20,8 @@ export class Shop {
   private html = "";
   private me: HeroView | null = null;
   private timer = 0;
+  private towers: Tower[] = []; private color = "#fff";
+  private sea = { w: 1, h: 1, paint: (): string => "", done: false };
   private seen = false; // kleiner Hinweis, bis man die Werft einmal geöffnet hat
 
   constructor(private readonly send: (m: object) => void) {
@@ -48,12 +52,14 @@ export class Shop {
     });
   }
 
+  /** Neue Karte. paint malt sie erst, wenn jemand die Türme ansieht */
+  yard(w: number, h: number, paint: () => string): void { this.sea = { w, h, paint, done: false }; this.html = ""; }
   get isOpen(): boolean { return !this.panel.hidden; }
   toggle(open: boolean): void { if (open && !this.me) return; this.about = ""; if (open) { this.seen = true; this.fill(); } this.panel.hidden = !open; document.body.classList.toggle("shopping", open); }
   hide(): void { this.me = null; this.button.hidden = true; this.toggle(false); }
 
-  update(me: HeroView): void {
-    this.me = me; this.button.hidden = false;
+  update(me: HeroView, towers: Tower[], color: string): void {
+    this.me = me; this.towers = towers; this.color = color; this.button.hidden = false;
     for (const b of [this.button.querySelector("b")!, this.panel.querySelector("header b")!]) if (b.textContent !== String(me.au)) b.textContent = String(me.au);
     this.button.classList.toggle("dock", !!me.dk);
     this.button.classList.toggle("hint", !this.seen && !!me.dk);
@@ -81,9 +87,9 @@ export class Shop {
     const bar = `${Array.from({ length: hull.slots }, (_, k) => { const z = me.sl[k]; if (z === undefined) return `<li class="free" aria-label="Freier Platz"></li>`; const g = Math.floor(z / 10); return `<li><button data-shop="info" data-v="g${g}" aria-label="${gearName(g, z % 10)}">${icon(g)}${dots(z % 10)}</button></li>`; }).join("")}
       |${TABS.map((t, k) => `<button data-shop="tab" data-n="${k}" aria-pressed="${k === this.tab}">${t}</button>`).join("")}`;
     if (bar !== this.bar) { this.bar = bar; const [slots, tabs] = bar.split("|"); this.panel.querySelector(".slots")!.innerHTML = slots; this.panel.querySelector("nav")!.innerHTML = tabs; }
-    const html = this.tab === 0 ? this.tree(me) : `<div class="items">${GEAR.map((q, g) => (!!q.gun === (this.tab === 1) ? this.card(me, g) : "")).join("")}</div>`;
+    const html = this.tab === YARD ? this.chart(me) : this.tab === 0 ? this.tree(me) : `<div class="items">${GEAR.map((q, g) => (!!q.gun === (this.tab === 1) ? this.card(me, g) : "")).join("")}</div>`;
     if (html !== this.html) { this.html = html; this.panel.querySelector(".body")!.innerHTML = html; }
-    const n = Number(this.about.slice(1)), sheet = !this.about ? "" : this.about[0] === "g" ? this.gear(me, n) : this.ship(me, n), box = this.panel.querySelector<HTMLElement>(".info")!;
+    const n = Number(this.about.slice(1)), sheet = !this.about ? "" : this.about[0] === "g" ? this.gear(me, n) : this.about[0] === "t" ? this.tower(me, n) : this.ship(me, n), box = this.panel.querySelector<HTMLElement>(".info")!;
     if (sheet !== this.sheet) { this.sheet = sheet; box.innerHTML = sheet; box.hidden = !sheet; }
   }
 
@@ -93,6 +99,23 @@ export class Shop {
     // Vor der Meisterstufe muss man wählen, das geht im Info-Fenster
     const act = done || master ? `data-shop="info" data-v="g${g}"` : `data-shop="gear" data-n="${g}"`;
     return `<div class="item ${off ? "off" : ""} ${l ? "own" : ""}"><button class="buy" ${act}>${icon(g)}<b>${gearName(g, l)}</b><small>${master ? "Meisterstufe wählen" : way ? "Fertig ausgebaut" : GEAR[g].text}</small>${l ? dots(l) : "<span></span>"}${done ? "" : price(p)}</button>${more(`g${g}`, GEAR[g].name)}</div>`;
+  }
+  /** Türme des Teams auf einer kleinen Karte, darunter zum Ausbauen. Die Nummern gehören zusammen */
+  private chart(me: HeroView): string {
+    if (!this.sea.done) { this.sea.done = true; this.panel.style.setProperty("--sea", `url(${this.sea.paint()})`); }
+    const spots = this.towers.map((t, n) => `<button data-shop="info" data-v="t${n}" class="${t.hp ? "" : "fallen"}" style="left:${(t.x / this.sea.w) * 100}%;top:${(t.y / this.sea.h) * 100}%" aria-label="Turm ${n + 1}"><i style="background:${t.hp ? this.color : "#6f6d68"}">${n + 1}</i></button>`).join("");
+    return `<p class="hint">Ausgebaute Türme halten mehr aus, schießen härter und weiter. Das nützt dem ganzen Team.</p><div class="yard" style="aspect-ratio:${this.sea.w}/${this.sea.h}">${spots}</div><div class="items">${this.towers.map((t, n) => {
+      const next = TOWER_LEVELS[t.level], can = !!t.hp && !!next;
+      return `<div class="item ${can && me.au >= next.price && me.dk ? "" : "off"} ${t.level > 1 && t.hp ? "own" : ""}"><button class="buy" ${can ? `data-shop="tower" data-n="${t.k}"` : `data-shop="info" data-v="t${n}"`}><i class="ico num" style="background:${t.hp ? this.color : "#6f6d68"}">${n + 1}</i><b>Turm ${n + 1}</b><small>${!t.hp ? "Gefallen" : `Mauer ${Math.ceil(t.hp / 5) * 5} %`}</small>${steps(t.level)}${can ? price(next.price) : ""}</button>${more(`t${n}`, `Turm ${n + 1}`)}</div>`;
+    }).join("")}</div>`;
+  }
+  private tower(me: HeroView, n: number): string {
+    const t = this.towers[n];
+    if (!t) return "";
+    const next = TOWER_LEVELS[t.level], a = towerStats(t.level), b = next && towerStats(t.level + 1);
+    const row = (name: string, f: (q: typeof a) => number) => `<tr><th>${name}</th><td>${comma(f(a))}</td><td>${b ? `→ ${comma(f(b))}` : ""}</td></tr>`;
+    return this.frame(`Turm ${n + 1} ${steps(t.level)}`, t.hp ? "Der Ausbau bleibt bis zum Ende der Partie. Die neue Mauer kommt sofort dazu, das hilft auch einem angeschlagenen Turm." : "Dieser Turm ist gefallen.",
+      `<table>${row("Mauer", (q) => q.hp)}${row("Schaden", (q) => q.damage)}${row("Reichweite", (q) => q.range)}</table><footer>${t.hp && next ? `<button class="go2 ${me.au < next.price || !me.dk ? "off" : ""}" data-shop="tower" data-n="${t.k}">Ausbauen ${price(next.price)}</button>` : ""}</footer>`);
   }
   /** Je Weg eine Zeile: Grundschiff, dahinter die zwei Varianten */
   private tree(me: HeroView): string {
@@ -135,4 +158,5 @@ const level = (me: HeroView, g: number): number => (me.sl.find((z) => Math.floor
 const price = (n: number) => `<span class="price">${COIN}${n}</span>`;
 const icon = (g: number) => `<i class="ico" style="color:${GEAR_COLOR[g]}">${GEAR_ICON[g]}</i>`;
 const dots = (l: number) => (l > MAX_LEVEL ? `<span class="lv" aria-label="Meisterstufe">★</span>` : `<span class="lv" aria-label="Stufe ${l} von ${MAX_LEVEL}">${"●".repeat(l)}${"○".repeat(MAX_LEVEL - l)}</span>`);
+const steps = (l: number) => `<span class="lv" aria-label="Stufe ${l} von ${TOWER_LEVELS.length}">${"●".repeat(l)}${"○".repeat(TOWER_LEVELS.length - l)}</span>`;
 const more = (v: string, name: string) => `<button class="more" data-shop="info" data-v="${v}" aria-label="Mehr über ${name}"><i>i</i></button>`;

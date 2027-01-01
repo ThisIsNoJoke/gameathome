@@ -1,16 +1,18 @@
 // client/nature.ts — was einzelne Karten besonders macht: Strudel, Gezeiten, Eis, Nebelbänke, Vulkan. Dazu die Endgegner der See
-import type { SeaMap } from "../maps";
+import type { Isle, SeaMap } from "../maps";
 import { body, box, disc, hash, hullPath, sail, stamp, type G } from "./paint";
 
 /** Unbewegt, für Vorschau und kleine Seekarte: dort ist alles nur angedeutet */
 export function signs(g: G, m: SeaMap, ice: boolean): void {
-  swirls(g, m, 0); streams(g, m, 0, 1); craters(g, m, 0, 0.3);
+  swirls(g, m.swirls, 0); streams(g, m, 0, 1); craters(g, m, 0, 0.3);
   if (ice) m.ice.forEach((q, k) => floe(g, q.x, q.y, q.r, 100, k));
   for (const q of m.fog) { disc(g, q.x, q.y, q.r, "rgba(226,236,238,.45)"); disc(g, q.x - q.r * 0.2, q.y - q.r * 0.15, q.r * 0.65, "rgba(240,246,246,.45)"); }
 }
 /** Unter den Schiffen */
-export function swirls(g: G, m: SeaMap, clock: number): void {
-  for (const q of m.swirls) {
+export function swirls(g: G, list: readonly Isle[], clock: number): void {
+  for (const q of list) {
+    if (q.r < 0.3) continue;
+    const eye = Math.min(1, q.r / 7.5);
     g.save(); g.translate(q.x, q.y);
     const f = g.createRadialGradient(0, 0, 0, 0, 0, q.r); f.addColorStop(0, "rgba(3,20,34,.9)"); f.addColorStop(0.2, "rgba(6,38,60,.72)"); f.addColorStop(0.7, "rgba(10,60,88,.34)"); f.addColorStop(1, "rgba(10,60,88,0)");
     g.fillStyle = f; g.beginPath(); g.arc(0, 0, q.r, 0, 7); g.fill();
@@ -19,10 +21,10 @@ export function swirls(g: G, m: SeaMap, clock: number): void {
       g.rotate(Math.PI / 3); g.strokeStyle = arm % 2 ? "rgba(233,251,247,.5)" : "rgba(150,215,225,.4)";
       for (let k = 0; k < 9; k++) { // Jeder Arm läuft nach innen zu und wird dort schmaler
         const a = k * 0.3, b = a + 0.24, r = (z: number) => q.r * 0.94 * Math.exp(-z * 0.72);
-        g.lineWidth = 0.34 * (1 - k / 11); g.beginPath(); g.moveTo(Math.cos(a) * r(a), Math.sin(a) * r(a)); g.quadraticCurveTo(Math.cos((a + b) / 2) * r(a) * 1.005, Math.sin((a + b) / 2) * r(a) * 1.005, Math.cos(b) * r(b), Math.sin(b) * r(b)); g.stroke();
+        g.lineWidth = (0.14 + 0.2 * eye) * (1 - k / 11); g.beginPath(); g.moveTo(Math.cos(a) * r(a), Math.sin(a) * r(a)); g.quadraticCurveTo(Math.cos((a + b) / 2) * r(a) * 1.005, Math.sin((a + b) / 2) * r(a) * 1.005, Math.cos(b) * r(b), Math.sin(b) * r(b)); g.stroke();
       }
     }
-    g.rotate(clock * 1.4); disc(g, 0, 0, 1.5, "#04131f"); g.strokeStyle = "rgba(233,251,247,.75)"; g.lineWidth = 0.14; g.beginPath(); g.arc(0, 0, 1.7, 0, 4.6); g.stroke();
+    g.rotate(clock * 1.4); disc(g, 0, 0, 1.5 * eye, "#04131f"); g.strokeStyle = "rgba(233,251,247,.75)"; g.lineWidth = 0.14; g.beginPath(); g.arc(0, 0, 1.7 * eye, 0, 4.6); g.stroke();
     g.restore();
   }
 }

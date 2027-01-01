@@ -1,11 +1,11 @@
 // tests/breitseite-see.test.ts — Karten mit eigener Regel und das gemeinsame Spiel gegen die See
 import { expect, test } from "bun:test";
 import { Helm } from "../src/games/breitseite/client/helm";
-import { BOMBER, BRANDER, DIVED, ERUPTION, GHOST, INCOME, LEVIATHAN, MENDER, REFREEZE, SWIRL_GOLD, TICK_RATE, TIDE_REST, TIDE_RUN, TOWER, TREASURE, TROOPS } from "../src/games/breitseite/defs";
+import { BOMBER, BRANDER, DIVED, EDDY, ERUPTION, GHOST, INCOME, LEVIATHAN, MENDER, REFREEZE, SWIRL_GOLD, TICK_RATE, TIDE_REST, TIDE_RUN, TOWER, TOWER_LEVELS, towerStats, TREASURE, TROOPS } from "../src/games/breitseite/defs";
 import { Breitseite, RAIDERS, type Boat, type Snap } from "../src/games/breitseite/engine";
 import { laneAt, MAPS, siege, siegeStart } from "../src/games/breitseite/maps";
 import { wire } from "../src/games/breitseite/pack";
-import { EYE, FLING } from "../src/games/breitseite/sail";
+import { EDDY_FLING, EYE, FLING, Sea, steer, topSpeed } from "../src/games/breitseite/sail";
 import game from "../src/games/breitseite/server";
 import { Tide, waveCount } from "../src/games/breitseite/siege";
 import type { Conn } from "../src/games/types";
@@ -39,6 +39,49 @@ test("Mahlstrom: Das Auge wirft fast bis zur Festung, und dort liegt Gold, bis e
   const gold = h.gold; Object.assign(h, { x: q.x - 4, y: q.y, dir: 0, speed: 5 }); g.input(0, { x: 1, y: 0 }); calm(2.6);
   expect(h.gold).toBeGreaterThan(gold + SWIRL_GOLD.gold); expect(h.x).toBeGreaterThan(q.x + 25);
   calm(5); expect(g.loot.some((l) => l.kind === 2)).toBe(false); calm(SWIRL_GOLD.every); expect(g.loot.some((l) => l.kind === 2)).toBe(true);
+});
+
+test("Kleine Strudel: paarweise gespiegelt, mit Treibgut, stoßen ein Stück weit und vergehen wieder", () => {
+  const g = duel("mahlstrom"), h = lead(g), seen = new Set<string>(), snap = () => g.snapshot() as Snap;
+  expect(g.map.eddies.length).toBeGreaterThan(20);
+  while (!snap().wh.length) { g.boats = []; g.step(); }
+  expect(g.time).toBeLessThan(EDDY.first + 1); run(g, EDDY.grow + 0.1);
+  const [p, q] = snap().wh; expect([p[1] + q[1], p[2], p[3]]).toEqual([g.map.w, q[2], EDDY.r]);
+  expect(g.loot.filter((l) => l.till).length).toBe(2);
+  const gold = h.gold; Object.assign(h, { x: p[1], y: p[2], dir: Math.PI / 2, speed: 0 }); g.input(0, { x: 0, y: 0 }); g.step(); g.step();
+  expect(h.gold).toBeGreaterThan(gold + 100); expect(h.speed).toBeGreaterThan(EDDY_FLING - 2);
+  for (let i = 0; i < 20 * TICK_RATE * 6; i++) { g.boats = []; for (const o of g.heroes) { o.hp = o.max; Object.assign(o, { x: o.team ? g.map.w - 12 : 12, y: 30 }); } g.step(); for (const w of snap().wh) seen.add(`${w[1]},${w[2]}`); expect(g.loot.filter((l) => l.till).length).toBeLessThan(3); }
+  expect(seen.size).toBeGreaterThan(6); // immer woanders
+});
+
+test("Kleine Strudel: Das Handy rechnet genauso voraus wie der Server", () => {
+  const g = duel("mahlstrom"), h = lead(g), sea = new Sea(g.map); while (g.time < EDDY.first + EDDY.grow + 0.2) { g.boats = []; g.step(); }
+  const [[, x, y, r]] = (g.snapshot() as Snap).wh; g.loot = []; h.slots = []; Object.assign(h, { x: x + 2.5, y, dir: 1, speed: 2 }); g.input(0, { x: 0.3, y: -0.8 });
+  sea.eddies = [{ x, y, r }]; const me = { x: h.x, y: h.y, r: h.r, dir: h.dir, speed: h.speed };
+  for (let i = 0; i < 20; i++) { g.boats = []; g.step(); steer(me, h.hull, topSpeed(h.hull, 0, false, false, false), 0.3, -0.8, 1 / TICK_RATE); sea.drift(me, 1 / TICK_RATE); sea.clear(me, () => true); }
+  expect([me.x, me.y].map((v) => v.toFixed(6))).toEqual([h.x, h.y].map((v) => v.toFixed(6)));
+});
+
+test("Leviathan: Wo er abtaucht, bleibt ein Sog zurück", () => {
+  const { g, b } = lone(LEVIATHAN, "strassen", 50); b.trick = 0; g.step(); g.step();
+  const [w] = (g.snapshot() as Snap).wh; expect(Math.hypot(w[1] - b.x, w[2] - b.y)).toBeLessThan(2); run(g, 10); expect((g.snapshot() as Snap).wh.length).toBe(0);
+});
+
+test("Türme ausbauen: nur im Hafen, nur eigene, stehende, gegen Gold, bis Stufe drei", () => {
+  const g = duel("strassen"), h = lead(g), k = g.towers.findIndex((t) => t.team === 0), t = g.towers[k], other = g.towers.findIndex((q) => q.team === 1);
+  h.gold = 5000; t.hp = 700; g.input(0, { tower: k });
+  expect([t.level, t.hp, t.max, h.gold]).toEqual([2, 700 + towerStats(2).hp - TOWER.hp, towerStats(2).hp, 5000 - TOWER_LEVELS[1].price]);
+  for (const bad of [other, -1, 999, 1.5, "0", null]) g.input(0, { tower: bad }); expect(h.gold).toBe(5000 - TOWER_LEVELS[1].price); expect(g.towers[other].level).toBe(1);
+  g.input(0, { tower: k }); g.input(0, { tower: k }); expect([t.level, h.gold]).toEqual([3, 5000 - TOWER_LEVELS[1].price - TOWER_LEVELS[2].price]);
+  const u = g.towers.find((q) => q.team === 0 && q !== t)!, n = g.towers.indexOf(u); u.hp = 0; g.input(0, { tower: n }); expect(u.level).toBe(1);
+  u.hp = u.max; h.gold = 10; g.input(0, { tower: n }); expect(u.level).toBe(1);
+  h.gold = 5000; Object.assign(h, { x: 40, y: 10 }); g.input(0, { tower: n }); expect(u.level).toBe(1);
+  const s = g.snapshot() as Snap; expect(s.tl[k]).toBe(3); expect(s.ev.filter((e) => e[0] === "tower")).toEqual([["tower", 0, 30 + k, 2], ["tower", 0, 30 + k, 3]]);
+});
+
+test("Türme ausbauen: Stufe drei trifft weiter und härter", () => {
+  const shot = (level: number, off: number) => { const g = duel("strassen"), h = lead(g), t = g.towers.find((q) => q.team === 1)!; t.level = level; for (const q of g.towers) if (q !== t) q.hp = 0; h.slots = []; h.hp = h.max = 1e5; for (let i = 0; i < 3 * TICK_RATE; i++) { g.boats = []; Object.assign(h, { x: t.x - t.r - off, y: t.y }); g.step(); } return 1e5 - h.hp; };
+  expect(shot(1, TOWER.range + 0.5)).toBe(0); expect(shot(3, TOWER.range + 0.5)).toBeGreaterThan(0); expect(shot(3, 5)).toBeGreaterThan(shot(1, 5) * 1.4);
 });
 
 test("Packeis: Schollen versperren den Weg, brechen unter Beschuss und frieren nie über einem Schiff zu", () => {
