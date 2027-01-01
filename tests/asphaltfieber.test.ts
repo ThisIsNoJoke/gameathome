@@ -1,10 +1,14 @@
 import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
+import { Box3, type BufferAttribute } from "three";
 import type { Conn } from "../src/games/types";
 import game from "../src/games/asphaltfieber/server";
 import { assist, botInput } from "../src/games/asphaltfieber/bots";
+import { CARS, STOCK } from "../src/games/asphaltfieber/cars";
+import type { CarKit } from "../src/games/asphaltfieber/client/car";
+import { stockKit } from "../src/games/asphaltfieber/client/stock";
 import { Drive, Feed } from "../src/games/asphaltfieber/client/drive";
-import { makeCar, putOn, stepCars } from "../src/games/asphaltfieber/physics";
+import { LENGTH, makeCar, putOn, stepCars, WIDTH } from "../src/games/asphaltfieber/physics";
 import { COUNTDOWN, Race, type Snap } from "../src/games/asphaltfieber/race";
 import { at, CURB, getTrack, PIT, place, project, TRACKS } from "../src/games/asphaltfieber/track";
 import type { Seat } from "../src/kit/rooms";
@@ -156,4 +160,25 @@ test("Wer weg ist, wird vertreten, und der neue Start beginnt bei null", () => {
 test("alle Bilder und Netze liegen im Repo, nichts kommt aus dem Internet", async () => {
   for (const f of ["car.bin", "cars-top.webp", "asphalt.webp", "grass.webp", "gravel.webp", "forest.webp", "trees-hd.webp", "noise.webp", "tufts.webp", "trees.webp", "trees-n.webp", "trees-top.webp", "sky-morgen.webp", "sky-nachmittag.webp", "sky-kueste.webp"]) expect(existsSync(`public/games/asphaltfieber/assets/${f}`)).toBe(true);
   for (const f of ["index.html", "style.css"]) expect((await Bun.file(`public/games/asphaltfieber/${f}`).text()).replace(/http:\/\/www\.w3\.org\S*/g, "")).not.toMatch(/https?:\/\//);
+});
+
+test("Autowahl: Menschen behalten ihre, auch über einen Verbindungswechsel, Computer fahren Stock Cars", () => {
+  const got: any[] = [], conn = (pid: string): Conn => ({ pid, room: "AFAUTO", name: pid, watch: false, send: (d) => { got.push(JSON.parse(d as string)); } });
+  const old = conn("wahl1"), a = conn("wahl1"), say = (m: object) => game.message(a, JSON.stringify(m)); game.open(old); game.open(a);
+  say({ t: "car", v: "komet" }); say({ t: "car", v: "gibtsnicht" }); say({ t: "car" }); game.close(old); say({ t: "start" });
+  const start = got.find((m) => m.t === "start"), you = got.findLast((m) => m.t === "lobby").you;
+  start.seats.forEach((s: { car: number; bot: number }, i: number) => i === you ? expect(CARS[s.car].id).toBe("komet") : expect(s.car).toBeLessThan(STOCK));
+  expect(new Set(start.seats.map((s: { car: number }) => s.car)).size).toBeGreaterThan(3);
+  game.close(a);
+});
+
+test("Stock Cars haben saubere Netze in der Größe, mit der gerechnet wird", () => {
+  const base = { geo: {}, wheels: { WheelFrontL: [0.97, 0.38, 1.48], WheelRearR: [-0.98, 0.38, -1.31] }, blob: null } as unknown as CarKit;
+  for (let m = 0; m < STOCK; m++) {
+    const { geo } = stockKit(m, base);
+    for (const [name, g] of Object.entries(geo)) if (g) for (const a of ["position", "normal"]) expect([name, a, Array.from(g.getAttribute(a).array).every(Number.isFinite)]).toEqual([name, a, true]);
+    const b = new Box3().setFromBufferAttribute(geo.body0.getAttribute("position") as BufferAttribute);
+    expect(b.max.z - b.min.z).toBeGreaterThan(LENGTH - 0.1); expect(b.max.z - b.min.z).toBeLessThan(LENGTH + 0.5); expect(b.max.x - b.min.x).toBeLessThan(WIDTH + 0.3); expect(b.min.y).toBeGreaterThan(0.05);
+    expect(geo.body2.getAttribute("position").count).toBeLessThan(geo.body1.getAttribute("position").count); expect(geo.body1.getAttribute("position").count).toBeLessThan(geo.body0.getAttribute("position").count);
+  }
 });

@@ -1,5 +1,6 @@
 // src/games/asphaltfieber/client/tv.ts — Fernseher: das vordere Feld aus der Vogelperspektive, dazu Streckenplan und Rangliste.
 // Nur 2D-Zeichnen mit fertigen Bildern, damit auch schwache Fernseher-Browser flüssig bleiben. Die Rechenarbeit für 3D machen die Handys.
+import { STOCK } from "../cars";
 import { esc } from "../../../kit/client";
 import { COUNTDOWN, type Intro, type Snap } from "../race";
 import { clamp, CURB, getTrack, lerp, place, type Track, wrap } from "../track";
@@ -71,7 +72,7 @@ export class Tv {
     for (const q of cars) {
       if (q.brake > 0.5 && q.u > 20 || Math.abs(q.v) > 2.2) { for (const sd of [-0.95, 0.95]) { const px = q.x + Math.sin(q.h) * 1.3 + Math.cos(q.h) * sd, pz = q.z + Math.cos(q.h) * 1.3 - Math.sin(q.h) * sd; this.skids.push([px, pz, px + (Math.sin(q.h) * q.u * dt), pz + Math.cos(q.h) * q.u * dt]); } while (this.skids.length > 900) this.skids.shift(); }
       g.save(); g.translate(q.x + sx * 0.7, q.z + sz * 0.7); g.rotate(-q.h); g.fillStyle = "rgba(0,0,0,.38)"; g.beginPath(); g.roundRect(-1.12 * big, -2.35 * big, 2.24 * big, 4.6 * big, 0.6); g.fill(); g.restore();
-      g.save(); g.translate(q.x, q.z); g.rotate(-q.h); g.drawImage(C, (this.intro.seats[q.i].color % 8) * 128, 0, 128, 256, -1.35 * big, -2.7 * big, 2.7 * big, 5.4 * big); g.globalAlpha = 0.9; g.fillStyle = PAINT[this.intro.seats[q.i].color % 8].a; g.beginPath(); g.roundRect(-0.62 * big, -0.75 * big, 1.24 * big, 1.9 * big, 0.35 * big); g.fill(); g.globalAlpha = 1; if (q.brake > 0.3) { g.fillStyle = "rgba(255,40,20,.75)"; g.fillRect(-0.8 * big, 1.95 * big, 0.5 * big, 0.25 * big); g.fillRect(0.3 * big, 1.95 * big, 0.5 * big, 0.25 * big); } g.restore();
+      g.save(); g.translate(q.x, q.z); g.rotate(-q.h); g.drawImage(C, (this.intro.seats[q.i].color % 8) * 128, this.intro.seats[q.i].car * 256, 128, 256, -1.35 * big, -2.7 * big, 2.7 * big, 5.4 * big); if (this.intro.seats[q.i].car >= STOCK) { g.globalAlpha = 0.9; g.fillStyle = PAINT[this.intro.seats[q.i].color % 8].a; g.beginPath(); g.roundRect(-0.62 * big, -0.75 * big, 1.24 * big, 1.9 * big, 0.35 * big); g.fill(); g.globalAlpha = 1; } if (q.brake > 0.3) { g.fillStyle = "rgba(255,40,20,.75)"; g.fillRect(-0.8 * big, 1.95 * big, 0.5 * big, 0.25 * big); g.fillRect(0.3 * big, 1.95 * big, 0.5 * big, 0.25 * big); } g.restore();
     }
     const sprite = (I: CanvasImageSource, q: Tree, x: number, z: number) => { const s = q.r / 2; if (rich) { g.save(); g.translate(x, z); g.rotate(q.a); } g.drawImage(I, (q.c % 4) * 256, Math.floor(q.c / 4) * 256, 256, 256, rich ? -s : x - s, rich ? -s : z - s, q.r, q.r); if (rich) g.restore(); };
     g.globalAlpha = 0.45; for (const q of seen) sprite(this.dark, q, q.x + sx * q.r * 0.38, q.z + sz * q.r * 0.38); g.globalAlpha = 1; for (const q of seen) sprite(T, q, q.x, q.z);
