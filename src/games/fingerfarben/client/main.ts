@@ -287,18 +287,25 @@ function pick(): void {
     }
   }
   if (!trash) {
+    const todo: (() => void)[] = [];
     const grid = part(den ? say("Neues Bild", "New picture") : say("Bild aussuchen", "Choose a picture"), "fresh");
     // In der App sehen Kinder nur, was offen ist. Kein Schloss, kein Kaufknopf: Pakete stehen, wenn es sie gibt, im Bereich für Erwachsene.
     for (const id of native.app ? openSheets(native.ownedPacks()) : SHEETS) {
       if (den && id === "leer-2") continue; // Jedes neue Bild ist ein eigenes, da genügt ein leeres Blatt
       const b = document.createElement("button"), c = document.createElement("canvas"), g = c.getContext("2d")!;
       b.dataset.sheet = id; b.setAttribute("aria-label", sheetName(id, PICTURES[id].name));
-      c.width = W / 4; c.height = H / 4; g.scale(0.25, 0.25); outline(g, id);
+      c.width = W / 4; c.height = H / 4; g.scale(0.25, 0.25);
+      todo.push(() => outline(g, id));
       b.append(c, document.createElement("span"));
       if (id === "leer") b.insertAdjacentHTML("beforeend", PLUS);
       grid.append(b);
     }
     if (!den) badges();
+    // Die Vorschauen nacheinander, damit das Buch sofort aufgeht und andere Finger weitermalen
+    requestAnimationFrame(function some() {
+      for (const f of todo.splice(0, 4)) f();
+      if (todo.length) requestAnimationFrame(some);
+    });
   }
   picker.hidden = false;
   picker.scrollTop = 0;
@@ -307,23 +314,31 @@ function pick(): void {
 // ---------- Meine Bilder (allein) ----------
 const album = new Album((text) => { if (native.app) { return native.saveArt(text); } try { localStorage.setItem("ff-solo", text); return true; } catch { return false; } }, () => random(10));
 /** Das Bild auf dem Tisch. Steht erst im Album, wenn etwas gemalt ist. */
-let current = "", dirty = false, full = false, trash = false;
+let current = "", dirty = false, /** zählt jede Änderung */ edits = 0, full = false, trash = false;
 /** Kleines Vorschaubild. Ohne Angabe vom Blatt, das gerade offen ist. */
 function thumb(a?: Art): string {
-  const c = document.createElement("canvas"), g = c.getContext("2d")!;
-  c.width = 280; c.height = 210;
   let from = paper;
   if (a) { from = new Paper(); from.open(a.sheet, strokesOf(a)); }
-  g.imageSmoothingQuality = "high";
-  g.drawImage(from.picture(), 0, 0, 280, 210);
-  return c.toDataURL("image/jpeg", 0.72);
+  return from.picture(280, 210).toDataURL("image/jpeg", 0.72);
 }
-function keep(): void {
+/** Zwischendurch sichern: Das Vorschaubild entsteht nebenher. Wird inzwischen weitergemalt, gilt der Versuch nicht. */
+function keepSoon(): void {
+  if (!den || !dirty) return;
+  flush();
+  const id = current, seen = edits;
+  paper.picture(280, 210).toBlob((b) => {
+    if (!b) return;
+    const r = new FileReader();
+    r.onload = () => { if (id === current && seen === edits && !fingers.size) keep(r.result as string); };
+    r.readAsDataURL(b);
+  }, "image/jpeg", 0.72);
+}
+function keep(small?: string): void {
   if (!den) return;
   flush();
   if (!dirty) return;
   dirty = false;
-  album.put(current, paper.sheet, den.take(paper.sheet), thumb());
+  album.put(current, paper.sheet, den.take(paper.sheet), small ?? thumb());
   album.last = current;
   const ok = album.save();
   if (!ok && !full) note(say("Der Speicher ist voll. Bitte im Bereich für Erwachsene alte Bilder löschen, sonst geht Neues verloren.", "Storage is full. Please delete some old pictures in the grown-ups area, or new ones will be lost."));
@@ -388,7 +403,7 @@ function choose(next: "solo" | "team"): void {
   }
   turn(paper.sheet);
 }
-const send = (m: ClientMsg): boolean => { if (den) { if (m.t === "begin" || m.t === "more" || m.t === "undo" || m.t === "redo" || m.t === "clear") dirty = true; den.receive(me, JSON.stringify(m)); return true; } if (ws?.readyState !== 1) return false; ws.send(JSON.stringify(m)); return true; };
+const send = (m: ClientMsg): boolean => { if (den) { if (m.t === "begin" || m.t === "more" || m.t === "undo" || m.t === "redo" || m.t === "clear") { dirty = true; edits++; } den.receive(me, JSON.stringify(m)); return true; } if (ws?.readyState !== 1) return false; ws.send(JSON.stringify(m)); return true; };
 
 /** Blatt aufschlagen; bis der Server antwortet, sammeln sich eigene Striche in mine */
 function turn(sheet: SheetId): void {
@@ -440,7 +455,7 @@ function receive(m: ServerMsg): void {
   const s = paper.get(m.id);
   if (!s) return;
   if (m.t === "end") s.done = true;
-  else { for (const n of m.pts) s.pts.push(n); paper.draw(s); }
+  else { for (const n of m.pts) s.pts.push(n); paper.grow(s); }
 }
 function connect(): void {
   const name = (q.get("name") ?? "").slice(0, 14);
@@ -536,12 +551,14 @@ if (!watch) {
   }
   // Tablets werfen Seiten im Hintergrund weg, darum rechtzeitig merken
   document.addEventListener("visibilitychange", () => { if (document.hidden) keep(); });
-  addEventListener("pagehide", keep);
+  addEventListener("pagehide", () => keep());
   $("#help").addEventListener("click", () => guide());
 }
 let last = 0;
 requestAnimationFrame(function frame(now) {
+  // Erst die eigenen Finger, dann mit begrenzter Zeit alles andere: fremde Striche, Zurückgenommenes, Einbacken
   for (const s of fingers.values()) paper.draw(s);
+  if (fingers.size) paper.work(4, 12); else paper.work(9, 40);
   alive.frame(performance.now());
   camera?.frame();
   if (now - last > 40) { last = now; flush(); }
@@ -560,5 +577,5 @@ if (native.app) {
   for (const kind of ["pointerdown", "pointerup"]) addEventListener(kind, sound.wake, { capture: true });
   document.addEventListener("visibilitychange", () => { if (document.hidden) sound.quiet(); });
   setTimeout(() => alive.warm(), 600);
-  setInterval(() => { if (!fingers.size && !busy) keep(); }, 15_000);
+  setInterval(() => { if (!fingers.size && !busy) keepSoon(); }, 15_000);
 } else connect();

@@ -22,7 +22,7 @@ Die Anleitung steht auch im Spiel, auf dem Startbild und im Erwachsenen-Menü.
 
 ## Technik
 
-- `shared.ts`: Nachrichten und Grenzen. `room.ts`: Blätter als Listen von Strichen, keine Pixel. `client/paper.ts`: malt sie.
+- `shared.ts`: Nachrichten und Grenzen. `room.ts`: Blätter als Listen von Strichen, keine Pixel. `client/paper.ts`: malt sie. Nur die eigenen Finger malen sofort. Fremde Striche, Zurückgenommenes und das Einbacken kommen danach in kleinen Stücken mit Zeitgrenze (`work`), damit nichts davon den Finger anhält.
 - Alle rechnen auf einem Blatt von 1600 × 1200 mit gleichem Zufall in den Mustern, darum sieht das Bild überall gleich aus.
 - Neues Ausmalbild: Kennung in `SHEETS`, Formen von hinten nach vorn in `client/pictures.ts`. Jede geschlossene Form ist eine Fläche.
 - Lebendige Figuren: `client/alive.ts` bläst Formen auf und nimmt die Bemalung als Haut. Maschinen (`box`) bekommen stattdessen gerade Seitenwände und einzelne Räder. Wer sich wie bewegt, steht in `client/figures.ts`; Teile können aneinander hängen (`on`), etwa Löffel an Stiel an Ausleger.
