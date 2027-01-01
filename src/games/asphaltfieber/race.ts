@@ -2,6 +2,7 @@
 import { driver, type Match, type Seat, type Settings } from "../../kit/rooms";
 import { botInput } from "./bots";
 import { type Car, DT, type Input, makeCar, putOn, stepCars } from "./physics";
+import { STOCK } from "./cars";
 import { clamp, getTrack, type Track } from "./track";
 
 /** Kommt so viele Schritte nichts vom Handy (lädt noch, gesperrt, Funkloch), hält ein Computer das Auto auf der Strecke */
@@ -25,7 +26,7 @@ export type Snap = {
   /** Je Auto: x z h u v r st i  Lenkung Gas Bremse  help Runde Weg Platz Zeit Beste ack */
   c: number[][]; ev: Ev[];
 };
-export type Intro = { track: string; laps: number; seats: { name: string; color: number; bot: number }[] };
+export type Intro = { track: string; laps: number; seats: { name: string; color: number; bot: number; /** Nummer in CARS */ car: number }[] };
 const round = (v: number, q: number) => Math.round(v * q) / q;
 
 export class Race implements Match {
@@ -37,8 +38,12 @@ export class Race implements Match {
   private ev: Ev[] = [];
   private finished = 0; private firstAt = Infinity; private fastest = Infinity; private last = 0; private debt = 0;
 
-  /** clock: Millisekunden; null rechnet je Aufruf genau zwei Schritte (Tests) */
-  constructor(private readonly seats: readonly Seat[], private readonly settings: Settings, private readonly clock: (() => number) | null = () => performance.now()) {
+  /** Auto je Platz, für das ganze Rennen fest */
+  private readonly models: number[];
+
+  /** clock: Millisekunden; null rechnet je Aufruf genau zwei Schritte (Tests). pick: Wahl eines Menschen, sonst der Reihe nach */
+  constructor(private readonly seats: readonly Seat[], private readonly settings: Settings, private readonly clock: (() => number) | null = () => performance.now(), pick: (pid: string) => number | undefined = () => undefined) {
+    this.models = seats.map((s, i) => (s.pid ? pick(s.pid) : undefined) ?? i % STOCK);
     this.track = getTrack(settings.track); this.laps = Number(settings.laps) || 3;
     // Menschen starten hinten, damit es etwas zu überholen gibt
     const order = seats.map((s, i) => ({ i, k: s.pid ? 100 + i : -s.bot * 10 + i })).sort((a, b) => a.k - b.k).map((o) => o.i);
@@ -123,7 +128,7 @@ export class Race implements Match {
     if (r.stuck > 3.5) this.back(i);
   }
 
-  intro(): Intro { return { track: this.track.id, laps: this.laps, seats: this.seats.map((s) => ({ name: s.name, color: s.color, bot: s.bot })) }; }
+  intro(): Intro { return { track: this.track.id, laps: this.laps, seats: this.seats.map((s, i) => ({ name: s.name, color: s.color, bot: s.bot, car: this.models[i] })) }; }
   snapshot(): Snap {
     const c = this.racers.map((r) => { const q = r.car; return [round(q.x, 1e3), round(q.z, 1e3), round(q.h, 1e4), round(q.u, 1e3), round(q.v, 1e3), round(q.r, 1e4), round(q.st, 1e3), q.i,
       round(q.in.steer, 100), round(q.in.gas, 100), round(q.in.brake, 100), q.help, r.lap, round(r.way, 10), r.rank, round(r.time, 1e3), round(r.best, 1e3), r.ack]; });
