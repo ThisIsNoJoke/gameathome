@@ -110,7 +110,7 @@ function decide(g: Breitseite, h: Hero, level: Level, foes: Unit[]): void {
     if (m.back && rivals.length && HULLS[h.hull].ability !== "salve") h.use = true;
   } else if (g.tide) {
     const guard = g.guard(m.lane), near = front(m.lane);
-    s = near === Infinity ? guard : Math.max(3, Math.min(guard + 11, near - reach + 1.5));
+    s = near === Infinity ? guard : Math.max(3, Math.min(guard + 20, near - reach + 1.5));
     if (level > 1 && (close.length > 3 || close.some((f) => f.id >= TROOP_ID && isBig((f as Boat).kind)))) h.use = HULLS[h.hull].ability !== "segel";
   } else {
     const own = g.boats.filter((b) => b.team === h.team && b.lane === m.lane).map((b) => b.s);

@@ -9,6 +9,7 @@ import { ground, SEAS, Tide, waveCount, type Force } from "./siege";
 
 const DT = 1 / TICK_RATE;
 const RECALL = 3;
+const PATIENCE = 18;
 /** Schaden je Sekunde beim Rammstoß */
 const RAM = 420;
 const NEAR = 10; // Mitverdienen in diesem Umkreis
@@ -22,7 +23,7 @@ export const WILD = 4;
 export const RAIDERS = 1;
 
 export type Unit = { id: number; team: number; x: number; y: number; r: number; hp: number; max: number; reload: number; slow: number };
-export type Boat = Unit & { kind: number; lane: number; dir: number; side: number; aim: number; think: number; s: number; bay: number; /** Goldschiff auf der Flucht */ flees: boolean; /** Endgegner: Sekunden bis zum nächsten Kunststück */ trick: number };
+export type Boat = Unit & { kind: number; lane: number; dir: number; side: number; aim: number; think: number; s: number; bay: number; /** Goldschiff auf der Flucht */ flees: boolean; /** Endgegner: Sekunden bis zum nächsten Kunststück */ trick: number; /** So lange bleibt ein Angreifer noch im Gefecht stehen */ patience: number };
 export type Fort = Unit & { lane: number };
 /** Auftrag in einer Bucht: kind -1 = gerade nichts los */
 export type Quest = { kind: number; round: number; at: number; until: number; team: number; progress: number; carrier: number; target: number };
@@ -429,7 +430,9 @@ export class Breitseite implements Match {
       dx = (t.x - b.x) / d; dy = (t.y - b.y) / d;
     } else if (t && type.damage && b.reload <= 0) { b.reload = type.reload; this.fire(b, t, lob ? SHELL : BALL, type.damage * this.strength(), lob ? 9 : 13, -1, 0, type.siege); }
     // Wer schießt, bleibt stehen. Das Goldschiff fährt weiter, Flickboote warten bei kämpfenden Booten, eigene Verstärkung bleibt vor den Türmen
-    const waits = b.kind === BRANDER ? !!t : b.kind === TREASURE ? false : b.kind === MENDER ? this.boats.some((o) => o !== b && o.team === b.team && o.kind !== MENDER && o.aim >= 0 && dist(o, b) < 4) : !!t || (!!this.tide && b.team !== RAIDERS && b.s > this.guard(b.lane) + 6);
+    let waits = b.kind === BRANDER ? !!t : b.kind === TREASURE ? false : b.kind === MENDER ? this.boats.some((o) => o !== b && o.team === b.team && o.kind !== MENDER && o.aim >= 0 && dist(o, b) < 4) : !!t || (!!this.tide && b.team !== RAIDERS && b.s > this.guard(b.lane) + 6);
+    // Angreifer halten nur vor Türmen und Festung dauerhaft. Sonst rücken sie nach einer Weile vor, Bombenschiffe sofort: Sonst beschießen sich beide Seiten endlos aus der Ferne
+    if (waits && this.tide && b.team === RAIDERS && !(t && t.id >= HARBOR_ID && t.id < ICE_ID)) { if (b.kind === BOMBER || (b.patience -= DT) < 0) waits = false; if (b.patience < -4) b.patience = PATIENCE; }
     if (b.kind === TREASURE) {
       const far = this.map.lanes[b.lane].length - b.s, start = siegeStart(this.map.lanes[b.lane]);
       if (far < start * 0.42) b.flees = true;
@@ -527,7 +530,7 @@ export class Breitseite implements Match {
   }
   private launchBoat(team: number, lane: number, kind: number, x: number, y: number, side: number, bay = -1): void {
     const hp = TROOPS[kind].hp * this.strength() * (kind >= GHOST ? this.tide!.bossScale() : 1), ahead = team === WILD ? { x, y } : this.lanePoint(team, lane, 4 + (team === RAIDERS && this.tide ? this.map.lanes[lane].length - siegeStart(this.map.lanes[lane]) : 0));
-    this.boats.push({ id: this.nextId++, team, lane, kind, x, y, r: TROOPS[kind].r, hp, max: hp, reload: this.random(), slow: 0, dir: team === WILD ? 0 : this.tide ? Math.atan2(ahead.y - y, ahead.x - x) : this.facing(team), side, aim: -1, think: 0, s: 0, bay, flees: false, trick: 9 });
+    this.boats.push({ id: this.nextId++, team, lane, kind, x, y, r: TROOPS[kind].r, hp, max: hp, reload: this.random(), slow: 0, dir: team === WILD ? 0 : this.tide ? Math.atan2(ahead.y - y, ahead.x - x) : this.facing(team), side, aim: -1, think: 0, s: 0, bay, flees: false, trick: 9, patience: PATIENCE });
   }
 
   // ---------- Nebenaufträge ----------

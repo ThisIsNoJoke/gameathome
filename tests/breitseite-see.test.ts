@@ -53,6 +53,15 @@ test("Packeis: Schollen versperren den Weg, brechen unter Beschuss und frieren n
   wait(q.x - q.r - 4); expect(q.hp).toBeGreaterThan(0);
 });
 
+test("Packeis: Zwischen Eis und Insel kommt niemand durch, und niemand landet auf der Insel", () => {
+  const g = duel("packeis"), h = lead(g); h.slots = [];
+  for (const q of g.ice) for (const side of [-1, 1]) for (const slant of [-0.9, -0.5, 0, 0.5, 0.9]) {
+    const flat = Math.abs(q.y - g.map.h / 2) < 1, go = flat ? { x: -side, y: slant } : { x: slant, y: -side }, from = flat ? { x: q.x + side * (q.r + 1.5), y: q.y } : { x: q.x, y: q.y + side * (q.r + 1.5) };
+    Object.assign(h, { ...from, speed: 0, dir: Math.atan2(go.y, go.x) }); g.input(0, go); g.heroes[1].slots = [];
+    for (let i = 0; i < 4 * TICK_RATE; i++) { g.boats = []; h.hp = h.max; g.step(); for (const o of g.map.isles) expect(Math.hypot(h.x - o.x, h.y - o.y)).toBeGreaterThan(o.r); if (Math.hypot(h.x - q.x, h.y - q.y) > q.r + 3.5) break; expect((flat ? h.x - q.x : h.y - q.y) * side).toBeGreaterThan(-0.5); }
+  }
+});
+
 test("Packeis: Die Startkanone genügt, und Gold gibt es dafür nicht", () => {
   const g = duel("packeis"), h = lead(g), q = g.ice[0], gold = h.gold, from = g.time;
   expect(h.slots).toEqual([expect.objectContaining({ g: 0, level: 1 })]);
@@ -143,6 +152,13 @@ test("Brander gehen an Türmen hoch, Bombenschiffe schießen weiter als Türme, 
   expect(c.b.hp).toBe(c.b.max); expect(c.g.towers.some((t) => t.hp < t.max)).toBe(true);
   const d = lone(MENDER, "enge", 36), ill = { ...d.b, id: 9999, kind: 2, hp: 100, max: 600, x: d.b.x + 2 } as Boat; d.g.boats.push(ill); run(d.g, 1.6);
   expect(ill.hp).toBeGreaterThan(100);
+});
+test("Angreifer bleiben nicht ewig im Fernduell stehen, auch wenn ihr Ziel nie sinkt", () => {
+  for (const kind of [0, BOMBER, GHOST]) {
+    const { g, h, b } = lone(kind, "strassen", 60), lane = b.lane, start = g.progress(0, lane, b); b.hp = b.max = 1e7;
+    for (let i = 0; i < 60 * TICK_RATE; i++) { const p = g.lanePoint(0, lane, g.progress(0, lane, b) - TROOPS[kind].range * 0.8); Object.assign(h, { ...p, hp: h.max, speed: 0 }); g.boats = [b]; g.step(); }
+    expect([kind, start - g.progress(0, lane, b) > 8]).toEqual([kind, true]);
+  }
 });
 test("Goldschiff: dreht um und entkommt; wird es versenkt, verdienen alle", () => {
   const a = lone(TREASURE, "strassen", 40); a.b.hp = a.b.max = 1e6; for (let i = 0; i < 90 * TICK_RATE && a.g.boats.includes(a.b); i++) a.g.step();
