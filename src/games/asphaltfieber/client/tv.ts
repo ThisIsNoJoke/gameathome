@@ -14,6 +14,10 @@ export class Tv {
   ended = false;
   private g: CanvasRenderingContext2D; private t!: Track; private intro!: Intro; private road!: Path2D; private kerbs!: Path2D; private rails!: Path2D; private traps!: Path2D; private skids: number[][] = [];
   private trees: Tree[] = []; private buf: { at: number; s: Snap }[] = []; private cam = { x: 0, z: 0, k: 6 }; private img: Record<string, HTMLImageElement> = {}; private grass: CanvasPattern | null = null; private patch: CanvasPattern | null = null; private grey = document.createElement("canvas"); private dark = document.createElement("canvas"); private news: { text: string; till: number }[] = []; private listAt = 0; private offset = 0; private first = true; private last = 0;
+  /** So weit in der Vergangenheit wird gezeigt (ms). Wächst, wenn der Server Stände auslässt */
+  private delay = 90;
+  /** Schwache Geräte zeichnen mit weniger Bildpunkten */
+  private scale = 1; private slow = 0; private slowAt = 0;
   constructor(private canvas: HTMLCanvasElement, private tower: HTMLElement, private feed: HTMLElement) {
     this.g = canvas.getContext("2d", { alpha: false })!;
     void Promise.all(["cars-top.webp", "trees-top.webp", "grass.webp", "noise.webp"].map(async (n) => { this.img[n] = await image(n); })).then(() => { const c = this.dark, g = c.getContext("2d")!; c.width = 1024; c.height = 512; g.drawImage(this.img["trees-top.webp"], 0, 0); g.globalCompositeOperation = "source-in"; g.fillStyle = "#08100c"; g.fillRect(0, 0, 1024, 512); const n = this.grey, q = n.getContext("2d")!; n.width = n.height = 512; q.drawImage(this.img["noise.webp"], 0, 0); q.globalCompositeOperation = "saturation"; q.fillStyle = "#888"; q.fillRect(0, 0, 512, 512); });
@@ -31,7 +35,10 @@ export class Tv {
   start(m: Intro): void { this.show(m.track); this.intro = m; this.buf = []; this.news = []; this.first = true; this.skids = []; }
   stop(): void { this.buf = []; this.tower.innerHTML = this.feed.innerHTML = ""; this.first = true; }
   snap(s: Snap): void {
-    const now = performance.now(), off = now - (s.n / 60) * 1000; this.offset = this.buf.length ? Math.min(this.offset + 0.4, off) : off;
+    const now = performance.now(), off = now - (s.n / 60) * 1000, was = this.buf.at(-1), lost = off - this.offset;
+    // Ging der Server länger nach, zügig angleichen, sonst nur sanft
+    this.offset = was ? Math.min(this.offset + (lost > 150 ? lost * 0.05 : 0.4), off) : off;
+    if (was) { const want = clamp((s.n / 60) * 1000 - was.at + 57, 90, 260); this.delay += (want - this.delay) * (want > this.delay ? 0.3 : 0.03); }
     this.buf.push({ at: (s.n / 60) * 1000, s }); if (this.buf.length > 40) this.buf.shift();
     const say = (text: string, ms = 4500) => { this.news.push({ text, till: now + ms }); if (this.news.length > 3) this.news.shift(); this.feed.innerHTML = this.news.map((q) => `<p>${q.text}</p>`).join(""); };
     for (const [k, i, v] of s.ev) { const n = `<b>${esc(this.intro.seats[i].name)}</b>`; if (k === "fast") say(`${n} fährt die schnellste Runde: ${fmt(v)}`); else if (k === "done") say(v === 1 ? `${n} gewinnt!` : `${n} ist im Ziel, Platz ${v}`, 6000); else if (k === "back") say(`${n} kommt zurück auf die Strecke`, 2500); else if (k === "hit" && v > 9) say(`${n} schlägt ein`, 2500); }
@@ -44,11 +51,14 @@ export class Tv {
   }
 
   draw(): void {
-    const { g, canvas, t } = this, now = performance.now(), dt = Math.min(0.1, (now - this.last) / 1000); this.last = now;
-    const W = Math.min(1920, Math.round(innerWidth * Math.min(devicePixelRatio || 1, 1.5))), H = Math.round((W * innerHeight) / innerWidth); if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; this.grass = this.patch = null; }
-    if (!t || !this.img["grass.webp"] || !this.img["cars-top.webp"] || !this.img["trees-top.webp"] || this.grey.width !== 512) return;
-    // Stand zwischen zwei Nachrichten, 90 ms in der Vergangenheit
-    const at = now - this.offset - 90; let a = this.buf[0], b = a; for (const q of this.buf) { if (q.at <= at) { a = q; b = q; } else { b = q; break; } }
+    const { g, canvas, t } = this, now = performance.now(), gap = now - this.last; if (gap < 12) return; // 120-Hz-Schirme: 60 Bilder reichen
+    const dt = Math.min(0.1, gap / 1000); this.last = now; if (gap < 1000) this.slow += (gap - this.slow) * 0.05;
+    if (this.slow > 40 && this.scale > 0.5 && now - this.slowAt > 2500) { this.scale = Math.max(0.5, this.scale * 0.8); this.slowAt = now; }
+    const W = Math.round(Math.min(1920, innerWidth * Math.min(devicePixelRatio || 1, 1.5)) * this.scale), H = Math.round((W * innerHeight) / innerWidth); if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; this.grass = this.patch = null; }
+    if (!t) return;
+    // Solange Bilder laden, einfarbig zeichnen: Das Rennen ist vom ersten Stand an zu sehen
+    const ready = this.grey.width === 512;
+    const at = now - this.offset - this.delay; let a = this.buf[0], b = a; for (const q of this.buf) { if (q.at <= at) { a = q; b = q; } else { b = q; break; } }
     const f = a && b !== a ? clamp((at - a.at) / (b.at - a.at), 0, 1) : 0, cars = a ? a.s.c.map((c, i) => { const d = b.s.c[i]; return { i, x: -lerp(c[0], d[0], f), z: -lerp(c[1], d[1], f), h: c[2] + wrap(d[2] - c[2]) * f, u: c[3], v: c[4], r: c[5], brake: c[10], rank: c[14], way: c[13] }; }) : [];
     // Ausschnitt: Führender und alle, die nah dran sind
     let x0 = Math.min(...t.x.map((v) => -v)), x1 = Math.max(...t.x.map((v) => -v)), z0 = Math.min(...t.z.map((v) => -v)), z1 = Math.max(...t.z.map((v) => -v)), pad = 60; const free = this.ended ? 0.54 : 0.8;
@@ -57,8 +67,8 @@ export class Tv {
     const c = this.cam; c.x += ((x0 + x1) / 2 - c.x) * e; c.z += ((z0 + z1) / 2 - c.z) * e; c.k += (k - c.k) * e2;
     const cx = this.ended ? W * 0.72 : (W * free) / 2, cz = H / 2, look = LOOKS[t.theme]; g.setTransform(c.k, 0, 0, c.k, cx - c.x * c.k, cz - c.z * c.k);
     const vx0 = c.x - cx / c.k, vx1 = c.x + (W - cx) / c.k, vz0 = c.z - cz / c.k, vz1 = c.z + cz / c.k;
-    this.grass ??= g.createPattern(this.img["grass.webp"], "repeat"); this.patch ??= g.createPattern(this.grey, "repeat"); this.patch?.setTransform(new DOMMatrix().scale(95 / 512)); this.grass?.setTransform(new DOMMatrix().scale(9 / 1024));
-    g.fillStyle = this.grass!; g.fillRect(vx0, vz0, vx1 - vx0, vz1 - vz0); g.globalCompositeOperation = "color"; g.fillStyle = t.theme === "nachmittag" ? "rgba(150,128,72,.6)" : t.theme === "kueste" ? "rgba(122,128,76,.55)" : "rgba(84,110,58,.55)"; g.fillRect(vx0, vz0, vx1 - vx0, vz1 - vz0); g.globalCompositeOperation = "soft-light"; g.fillStyle = this.patch!; g.globalAlpha = 0.75; g.fillRect(vx0, vz0, vx1 - vx0, vz1 - vz0); g.globalAlpha = 1; g.globalCompositeOperation = "source-over";
+    if (ready) { this.grass ??= g.createPattern(this.img["grass.webp"], "repeat"); this.patch ??= g.createPattern(this.grey, "repeat"); this.patch?.setTransform(new DOMMatrix().scale(95 / 512)); this.grass?.setTransform(new DOMMatrix().scale(9 / 1024)); }
+    g.fillStyle = this.grass ?? "#4a5a33"; g.fillRect(vx0, vz0, vx1 - vx0, vz1 - vz0); g.globalCompositeOperation = "color"; g.fillStyle = t.theme === "nachmittag" ? "rgba(150,128,72,.6)" : t.theme === "kueste" ? "rgba(122,128,76,.55)" : "rgba(84,110,58,.55)"; g.fillRect(vx0, vz0, vx1 - vx0, vz1 - vz0); if (this.patch) { g.globalCompositeOperation = "soft-light"; g.fillStyle = this.patch; g.globalAlpha = 0.75; g.fillRect(vx0, vz0, vx1 - vx0, vz1 - vz0); } g.globalAlpha = 1; g.globalCompositeOperation = "source-over";
     if (look.sea) for (const [o, col] of [[0, "#b9a779"], [5, "#7fb3ad"], [9, "#2f7f8c"], [26, "#1b5f75"]] as const) { g.fillStyle = col; g.beginPath(); g.moveTo(vx0 - 9, vz0 - 9); for (let z = vz0 - 9; z < vz1 + 12; z += 6) g.lineTo(-(118 + o + 18 * Math.sin(-z / 60) + 3 * Math.sin(z / 11)), z); g.lineTo(vx0 - 9, vz1 + 12); if (vx0 < -90) g.fill(); }
     g.lineJoin = "round"; g.fillStyle = "#a8946b"; g.fill(this.traps); const L = (w: number, s: string, p = this.road, dash: number[] = []) => { g.lineWidth = w; g.strokeStyle = s; g.setLineDash(dash); g.stroke(p); };
     L(2 * (t.half + CURB), "#4b4a47"); L(CURB, "#d8d6d0", this.kerbs); L(CURB, "#b3221a", this.kerbs, [1.6, 1.6]); L(2 * t.half - 0.3, "#e4e2dc"); L(2 * t.half - 0.75, "#3f4043"); L(2.6, "rgba(18,18,20,.2)");
@@ -72,10 +82,10 @@ export class Tv {
     for (const q of cars) {
       if (q.brake > 0.5 && q.u > 20 || Math.abs(q.v) > 2.2) { for (const sd of [-0.95, 0.95]) { const px = q.x + Math.sin(q.h) * 1.3 + Math.cos(q.h) * sd, pz = q.z + Math.cos(q.h) * 1.3 - Math.sin(q.h) * sd; this.skids.push([px, pz, px + (Math.sin(q.h) * q.u * dt), pz + Math.cos(q.h) * q.u * dt]); } while (this.skids.length > 900) this.skids.shift(); }
       g.save(); g.translate(q.x + sx * 0.7, q.z + sz * 0.7); g.rotate(-q.h); g.fillStyle = "rgba(0,0,0,.38)"; g.beginPath(); g.roundRect(-1.12 * big, -2.35 * big, 2.24 * big, 4.6 * big, 0.6); g.fill(); g.restore();
-      g.save(); g.translate(q.x, q.z); g.rotate(-q.h); g.drawImage(C, (this.intro.seats[q.i].color % 8) * 128, this.intro.seats[q.i].car * 256, 128, 256, -1.35 * big, -2.7 * big, 2.7 * big, 5.4 * big); if (this.intro.seats[q.i].car >= STOCK) { g.globalAlpha = 0.9; g.fillStyle = PAINT[this.intro.seats[q.i].color % 8].a; g.beginPath(); g.roundRect(-0.62 * big, -0.75 * big, 1.24 * big, 1.9 * big, 0.35 * big); g.fill(); g.globalAlpha = 1; } if (q.brake > 0.3) { g.fillStyle = "rgba(255,40,20,.75)"; g.fillRect(-0.8 * big, 1.95 * big, 0.5 * big, 0.25 * big); g.fillRect(0.3 * big, 1.95 * big, 0.5 * big, 0.25 * big); } g.restore();
+      g.save(); g.translate(q.x, q.z); g.rotate(-q.h); if (ready) g.drawImage(C, (this.intro.seats[q.i].color % 8) * 128, this.intro.seats[q.i].car * 256, 128, 256, -1.35 * big, -2.7 * big, 2.7 * big, 5.4 * big); if (!ready || this.intro.seats[q.i].car >= STOCK) { g.globalAlpha = 0.9; g.fillStyle = PAINT[this.intro.seats[q.i].color % 8].a; g.beginPath(); if (ready) g.roundRect(-0.62 * big, -0.75 * big, 1.24 * big, 1.9 * big, 0.35 * big); else g.roundRect(-1.05 * big, -2.3 * big, 2.1 * big, 4.6 * big, 0.5 * big); g.fill(); g.globalAlpha = 1; } if (q.brake > 0.3) { g.fillStyle = "rgba(255,40,20,.75)"; g.fillRect(-0.8 * big, 1.95 * big, 0.5 * big, 0.25 * big); g.fillRect(0.3 * big, 1.95 * big, 0.5 * big, 0.25 * big); } g.restore();
     }
     const sprite = (I: CanvasImageSource, q: Tree, x: number, z: number) => { const s = q.r / 2; if (rich) { g.save(); g.translate(x, z); g.rotate(q.a); } g.drawImage(I, (q.c % 4) * 256, Math.floor(q.c / 4) * 256, 256, 256, rich ? -s : x - s, rich ? -s : z - s, q.r, q.r); if (rich) g.restore(); };
-    g.globalAlpha = 0.45; for (const q of seen) sprite(this.dark, q, q.x + sx * q.r * 0.38, q.z + sz * q.r * 0.38); g.globalAlpha = 1; for (const q of seen) sprite(T, q, q.x, q.z);
+    if (ready) { g.globalAlpha = 0.45; for (const q of seen) sprite(this.dark, q, q.x + sx * q.r * 0.38, q.z + sz * q.r * 0.38); g.globalAlpha = 1; for (const q of seen) sprite(T, q, q.x, q.z); }
     // Namen
     g.setTransform(1, 0, 0, 1, 0, 0); const F = Math.round(H / 46); g.font = `600 ${F}px Barlow, system-ui, sans-serif`; g.textBaseline = "middle"; g.textAlign = "left";
     for (const q of [...cars].sort((p, r) => r.rank - p.rank)) { const X = (q.x - c.x) * c.k + cx, Y = (q.z - c.z) * c.k + cz; if (X < 0 || Y < 0 || X > W || Y > H) continue; const s = this.intro.seats[q.i], w = g.measureText(s.name).width, y = Y - 2.9 * c.k * big - F, x = X - (w + F * 2) / 2; g.fillStyle = "rgba(13,15,18,.82)"; g.beginPath(); g.roundRect(x, y - F * 0.72, w + F * 2, F * 1.44, 4); g.fill(); g.fillStyle = PAINT[s.color % 8].a; g.fillRect(x, y - F * 0.72, F * 1.3, F * 1.44); g.fillStyle = "#fff"; g.textAlign = "center"; g.fillText(String(q.rank), x + F * 0.65, y + 1); g.textAlign = "left"; g.fillText(s.name, x + F * 1.65, y + 1); }

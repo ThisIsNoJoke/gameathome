@@ -30,7 +30,7 @@ Diesel; auch Querfahren, Schub, Stoß und Landung klingen verschieden. Alles ste
 URL: `?q=eco|low|mid|high` legt die Stufe fest. `?watch=1` erzwingt die TV-Ansicht.
 Wer über die Runde mitspielt (`partyPid` in der Adresse), bekommt auf jedem Gerät den Controller, auch am iPad oder Laptop.
 Auf Tablets (ab 700 × 500 Punkten) liegen Lenkung und Knöpfe in Daumengröße in den unteren Ecken.
-Am Handy lassen sich Lenkung (Ruhig, Normal, Direkt) und Ton (Aus, Effekte, Mit Motor) einstellen. Das Handy spielt nur, was einen selbst betrifft:
+Am Handy lassen sich Lenkung (Ruhig, Normal, Direkt), Lenkseite (links oder rechts, das Gerät merkt sie sich) und Ton (Aus, Effekte, Mit Motor) einstellen. Das Handy spielt nur, was einen selbst betrifft:
 Treffer kassiert, Gegner erwischt, Haken im Anflug, Schild, Funken, Schub.
 Controller am Laptop testen: `pad.html` (mit `bun run dev`), Pfeiltasten, Leertaste (Drift), Enter (Modul).
 

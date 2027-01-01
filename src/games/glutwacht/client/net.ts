@@ -7,15 +7,22 @@ export const store = {
 };
 export const random = (n: number, abc = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789") => Array.from({ length: n }, () => abc[Math.floor(Math.random() * abc.length)]).join("");
 
-export function connect(query: Record<string, string>, onMessage: (m: any) => void): (m: object) => void {
-  let ws: WebSocket;
+/** busy: Gerade müsste ständig etwas kommen. Bleibt es dann 5 s still, ist die Verbindung tot, auch wenn der Browser es nicht merkt */
+export function connect(query: Record<string, string>, onMessage: (m: any) => void, busy = () => false): (m: object) => void {
+  let ws: WebSocket, quiet = 0;
   const open = () => {
+    quiet = 0;
     ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/glutwacht?${new URLSearchParams(query)}`);
     ws.onopen = () => { $("#net").hidden = true; };
-    ws.onmessage = (e) => onMessage(JSON.parse(e.data as string));
+    ws.onmessage = (e) => { quiet = 0; onMessage(JSON.parse(e.data as string)); };
     ws.onclose = () => { $("#net").hidden = false; setTimeout(open, 1000); };
   };
   open();
+  setInterval(() => {
+    if (!busy() || document.hidden) { quiet = 0; return; }
+    if (++quiet < 5) return;
+    ws.onopen = ws.onmessage = ws.onclose = null; ws.close(); $("#net").hidden = false; open();
+  }, 1000);
   return (m) => { if (ws.readyState === 1) ws.send(JSON.stringify(m)); };
 }
 /** Adresse für andere Geräte: /join für Handys, / für den gemeinsamen Bildschirm */

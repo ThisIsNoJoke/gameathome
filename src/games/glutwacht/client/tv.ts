@@ -1,4 +1,5 @@
 // client/tv.ts — der gemeinsame Bildschirm: 3D-Wildnis, entdeckte Karte, Vorrat und alle Mitspieler
+import { Playback } from "../../../kit/playback";
 import { BEASTS, BEAST_KEYS, BUILD_KEYS, COLORS, DAY, GOOD_NAMES, GOODS, MOODS, NIGHT, SITE_KEYS, SIZES, TICK_RATE } from "../defs";
 import type { Ev } from "../engine";
 import type { LobbyMsg, StateMsg, WorldMsg } from "../host";
@@ -6,7 +7,7 @@ import { generateMap } from "../map";
 import { loadAssets } from "./assets";
 import * as audio from "./audio";
 import { $, connect, esc, FLAME, GOOD_ICONS, HEART, shareUrl, WARM } from "./net";
-import { weakScreen } from "./lite";
+import { tablet, weakScreen } from "./lite";
 import { Scene } from "./scene";
 
 type Mover = { x: number; y: number; dir: number; phase: number; walk: number; act: number; since: number; flash: number; seen: number };
@@ -23,10 +24,10 @@ export function startTv(pid: string): void {
     <section id="lobby"></section><div id="load"><p>Die Wildnis wird geladen …</p><div><i></i></div></div>`;
   // Bild: "auto" sucht selbst, "flott" und "schoen" sind fest. ?bild=flott geht auch in der Adresse.
   const recall = (k: string) => { try { return localStorage.getItem(k) ?? ""; } catch { return ""; } }, keep = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* privates Fenster */ } };
-  const LOOKS = ["auto", "flott", "schoen"], LOOK_NAMES: Record<string, string> = { auto: "automatisch", flott: "flüssig", schoen: "schön" }, ROWS = [432, 540, 648, 720, 900];
+  const LOOKS = ["auto", "flott", "schoen"], LOOK_NAMES: Record<string, string> = { auto: "automatisch", flott: "flüssig", schoen: "schön" }, PAD = tablet(), ROWS = [432, 540, 648, 720, 900, ...(PAD ? [1080, 1300] : [])];
   let look = [new URLSearchParams(location.search).get("bild") ?? "", recall("glut.bild")].find((v) => LOOKS.includes(v)) ?? "auto";
   const weak = weakScreen() || recall("glut.schwach") === "1", startLite = look === "flott" || (look === "auto" && weak);
-  let row = Math.max(0, ROWS.indexOf(Number(recall("glut.zeilen")) || 720)), roof = ROWS.length - 1;
+  let row = Math.max(0, ROWS.indexOf(Number(recall("glut.zeilen")) || (PAD ? 900 : 720))), roof = ROWS.length - 1;
   const scene = new Scene($<HTMLCanvasElement>("#view"), startLite);
   function quality(q: number): void {
     scene.rows = ROWS[row];
@@ -57,21 +58,26 @@ export function startTv(pid: string): void {
       else slow = frames = 0;
     }
   }
-  let lobby: LobbyMsg | null = null, world: WorldMsg | null = null, a: StateMsg | null = null, b: StateMsg | null = null, at = 0, gap = 50, ready = false, qr = "", url = "";
+  let lobby: LobbyMsg | null = null, world: WorldMsg | null = null, a: StateMsg | null = null, b: StateMsg | null = null, play = new Playback<StateMsg>(1000 / TICK_RATE), got = 0, ready = false, qr = "", url = "";
   let demo = false, vis = new Uint8Array(1), explored = new Uint8Array(1), names: { name: string; color: number }[] = [];
   const people = new Map<number, Mover>(), beasts = new Map<number, Mover>();
+  /** Neuester Stand, auch wenn er noch nicht gezeigt wird */
+  let last: StateMsg | null = null;
+  /** Was sich tat, während die Modelle noch luden */
+  let early: { tiles: number[]; gone: number[] } = { tiles: [], gone: [] };
   let marks: { x: number; y: number; r: number; t: number; dur: number }[] = [], flyby: { x: number; y: number; t: number } | null = null;
 
   const send = connect({ pid, watch: "1" }, (m) => {
-    if (m.t === "lobby") { lobby = m; if (!m.running) { world = a = b = null; if (ready && !demo) showDemo(); } show(); }
-    else if (m.t === "world") { world = m; a = b = null; if (ready) loadWorld(); show(); }
+    if (m.t === "lobby") { lobby = m; if (!m.running) { world = null; restart(); if (ready && !demo) showDemo(); } show(); }
+    else if (m.t === "world") { world = m; restart(); if (ready) loadWorld(); show(); }
     else if (m.t === "s") {
       const now = performance.now();
-      if (b) gap = gap * 0.9 + Math.min(200, now - at) * 0.1;
-      a = b ?? m; b = m; at = now;
-      take(m);
+      last = m; play.push(m.k, m, now);
+      if (m.over || m.k - got >= 3) { got = m.k; send({ t: "got", k: got }); }
+      if (play.waiting > 40) play.advance(now, take); // lädt noch oder im Hintergrund: Die Schlange darf nicht wachsen
     }
-  });
+  }, () => !!lobby?.running && !!world && !last?.over);
+  function restart(): void { a = b = last = null; got = 0; play = new Playback<StateMsg>(1000 / TICK_RATE); early = { tiles: [], gone: [] }; }
   void shareUrl("/join").then((u) => { url = u; const c = (window as any).qrcode(0, "M"); c.addData(u); c.make(); qr = c.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); show(); });
 
   void loadAssets("/g/glutwacht/world/", true, 4, (f) => { $("#load i").style.width = f * 100 + "%"; }).then((x) => {
@@ -103,6 +109,9 @@ export function startTv(pid: string): void {
     $("#news").innerHTML = "";
     scene.target.set(w.sites[0].x, 0, w.sites[0].y);
     chart.reset(w);
+    for (const i of early.tiles) explored[i] = 1;
+    for (const id of early.gone) scene.removeNode(id);
+    chart.touch(early.tiles, early.gone);
   }
 
   // ---------- Aufstellung und Ergebnis ----------
@@ -143,7 +152,9 @@ export function startTv(pid: string): void {
   // ---------- Neuer Stand ----------
   const wasOver = { v: "" };
   function take(m: StateMsg): void {
-    if (!world || !ready) return;
+    b = m;
+    if (!world) return;
+    if (!ready) { early.tiles.push(...m.tiles); early.gone.push(...m.gone); return; }
     for (const i of m.tiles) explored[i] = 1;
     for (const id of m.gone) scene.removeNode(id);
     if (m.tiles.length || m.gone.length) chart.touch(m.tiles, m.gone);
@@ -295,12 +306,15 @@ export function startTv(pid: string): void {
 
   function loop(now: number): void {
     requestAnimationFrame(loop);
+    if (now - before < 11) return; // 120-Hz-Schirme: 60 Bilder reichen und halten das Gerät kühl
     const real = Math.max(0, (now - before) / 1000), dt = Math.min(0.1, real), sec = now / 1000;
     before = now;
     if (innerWidth !== width || innerHeight !== height) { width = innerWidth; height = innerHeight; scene.resize(); }
     pace(real);
     scene.beginFrame();
-    if (demo) drawDemo(dt, sec); else if (world && a && b) draw(dt, now, sec);
+    const t = world && !demo ? play.advance(performance.now(), take) : null;
+    a = play.a?.s ?? null;
+    if (demo) drawDemo(dt, sec); else if (t !== null && world && a && b) draw(dt, now, sec, t);
     scene.render(dt);
     if (world && b && !demo) labels(b);
   }
@@ -318,8 +332,8 @@ export function startTv(pid: string): void {
   }
   const generateDemoCenter = { x: SIZES.klein.tiles / 2, y: SIZES.klein.tiles / 2 };
 
-  function draw(dt: number, now: number, sec: number): void {
-    const A = a!, B = b!, t = Math.min(1.1, (now - at) / Math.max(20, gap)), w = world!;
+  function draw(dt: number, now: number, sec: number, t: number): void {
+    const A = a!, B = b!, w = world!;
     // Tageszeit
     const dark = B.boss ? 1 : B.night ? 1 - smooth((B.clock - (DAY + NIGHT - 9)) / 9) * 0.6 : Math.max(smooth((B.clock - (DAY - 16)) / 16), 0.4 * (1 - smooth(B.clock / 9)) * (B.day > 1 ? 1 : 0));
     const dusk = B.boss ? 0 : Math.max(0, 1 - Math.abs(B.clock - (DAY - 9)) / 14, B.day > 1 ? 1 - B.clock / 14 : 0);

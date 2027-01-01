@@ -10,7 +10,7 @@ const picks = new Map<string, { c: Conn; car: number }>();
 
 const game = arcade({
   id: "asphaltfieber", title: "Asphaltfieber", tagline: "GT-Rennen aus der Fahrersicht am eigenen Handy, der Fernseher zeigt das Feld von oben",
-  tickRate: 30, maxSeats: 8, teams: false, fill: 6,
+  tickRate: 30, skips: true, maxSeats: 8, teams: false, fill: 6,
   botNames: ["Rasmus", "Odile", "Tarek", "Milva", "Jorik", "Senta", "Bosse", "Imke"],
   options: [
     { key: "track", label: "Strecke", standard: "nebeltal", values: TRACKS.map((t) => ({ v: t.id, label: t.name })) },
