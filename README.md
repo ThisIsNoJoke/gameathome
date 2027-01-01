@@ -11,13 +11,16 @@ bun run start    # dann http://localhost:3000 öffnen
 1. Startseite `/` auf Fernseher, Laptop oder Host-Handy öffnen. Es gibt genau eine Runde, alle im WLAN spielen zusammen.
 2. Alle scannen den QR-Code, geben ihren Namen ein und bekommen einen persönlichen Link (`/join?p=…`). Damit kommt man jederzeit als man selbst zurück.
 3. Alle stimmen am Handy ab. Die Mehrheit gewinnt, bei Gleichstand entscheidet das Los. Haben alle gewählt, geht es nach 6 Sekunden los, hat die Hälfte gewählt, nach 30.
-4. Alle Geräte springen von selbst ins gewählte Spiel. Zurück zur Auswahl: am Handy links auf den kleinen Reiter tippen, die Mehrheit muss zustimmen.
+4. Alle Geräte springen von selbst ins gewählte Spiel. Zurück zur Auswahl: am Handy links auf den kleinen Reiter tippen. Will es die Mehrheit, geht es sofort zurück, sonst nach 20 Sekunden, wenn bis dahin mehr wechseln als bleiben wollen.
 
 Am Server gibt es immer nur eine Runde und keine Raumcodes. Spielseiten sind nur offen, solange dieses Spiel läuft. Alte Links führen in die laufende Runde oder zurück zur Auswahl.
 Wer länger als 10 Minuten weg war, landet ebenfalls dort. Zum Entwickeln öffnet `bun run dev` jedes Spiel direkt.
 
 Glutwacht, Turbo Kartel, Zappelbude und Orb Rush brauchen einen gemeinsamen Bildschirm mit offener Startseite. Das kann auch das Server-Handy sein. Winterreich, Breitseite, Nashornalarm, Alte Mauern, Asphaltfieber, Kistenkracher,
 Querschläger, Malen und Raten und Fingerfarben laufen auch nur mit Handys, ein Fernseher zeigt dann zusätzlich das Spielfeld.
+
+**Vollbild:** Auf Android, iPad und Laptop über den Reiter links oder das Menü im Spiel. Das iPhone erlaubt es Webseiten nicht. Dort die Seite im Browser über „Teilen“ → „Zum Home-Bildschirm“ speichern und
+das Symbol öffnen, dann sind die Browserleisten weg. Das Symbol enthält den persönlichen Link. Es gilt, solange das Server-Handy dieselbe Adresse hat. Bekommt es im WLAN eine neue, das Symbol neu anlegen.
 
 **Handys kommen nicht drauf?** Hängt der Server in mehreren Netzen (z. B. WLAN und Hotspot), auf der Startseite das richtige antippen.
 Eine feste Adresse geht mit `ADVERTISE_HOST=192.168.1.5 bun run start`.
@@ -27,17 +30,17 @@ Eine feste Adresse geht mit `ADVERTISE_HOST=192.168.1.5 bun run start`.
 | Spiel | Worum es geht | Spieler | Fernseher nötig | Adresse (direkt nur mit `bun run dev`) |
 |---|---|---|---|---|
 | [Winterreich](src/games/winterreich/README.md) | Aufbau-Strategie im Winter | 1 bis 6 | nein | `/g/winterreich/` |
-| [Breitseite](src/games/breitseite/README.md) | Seeschlacht in zwei bis vier Teams: Schiff ausrüsten, Truppen begleiten, Nebenaufträge in Buchten, Festung versenken | 1 bis 16 | nein | `/g/breitseite/` |
+| [Breitseite](src/games/breitseite/README.md) | Seeschlacht in zwei bis vier Teams oder gemeinsam gegen die See: Schiff ausrüsten, Truppen begleiten, Nebenaufträge in Buchten, Festung versenken | 1 bis 16 | nein | `/g/breitseite/` |
 | [Glutwacht](src/games/glutwacht/README.md) | Gemeinsam überleben: Wildnis erkunden, Feuer hüten, Raubtiere abwehren | 1 bis 8 | ja | `/g/glutwacht/` |
 | [Nashornalarm](src/games/nashornalarm/README.md) | Gemeinsam einmauern: Gold und Holz holen, Burg ausbauen, Nashornherden überstehen | 1 bis 8 | nein | `/g/nashornalarm/` |
 | [Alte Mauern](src/games/alte-mauern/README.md) | Turmverteidigung in acht Ruinen, vier Landschaften mit eigenen Gegnern | 1 bis 8 | nein | `/g/alte-mauern/` |
-| [Turbo Kartel](src/games/turbo-kartel/README.md) | Rennen mit Gleitern und Roadstern, 7 Strecken | 1 bis 10 | ja | `/g/turbo-kartel/` |
+| [Turbo Kartel](src/games/turbo-kartel/README.md) | Rennen mit offenen Rennwagen, 8 Strecken | 1 bis 10 | ja | `/g/turbo-kartel/` |
 | [Asphaltfieber](src/games/asphaltfieber/README.md) | Autorennen mit 3D-Bild auf jedem Handy, der Fernseher zeigt das vordere Feld von oben, 3 Strecken | 1 bis 8 | nein | `/g/asphaltfieber/` |
 | [Kistenkracher](src/games/kistenkracher/README.md) | Bomben legen im Labyrinth, Kisten sprengen und schieben | 1 bis 8 | nein | `/g/kistenkracher/` |
 | [Querschläger](src/games/querschlaeger/README.md) | Panzer in zwei Teams, Geschosse prallen ab, 5 Karten | 1 bis 8 | nein | `/g/querschlaeger/` |
 | [Malen und Raten](src/games/malen-raten/README.md) | Einer malt, die anderen tippen das Wort | 2 bis 12 | nein | `/g/malen-raten/` |
 | [Zappelbude](src/games/zappelbude/README.md) | Tanzen mit dem Handy in der Hand, auch zu eigener Musik | 1 bis 8 | ja | `/g/zappelbude/` |
-| [Fingerfarben](src/games/fingerfarben/README.md) | Für Kinder: mit allen Fingern malen und ausmalen, auf mehreren Tablets, mit Kindersicherung | ab 1 | nein | `/g/fingerfarben/` |
+| [Fingerfarben](src/games/fingerfarben/README.md) | Für Kinder: mit allen Fingern malen und ausmalen, auf mehreren Tablets, mit Kindersicherung. Dazu eine [eigene iPad-App](src/games/fingerfarben/ios/README.md) ohne Server | ab 1 | nein | `/g/fingerfarben/` |
 | Orb Rush | 60 Sekunden Orbs sammeln | ab 1 | ja | `/tv` und `/pad` |
 
 In Breitseite, Nashornalarm, Alte Mauern, Asphaltfieber, Kistenkracher und Querschläger füllen Computer die freien Plätze. Wer zuerst da ist, stellt Karte, Stärke und Regeln ein und startet.
@@ -46,42 +49,33 @@ In Breitseite, Nashornalarm, Alte Mauern, Asphaltfieber, Kistenkracher und Quers
 
 **Präsentation (GitHub Pages):** https://ThisIsNoJoke.github.io/gameathome/ (leitet auf die Offline-Folien unter `slides/` weiter; direkt: https://ThisIsNoJoke.github.io/gameathome/slides/)
 
-+-----------------------------------+
-|      Host-Smartphone (Android)    |
-|  Bun 1.5 Server (HTTP + WS)       |
-|  - Room-Manager & Match-State     |
-|  - Authoritative Tick-Loop        |
-|  - Statische Auslieferung (/tv,   |
-|    /pad)                          |
-+-----------------+-----------------+
-                  |  LAN / Hotspot (WS + JSON/Binary)
-        +---------+---------+
-        |                   |
-+-------v-------+   +-------v-------+
-| Browser-TV /  |   | Smartphone-   |
-| Desktop-Screen|   | Controller(s) |
-| - Arena/Canvas|   | - D-Pad/Stick |
-| - QR / Code   |   | - Buttons/    |
-| - Scoreboard  |   |   Haptik      |
-+---------------+   +---------------+
+## Aufbau
 
-gameathome/
-├── README.md
-├── package.json
-├── bunfig.toml
-├── src/
-│   ├── server.ts            # Bun.serve(), WS-Upgrade, Room-Registry, Tick-Loop, Static
-│   ├── game/
-│   │   ├── engine.ts        # Authoritative Logik, Kollisionen, Input-Queue
-│   │   └── rooms.ts         # Lobby, Reconnect-Grace, Host-Bindung
-│   └── protocol/
-│       └── messages.ts      # Shared Types / Parsing / Encoding
-├── public/
-│   ├── tv/                  # Browser-Bildschirm (Canvas, QR, Scoreboard)
-│   └── pad/                 # Smartphone-Controller (Joystick, ACTION, Haptik, Ping)
-├── slides/                  # Reveal.js-Präsentation für Nicht-Techniker:innen (offline)
-├── index.html               # GitHub-Pages-Einstieg -> slides/
-└── .nojekyll                # Verhindert Jekyll-Filterung der Slides-Assets
+```
+Host-Handy: Bun-Server (HTTP und WebSockets), rechnet alle Spiele
+      │  WLAN oder Hotspot, kein Internet nötig
+      ├── Fernseher oder Laptop: Startseite mit QR-Code, danach das Spielfeld
+      └── Handys: Abstimmung, Steuerung, bei vielen Spielen auch das Bild
+```
+
+```
+src/
+├── server.ts          Einstieg: HTTP, WebSockets, Orb Rush
+├── net.ts             Adressen im WLAN und Hotspot
+├── party/             die Runde: Beitritt, Abstimmung, zurück zur Auswahl
+├── games/             types.ts, registry.ts, host.ts und ein Ordner je Spiel (server.ts, client/, README.md)
+├── kit/               Baukasten für Breitseite, Kistenkracher und Querschläger
+└── game/, protocol/   Orb Rush
+public/
+├── start/             Startseite, /join und party.js (steckt in jeder Spielseite)
+├── games/<id>/        Seite, Stil und gebautes app.js je Spiel
+└── tv/, pad/          Orb Rush
+scripts/               Clients bauen, Leistung messen
+tests/                 bun test
+slides/                Präsentation, offline
+```
+
+Der Server rechnet, die Geräte zeigen an und schicken Eingaben. Wie ein Spiel aufgebaut ist und eingebunden wird, steht in [AGENTS.md](AGENTS.md).
 
 ## GitHub Pages
 
@@ -89,26 +83,6 @@ Die Folien werden direkt aus `main` (Wurzelverzeichnis) veröffentlicht:
 https://ThisIsNoJoke.github.io/gameathome/slides/
 
 Lokal offline ansehen: `cd slides && ./serve.sh` → http://localhost:8081 (siehe `slides/README.md`).
-
-Features
-Kern-Features (MVP)
-• Zero-Install-Controller: Spieler öffnen /join im mobilen Browser ohne App-Download.
-• QR-Join: Ein Link für alle (http://<phone-ip>:<port>/join), ohne Raumcodes.
-• Server-autoritärer Tick-Loop: Feste Update-Frequenz (z. B. 20–30 Hz) mit Input-Queue, damit Cheating/Desync minimiert wird.
-• Rollen-Trennung: Eindeutige Zuordnung von screen-Sockets (Anzeige) und controller-Sockets (Eingabe) pro Room.
-• Reconnect & Session-Resume: Kurzzeitiges Halten des Spieler-Slots bei WLAN-Wechsel oder Display-Lock.
-• Kompaktes Binärprotokoll: Uint8Array/DataView für Bewegungsvektoren und Button-Masks statt JSON bei vielen Spielern.
-• Latenz- & Jitter-Anzeige: Ping-Messung im Controller und Frame-Time-Warnung auf dem Host.
-• Lokale Persistenz: Highscores/Stats optional in SQLite (bun:sqlite) oder im Speicher für schnelle Sessions.
-• Hotspot-Fallback: Betrieb komplett offline im mobilen Hotspot ohne Router.
-
-## Spiel: Orb Rush (fertig spielbar)
-
-- **Ziel:** In 60 Sekunden möglichst viele goldene Orbs sammeln (Berührung = +1 Punkt).
-- **ACTION / STOSS** (2,5 s Abklingzeit): sammelt alle Orbs im Umkreis von 100 px ein, stößt andere Spieler zurück und klaut bei einem Treffer 1 Punkt vom Gegner.
-- **Ablauf:** Erster Controller startet automatisch den 3-Sekunden-Countdown der Runde 1. Nach Ablauf der Zeit zeigt der TV den Sieger; mit **„Neue Runde starten"** geht's direkt weiter (Punkte zurückgesetzt, Spieler bleiben im Raum).
-- **TV-Fokus:** Während Countdown/Runde blendet der TV QR, Regeln und Seitenleiste aus und stellt die Arena großflächig in den Vordergrund (nur kompakter Timer + Scoreboard als Overlay). In Lobby und nach Rundenende erscheint die Übersicht automatisch wieder; manuell per **„Fokus (F)"** oder Taste `F` umschaltbar.
-- **Bedienung:** TV-Browser = Bildschirm (`/tv`), Handy = Controller (`/pad`), Joystick zum Bewegen, STOSS-Button für die Welle.
 
 ## Starten (Termux / Android)
 
@@ -147,15 +121,7 @@ ssh -o StrictHostKeyChecking=accept-new -p 443 -R0:127.0.0.1:3000 a.pinggy.io
 ```
 Die ausgegebene `https://...`-URL auf beiden Handys öffnen; der QR übernimmt den Tunnel-Host automatisch (kostenlos, 60 min pro Tunnel).
 
-## Aktuell implementiert
+## Orb Rush
 
-- **Orb Rush** als vollständiges Spiel: Orbs, Stoßwelle mit Cooldown & Punktediebstahl, 60-Sekunden-Runden, Countdown, Siegerermittlung, Neue-Runde-Button
-- Authoritativer 20-Hz-Tick, Input-Queue (neuestes Input pro Tick), Spieler- und Orb-Kollisionen
-- Räume, Reconnect-Grace (15 s) inkl. Session-Resume über `?id=`, leere Räume verfallen nach 60 s
-- TV-Canvas mit Interpolation, Timer, Scoreboard, offline QR-Code (LAN-IP automatisch über `/api/info`)
-- Touch-Controller mit Joystick, STOSS-Button + Cooldown-Anzeige, Haptik, Ping-Anzeige und Wake-Lock
-- Ping/Pong und `start_round` über WS
-
-Noch offen (aus der Feature-Liste): binäres Protokoll, SQLite-Persistenz, weitere Spielmodi.
-
-    
+Das erste Spiel hier, eigenständig und einfach gehalten: In 60 Sekunden möglichst viele goldene Orbs sammeln, jede Berührung zählt einen Punkt. STOSS (alle 2,5 Sekunden) sammelt alles im Umkreis ein, schubst andere weg und klaut bei einem Treffer einen Punkt.
+Das erste Handy startet die Runde, danach geht es am Fernseher mit „Neue Runde starten“ weiter. Taste `F` schaltet dort zwischen Arena und Übersicht um.

@@ -1,7 +1,7 @@
 // tests/breitseite-see.test.ts — Karten mit eigener Regel und das gemeinsame Spiel gegen die See
 import { expect, test } from "bun:test";
 import { Helm } from "../src/games/breitseite/client/helm";
-import { BOMBER, BRANDER, DIVED, EDDY, ERUPTION, GHOST, INCOME, LEVIATHAN, MENDER, REFREEZE, SWIRL_GOLD, TICK_RATE, TIDE_REST, TIDE_RUN, TOWER, TOWER_LEVELS, towerStats, TREASURE, TROOPS } from "../src/games/breitseite/defs";
+import { BOMBER, BRANDER, DIVED, DRIFT, EDDY, ERUPTION, GHOST, INCOME, LAVA, LEVIATHAN, MENDER, REFREEZE, SWIRL_GOLD, TICK_RATE, TIDE_REST, TIDE_RUN, TOWER, TOWER_LEVELS, towerStats, TREASURE, TROOPS } from "../src/games/breitseite/defs";
 import { Breitseite, RAIDERS, type Boat, type Snap } from "../src/games/breitseite/engine";
 import { laneAt, MAPS, siege, siegeStart } from "../src/games/breitseite/maps";
 import { wire } from "../src/games/breitseite/pack";
@@ -116,7 +116,7 @@ test("Packeis: Schollen versperren den Weg, brechen unter Beschuss und frieren n
 
 test("Packeis: Zwischen Eis und Insel kommt niemand durch, und niemand landet auf der Insel", () => {
   const g = duel("packeis"), h = lead(g); h.slots = [];
-  for (const q of g.ice) for (const side of [-1, 1]) for (const slant of [-0.9, -0.5, 0, 0.5, 0.9]) {
+  for (const q of g.ice.filter((q) => q.row === undefined)) for (const side of [-1, 1]) for (const slant of [-0.9, -0.5, 0, 0.5, 0.9]) {
     const flat = Math.abs(q.y - g.map.h / 2) < 1, go = flat ? { x: -side, y: slant } : { x: slant, y: -side }, from = flat ? { x: q.x + side * (q.r + 1.5), y: q.y } : { x: q.x, y: q.y + side * (q.r + 1.5) };
     Object.assign(h, { ...from, speed: 0, dir: Math.atan2(go.y, go.x) }); g.input(0, go); g.heroes[1].slots = [];
     for (let i = 0; i < 4 * TICK_RATE; i++) { g.boats = []; h.hp = h.max; g.step(); for (const o of g.map.isles) expect(Math.hypot(h.x - o.x, h.y - o.y)).toBeGreaterThan(o.r); if (Math.hypot(h.x - q.x, h.y - q.y) > q.r + 3.5) break; expect((flat ? h.x - q.x : h.y - q.y) * side).toBeGreaterThan(-0.5); }
@@ -149,8 +149,8 @@ test("Nebelbank: von Weitem nicht zu sehen, aus der Nähe schon, und wer schieß
 
 test("Vulkan: Ausbruch mit Vorwarnung, auf beiden Seiten gleich, trifft Schiffe und Truppen", () => {
   const g = duel("vulkan"), h = lead(g);
-  run(g, ERUPTION.first - g.time + 0.1);
-  const glut = events(g).filter((e) => e[0] === "glut");
+  run(g, ERUPTION.first - g.time - 0.1); events(g); run(g, 0.25);
+  const all = events(g), glut = all.slice(all.findIndex((e) => e[0] === "fire")).filter((e) => e[0] === "glut").slice(0, ERUPTION.pairs * 2);
   expect(glut.length).toBe(ERUPTION.pairs * 2); expect(Math.min(...glut.map((e) => Number(e[3])))).toBeGreaterThanOrEqual(ERUPTION.warn - 0.1);
   for (const e of glut) expect(glut.some((o) => Math.abs(Number(o[1]) + Number(e[1]) - g.map.w) < 0.02 && o[2] === e[2])).toBe(true);
   h.slots = []; const [, x, y] = glut[0] as number[];
@@ -158,6 +158,49 @@ test("Vulkan: Ausbruch mit Vorwarnung, auf beiden Seiten gleich, trifft Schiffe 
   expect(h.hp).toBe(600); Object.assign(h, { x, y }); let least = 600;
   for (let i = 0; i < 2 * TICK_RATE; i++) { g.boats = []; h.x = x; h.y = y; g.step(); least = Math.min(least, h.hp); }
   expect(least).toBeLessThan(600 - ERUPTION.damage * 0.9);
+});
+
+test("Vulkan: Spuckt auch zwischen den Ausbrüchen, und die Lava brennt weiter, bis sie erstarrt", () => {
+  const g = duel("vulkan"), h = lead(g); h.slots = []; g.heroes[1].slots = [];
+  while (!g.lava.length) { g.boats = []; g.step(); }
+  expect(g.time).toBeLessThan(ERUPTION.first);
+  const q = g.lava[0]; expect(g.map.isles.every((o) => Math.hypot(o.x - q.x, o.y - q.y) > o.r)).toBe(true);
+  const stay = (s: number) => { for (let i = 0; i < s * TICK_RATE; i++) { g.boats = []; Object.assign(h, { x: q.x, y: q.y, speed: 0 }); g.step(); } };
+  Object.assign(h, { hp: 9000, max: 9000 }); stay(2);
+  expect(9000 - h.hp).toBeGreaterThan(LAVA.burn * 1.9); expect(9000 - h.hp).toBeLessThan(LAVA.burn * 2.5);
+  Object.assign(h, { x: 10, y: 32 }); while (g.lava.includes(q)) { g.boats = []; g.step(); }
+  g.lava = []; g.bombs = []; h.hp = 5000; stay(1); expect(h.hp).toBeGreaterThanOrEqual(5000);
+});
+
+/** Wartet auf den ersten Riegel. Truppen gibt es dabei keine, die Schiffe liegen am Rand */
+const barrier = (g: Breitseite) => { while (!g.ice.some((q) => q.row !== undefined && q.hp > 0)) { g.boats = []; g.step(); } return g.ice.filter((q) => q.row !== undefined && q.hp > 0); };
+test("Packeis: Treibeis sperrt eine Fahrrinne von Ufer zu Ufer, auf beiden Seiten gleich, und taut wieder", () => {
+  const g = duel("packeis"); lead(g); expect((g.snapshot() as Snap).i!.length).toBe(g.ice.length);
+  const from = g.time; expect(from).toBeLessThan(DRIFT.first); const row = barrier(g), seen = new Set([row[0].row]);
+  expect(g.time).toBeCloseTo(DRIFT.first + DRIFT.warn, 0); expect(events(g).filter((e) => e[0] === "drift").length).toBe(row.length);
+  for (const q of row) expect(row.some((o) => Math.abs(o.x + q.x - g.map.w) < 0.01 && Math.abs(o.y - q.y) < 0.01)).toBe(true);
+  const sea = new Sea(g.map), rows = [...new Set(g.map.ice.flatMap((q) => q.row ?? []))]; expect(rows.length).toBe(8);
+  for (const r of rows) for (const hull of [0, 1, 7]) { // überall gesperrt, auch für das schmalste Schiff
+    sea.solid = g.map.ice.map((q) => q.row === undefined || q.row === r); const x = g.map.ice.find((q) => q.row === r)!.x;
+    for (let y = 1; y < g.map.h / 2 - 8.5; y += 0.25) { const u = { x: x - 4.5, y: r % 2 ? g.map.h - y : y, r: hullRadius(hull) }; for (let i = 0; i < 200; i++) { u.x += 0.1; sea.clear(u, () => true); } if (u.x > x + 1.5) throw new Error(`Lücke im Riegel ${r} bei ${y}`); }
+  }
+  for (const t of g.map.towers) for (const q of g.map.ice) expect(Math.hypot(t.x - q.x, t.y - q.y)).toBeGreaterThan(q.r + TOWER.r);
+  while (row.some((q) => q.hp > 0)) { g.boats = []; g.step(); } expect(g.time).toBeLessThan(DRIFT.first + DRIFT.warn + DRIFT.lasts + 0.2);
+  for (let i = 0; i < 200 * TICK_RATE; i++) { g.boats = []; g.step(); for (const q of g.ice) if (q.row !== undefined && q.hp > 0) seen.add(q.row); } expect(seen.size).toBeGreaterThan(4);
+});
+
+test("Packeis: Truppen schießen sich durch das Treibeis frei, und niemand friert darin ein", () => {
+  for (const mode of ["team", "see"]) {
+    const g = mode === "see" ? coop([0], "packeis") : duel("packeis"), stuck = new Map<number, number>(); let cracked = 0;
+    for (const h of g.heroes) h.slots = [];
+    for (let i = 0; i < 240 * TICK_RATE && !g.over; i++) {
+      for (const h of g.heroes) Object.assign(h, { x: 4, y: g.map.h / 2 - 8, hp: h.max, speed: 0 });
+      g.step();
+      if (i % 20 === 0) cracked += events(g).filter((e) => e[0] === "crack").length;
+      for (const q of g.ice) for (const b of g.boats) if (q.hp > 0 && Math.hypot(q.x - b.x, q.y - b.y) < q.r) stuck.set(b.id, (stuck.get(b.id) ?? 0) + 1);
+    }
+    expect(cracked).toBeGreaterThan(5); expect(Math.max(0, ...stuck.values())).toBeLessThan(TICK_RATE);
+  }
 });
 
 /** Wie weit das Bild am Handy von der Bahn des Servers abweicht, mit 60 ms je Weg */

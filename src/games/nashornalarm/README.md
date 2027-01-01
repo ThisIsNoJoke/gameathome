@@ -6,7 +6,7 @@ Bis zu 8 Leute (oder Computer) gegen immer größere Nashornherden. Gewonnen hat
 - **Nashörner:** Kalb, Nashorn, Rammbock (nimmt Anlauf auf Mauern), Panzerbulle, Koloss, Urhorn. Große passen nicht durch eine Lücke von einem Feld.
 - **Rohstoffe:** Gold aus Adern, Holz aus Bäumen. Goldmine und Sägewerk holen es von selbst, von Hand geht es auch. Verschenken geht immer, Tauschen mit Werkstatt.
 - **Gefangen:** Wer keine Herzen mehr hat, sitzt in der Suhle. Freunde befreien ihn am Rettungskreis, sonst tippt man sich langsam selbst frei. Jede Gefangennahme kostet ein gemeinsames Leben.
-  Ab drei Spielern ist Schluss, wenn alle zugleich sitzen.
+  Ab drei Spielern ist auch Schluss, wenn alle zugleich sitzen, außer auf „gemütlich“.
 - **Einstellungen:** drei Gegenden (jede Runde neu gewürfelt), drei Stärken, 8, 12 oder 18 Herden.
 
 **Steuerung:** laufen mit dem Stick links oder auf den Boden tippen, „Bauen“ öffnet die Gebäude, Mauern zieht man als Linie. Gebäude antippen zum Ausbauen.

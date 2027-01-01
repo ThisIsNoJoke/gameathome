@@ -1,7 +1,7 @@
 // src/games/breitseite/engine.ts — Spielregeln, ohne Browser und Netzwerk lauffähig
 import { driver, type Match, type Seat, type Settings } from "../../kit/rooms";
 import { captain, type Mind } from "./bots";
-import { ABILITIES, BAY, BEACON, BEAST, BOMBER, BOON, BRANDER, CARGO, CARGO_TIME, DIVED, DOCK, EDDY, ERUPTION, FOG_LOUD, FOG_SIGHT, GEAR, gearPrice, gearStats, gearValue, HARBOR, HULL_REPAIR, hullOpen, HULLS, hullPrice, type Gun, GHOST, ICE_HP, INCOME, isBig, KRAKEN, LANE_MAX, LEVIATHAN, MAX_LEVEL, MENDER, NEST, PIRATE, QUEST_FIRST, QUEST_PAUSE, QUEST_STAYS, QUESTS, REFREEZE, START_GOLD, SWIRL_GOLD, TICK_RATE, TIDE_REST, TIDE_RUN, TOWER, TOWER_LEVELS, towerStats, TREASURE, TROOP_GROWTH, TROOPS, WAVE_EVERY, waveSize } from "./defs";
+import { ABILITIES, BAY, BEACON, BEAST, BOMBER, BOON, BRANDER, CARGO, CARGO_TIME, DIVED, DOCK, DRIFT, EDDY, ERUPTION, FOG_LOUD, FOG_SIGHT, GEAR, gearPrice, gearStats, gearValue, HARBOR, HULL_REPAIR, hullOpen, HULLS, hullPrice, type Gun, GHOST, ICE_HP, INCOME, isBig, KRAKEN, LANE_MAX, LAVA, LEVIATHAN, MAX_LEVEL, MENDER, NEST, PIRATE, QUEST_FIRST, QUEST_PAUSE, QUEST_STAYS, QUESTS, REFREEZE, START_GOLD, SPIT, SWIRL_GOLD, TICK_RATE, TIDE_REST, TIDE_RUN, TOWER, TOWER_LEVELS, towerStats, TREASURE, TROOP_GROWTH, TROOPS, WAVE_EVERY, waveSize } from "./defs";
 import { FINE, TURN, type BoatRow } from "./pack";
 import { hullRadius, nudge, Sea, steer, topSpeed } from "./sail";
 import { laneAt, laneGap, laneProgress, MAPS, siege, siegeStart, type SeaMap } from "./maps";
@@ -13,8 +13,8 @@ const PATIENCE = 18;
 /** Schaden je Sekunde beim Rammstoß */
 const RAM = 420;
 const NEAR = 10; // Mitverdienen in diesem Umkreis
-/** Kennungen: Heldenschiffe 0 bis 15, Festungen ab 20, Türme ab 30, Eisschollen ab 70, Truppen ab 100 */
-export const HARBOR_ID = 20, TOWER_ID = 30, ICE_ID = 70, TROOP_ID = 100;
+/** Kennungen: Heldenschiffe 0 bis 15, Festungen ab 20, Türme ab 30, Eisschollen ab 70, Truppen ab 200 */
+export const HARBOR_ID = 20, TOWER_ID = 30, ICE_ID = 70, TROOP_ID = 200;
 /** Geschossarten nach den Waffen aus GEAR */
 export const BALL = 20, SHELL = 21, FORT = 22;
 /** Team der Piraten und Kraken */
@@ -83,10 +83,15 @@ export class Breitseite implements Match {
   private rows: BoatRow[] = [];
   /** Gemeinsam gegen die See: plant die Wellen. null = Teams gegeneinander */
   readonly tide: Tide | null;
-  readonly ice: (Unit & { back: number })[];
+  /** back: friert zu dieser Zeit (wieder) zu. row und till nur beim Treibeis: Nummer des Riegels, zu dieser Zeit ist er wieder weg */
+  readonly ice: (Unit & { back: number; row?: number; till: number })[];
+  private nextDrift = DRIFT.first;
   /** Glut, die gerade auf diese Stellen zufliegt */
   bombs: { x: number; y: number; at: number }[] = [];
+  /** Lava, die auf dem Wasser brennt */
+  lava: { x: number; y: number; till: number }[] = [];
   private nextFire = ERUPTION.first;
+  private nextSpit = SPIT.first;
   private nextPrize = SWIRL_GOLD.first;
   /** kind: 0 = Gold, 1 = Reparatur, 2 = Strudelgold */
   loot: { id: number; x: number; y: number; kind: number; /** Versinkt zu dieser Zeit mit seinem Strudel */ till?: number }[] = [];
@@ -117,7 +122,7 @@ export class Breitseite implements Match {
     this.map = together ? siege(map) : map;
     this.boon = Array.from({ length: sides }, () => 0); this.out = this.boon.map(() => false);
     this.sea = new Sea(this.map);
-    this.ice = this.map.ice.map((q, k) => ({ id: ICE_ID + k, team: WILD, x: q.x, y: q.y, r: q.r, hp: ICE_HP, max: ICE_HP, reload: 0, slow: 0, back: 0 }));
+    this.ice = this.map.ice.map((q, k) => ({ id: ICE_ID + k, team: WILD, x: q.x, y: q.y, r: q.r, hp: q.row === undefined ? ICE_HP : 0, max: ICE_HP, reload: 0, slow: 0, back: q.row === undefined ? 0 : Infinity, row: q.row, till: Infinity }));
     this.crew = Math.max(...this.map.harbors.map((_, t) => seats.filter((s) => s.team === t).length));
     // Gleichwertige Buchten bekommen dieselbe Reihenfolge, damit kein Team Glück braucht
     this.quests = this.map.rows.map((row) => { return { kind: -1, round: row, at: QUEST_FIRST + row * 9, until: 0, team: -1, progress: 0, carrier: -1, target: -1 }; });
@@ -282,7 +287,8 @@ export class Breitseite implements Match {
     if (!this.alive(u) || this.over || u.team === team) return;
     if (u.id >= ICE_ID && u.id < TROOP_ID) {
       if ((u.hp -= damage) > 0) return;
-      u.hp = 0; this.sea.solid[u.id - ICE_ID] = false; (u as Breitseite["ice"][number]).back = this.time + REFREEZE;
+      const q = u as Breitseite["ice"][number];
+      u.hp = 0; this.sea.solid[u.id - ICE_ID] = false; q.back = q.row === undefined ? this.time + REFREEZE : Infinity;
       this.events.push(["crack", u.id - ICE_ID]);
       return;
     }
@@ -429,6 +435,12 @@ export class Breitseite implements Match {
     this.loot = this.loot.filter((l) => l.id >= 0);
   }
 
+  /** Eis, das diesem Boot in der Fahrrinne den Weg versperrt: Wer gerade keinen Gegner hat, schießt sich frei */
+  private blocked(b: Boat): Unit | null {
+    if (!this.ice.length || b.kind === DIVED) return null;
+    const p = this.lanePoint(b.team, b.lane, this.progress(b.team, b.lane, b) + (b.flees ? -3 : 3)), near = this.ice.filter((q) => q.hp > 0 && dist(b, q) - q.r < b.r + 1.2 && (p.x - b.x) * (q.x - b.x) + (p.y - b.y) * (q.y - b.y) > 0);
+    return near.sort((q, o) => dist(q, p) - dist(o, p))[0] ?? null;
+  }
   private strength(): number { return this.tide ? this.tide.strength() : 1 + Math.max(0, this.time) / 60 * TROOP_GROWTH; }
   private boat(b: Boat): void {
     if (b.team === WILD) return this.wild(b);
@@ -440,6 +452,7 @@ export class Breitseite implements Match {
     let t = b.think > 0 ? this.unit(b.aim) : null;
     if (!t || !this.alive(t) || dist(b, t) - t.r > type.range) {
       t = this.nearest(b, type.range, (u) => (u.id < HARBOR_ID ? 1.3 : u.id < TROOP_ID && (b.kind === 2 || b.kind === BOMBER) ? 0.5 : 1));
+      t ??= this.blocked(b);
       b.aim = t?.id ?? -1; b.think = 0.5;
     }
     b.s = this.progress(b.team, b.lane, b);
@@ -483,7 +496,7 @@ export class Breitseite implements Match {
     const type = TROOPS[b.kind];
     b.hp = 0;
     this.events.push(["boom", round(b.x), round(b.y)]);
-    for (const u of [...this.foes(b.team)]) if (dist(u, b) - u.r < 2.2) this.hurt(u, type.damage * this.strength() * (u.id < HARBOR_ID ? 0.8 : u.id < TROOP_ID ? type.siege : 1), b.team, -1);
+    for (const u of [...this.foes(b.team), ...this.ice]) if (dist(u, b) - u.r < 2.2) this.hurt(u, type.damage * this.strength() * (u.id < HARBOR_ID ? 0.8 : u.id < TROOP_ID ? type.siege : 1), b.team, -1);
   }
   private mend(b: Boat): void {
     if (b.reload > 0) return;
@@ -606,7 +619,7 @@ export class Breitseite implements Match {
     }
     if (this.time > q.until && !this.visitors(k, 11).length) this.closeBay(k, q);
   }
-  unit(id: number): Unit | null { return id < 0 ? null : id < HARBOR_ID ? this.heroes[id] ?? null : id < TOWER_ID ? this.harbors[id - HARBOR_ID] : id < TROOP_ID ? this.towers[id - TOWER_ID] ?? null : this.boats.find((b) => b.id === id) ?? null; }
+  unit(id: number): Unit | null { return id < 0 ? null : id < HARBOR_ID ? this.heroes[id] ?? null : id < TOWER_ID ? this.harbors[id - HARBOR_ID] : id >= ICE_ID && id < TROOP_ID ? this.ice[id - ICE_ID] ?? null : id < TROOP_ID ? this.towers[id - TOWER_ID] ?? null : this.boats.find((b) => b.id === id) ?? null; }
 
   private fort(f: Fort, d: typeof TOWER): void {
     f.reload -= DT;
@@ -668,10 +681,20 @@ export class Breitseite implements Match {
     this.whirls = this.whirls.filter((q) => this.time < q.till);
     this.sea.eddies = this.whirls.map((q) => ({ x: q.x, y: q.y, r: round(EDDY.r * Math.min(1, (this.time - q.from) / EDDY.grow, (q.till - this.time) / 1.5), 10) }));
     this.loot = this.loot.filter((l) => !l.till || this.time < l.till);
+    // Treibeis: ein Riegel quer über eine zufällige Fahrrinne, nie zweimal hintereinander derselbe
+    if (this.time >= this.nextDrift && this.ice.some((q) => q.row !== undefined)) {
+      this.nextDrift += DRIFT.every;
+      const rows = [...new Set(this.ice.flatMap((q) => (q.row === undefined || q.hp > 0 || q.back < Infinity ? [] : [q.row])))], row = rows[Math.floor(this.random() * rows.length)];
+      this.ice.forEach((q, k) => { if (q.row !== row) return; q.back = this.time + DRIFT.warn; q.till = q.back + DRIFT.lasts; this.events.push(["drift", k, DRIFT.warn]); });
+    }
     // Wieder zufrieren, aber nie über einem Schiff
     this.ice.forEach((q, k) => {
+      if (q.row !== undefined) {
+        if (q.hp > 0 && this.time >= q.till) return this.hurt(q, q.hp, -1, -1); // taut und zerbricht von selbst
+        if (this.time > q.back + DRIFT.tries) q.back = Infinity;
+      }
       if (q.hp > 0 || this.time < q.back || [...this.heroes.filter((h) => h.alive), ...this.boats].some((u) => dist(u, q) < q.r + u.r + 0.5)) return;
-      q.hp = q.max = ICE_HP * (1 + this.time / 240); this.sea.solid[k] = true;
+      q.hp = q.max = (q.row === undefined ? ICE_HP : DRIFT.hp) * (1 + this.time / 240); this.sea.solid[k] = true;
     });
     if (this.map.craters.length && this.time >= this.nextFire) {
       this.nextFire += ERUPTION.every;
@@ -680,11 +703,31 @@ export class Breitseite implements Match {
       // Immer paarweise gespiegelt, damit es beide Seiten gleich trifft
       for (let k = 0; k < ERUPTION.pairs; k++) {
         const p = laneAt(l, l.length * (0.5 - 0.3 * ((k + this.random()) / ERUPTION.pairs))), x = p.x + (this.random() - 0.5) * 3, y = p.y + (this.random() - 0.5) * 4, wait = ERUPTION.warn + k * 0.3;
-        for (const u of [x, this.map.w - x]) { this.bombs.push({ x: u, y, at: this.time + wait }); this.events.push(["glut", round(u), round(y), round(wait)]); }
+        this.ember(x, y, wait);
+      }
+    }
+    // Dazwischen spuckt er einzelne Brocken aufs Wasser ringsum
+    if (this.map.craters.length && this.time >= this.nextSpit) {
+      this.nextSpit += SPIT.every;
+      const q = this.map.craters[0];
+      for (let n = 0; n < 12; n++) {
+        const a = this.random() * Math.PI * 2, d = SPIT.near + this.random() * (SPIT.far - SPIT.near), x = q.x + Math.cos(a) * d, y = q.y + Math.sin(a) * d;
+        if (x < 3 || y < 2 || x > this.map.w - 3 || y > this.map.h - 2 || this.map.isles.some((o) => dist(o, { x, y }) < o.r + 1)) continue;
+        this.ember(x, y, ERUPTION.warn); break;
       }
     }
     for (const q of this.bombs) if (this.time >= q.at) for (const u of [...this.heroes, ...this.boats]) if (u.hp > 0 && u.team !== WILD && dist(u, q) - u.r < ERUPTION.r) this.hurt(u, ERUPTION.damage * (1 + this.time / 400), WILD, -1);
+    for (const q of this.bombs) if (this.time >= q.at) this.lava.push({ x: q.x, y: q.y, till: this.time + LAVA.lasts });
     this.bombs = this.bombs.filter((q) => this.time < q.at);
+    this.lava = this.lava.filter((q) => this.time < q.till);
+    // Wer in zwei Lachen zugleich liegt, brennt trotzdem nur einmal
+    if (this.lava.length) for (const u of [...this.heroes, ...this.boats]) if (u.hp > 0 && u.team !== WILD && this.lava.some((q) => dist(u, q) - u.r * 0.5 < LAVA.r)) this.hurt(u, LAVA.burn * (1 + this.time / 400) * DT, WILD, -1);
+  }
+  /** Ein Brocken Lava fliegt auf diese Stelle und auf ihr Spiegelbild zu */
+  private ember(x: number, y: number, wait: number): void {
+    const half = this.map.w / 2;
+    x = half - Math.max(ERUPTION.r, Math.abs(half - x)); // in der Kartenmitte sollen sich die beiden nicht überdecken
+    for (const u of [x, this.map.w - x]) { this.bombs.push({ x: u, y, at: this.time + wait }); this.events.push(["glut", round(u), round(y), round(wait)]); }
   }
 
   step(): void {

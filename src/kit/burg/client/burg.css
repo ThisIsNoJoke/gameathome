@@ -66,9 +66,11 @@
 /* Kein Platz für Ansage und Tipp zugleich: die Ansage geht vor */
 @media (orientation: landscape) and (max-height: 520px) {
   .b-build { width: min(100vw, 700px); }
+  .card.result h1 { font-size: 27px; }
   .b-toast { scale: .62; transform-origin: top; }
   body:has(.b-toast:not(.off)) .b-tip { visibility: hidden; }
   .b-grid { grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); }
   .b-grid button { min-height: 92px; }
   .b-grid canvas { max-width: 52px; }
 }
+body:has(.card.result) .b-toast { display: none; }

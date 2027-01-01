@@ -51,7 +51,7 @@ export class Panel<S extends Snap> {
   update(s: S): void {
     this.s = s;
     const v = this.v, you = v.you, game = v.game, defs = game.defs, play = you >= 0 && !s.over, info = game.info(s, v), have = s.r[you], grab = play ? game.grab?.(s, v) ?? null : null;
-    this.el(".b-top").hidden = false;
+    this.el(".b-top").hidden = s.over; if (s.over) this.el(".b-toast").classList.add("off");
     if (this.set(".b-top", (have ? `<button class="chip" data-b="goods" aria-label="Vorräte: tauschen und verschenken">${have.map((n, i) => `<span class="good">${ICON[i]}${n}</span>`).join("")}</button>` : "") + `<div class="chip"><span><b>${esc(info.title)}</b><small>${esc(info.text)}</small></span></div>` + (have ? `<div class="chip" aria-label="Herzen">${hearts(s.h[you][4])}</div>` : ""))) this.inset = Math.max(0, this.el(".b-top").offsetHeight - 42);
     this.el(".b-acts").hidden = !play || !!grab || v.placing >= 0 || !!this.open;
     const wait = you >= 0 ? s.h[you][8] : 0; this.set(".b-acts .run span", wait ? String(wait) : "Sprint"); this.el(".b-acts .run").classList.toggle("wait", wait > 0);

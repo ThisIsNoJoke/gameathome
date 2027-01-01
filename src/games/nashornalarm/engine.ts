@@ -20,6 +20,8 @@ export class Nashornalarm extends World {
   private due: { k: number; at: number }[] = [];
   private help = 0;
   private readonly taps: number[]; private readonly lastTap: number[];
+  /** Kurze Partie: Das Urhorn trifft auf eine halb fertige Burg und ist darum schwächer */
+  private get early(): number { return Math.min(1, 0.25 + this.herds / 16); }
   private boss = -1; private bossAt = 0;
   private fields = new Map<string, Field>();
 
@@ -54,8 +56,8 @@ export class Nashornalarm extends World {
     }
     while (this.due.length && this.due[0].at <= this.time && this.mobs.size < MOST_MOBS) this.release(this.due.shift()!.k);
     this.rescue();
-    // Zu dritt und mehr ist Schluss, wenn alle sitzen. Allein und zu zweit kann man sich noch selbst freitippen
-    if (this.lives < 0 || (this.heroes.length > 2 && this.heroes.every((h) => h.out))) this.end(false);
+    // Zu dritt und mehr ist Schluss, wenn alle sitzen. Allein, zu zweit und auf „gemütlich“ kann man sich noch selbst freitippen
+    if (this.lives < 0 || (!this.hard.mild && this.heroes.length > 2 && this.heroes.every((h) => h.out))) this.end(false);
     // Sieg: das Urhorn liegt, oder ihr habt bis zum Morgen durchgehalten
     else if (this.herd >= this.herds && !this.due.length && ((this.boss > 0 && !this.mobs.has(this.boss)) || this.next <= 0)) this.end(true);
   }
@@ -79,7 +81,7 @@ export class Nashornalarm extends World {
   }
   private release(k: number): void {
     const mid = this.land.w / 2, a = this.rnd() * 6.28, d = 1.5 + this.rnd() * (PIT - 2), grow = this.hard.grow ** (this.stage() - 1);
-    const m = this.spawn(k, mid + Math.cos(a) * d, mid + Math.sin(a) * d, this.hard.hp * FEW[Math.min(4, this.seats.length)] * grow * (k === URHORN ? 0.35 + this.seats.length * 0.22 : 1), 1.11 ** (this.stage() - 1), 1 + Math.min(0.2, this.herd * 0.012));
+    const m = this.spawn(k, mid + Math.cos(a) * d, mid + Math.sin(a) * d, this.hard.hp * FEW[Math.min(4, this.seats.length)] * grow * (k === URHORN ? (0.35 + this.seats.length * 0.22) * this.early : 1), 1.11 ** (this.stage() - 1) * (k === URHORN ? this.hard.boss * this.early : 1), 1 + Math.min(0.2, this.herd * 0.012));
     if (k === URHORN) { this.boss = m.id; this.bossAt = this.time; }
   }
   protected override slain(m: Mob, who: number): void {

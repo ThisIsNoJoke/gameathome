@@ -60,3 +60,12 @@ test("Kein Spiel baut eigene Raum-Links oder fragt nach einem Code", async () =>
   for (const f of files) if (/[?&]room=|Raumcode<|set\("room"|get\("room"\)/.test(await Bun.file(f).text())) bad.push(f);
   expect(bad).toEqual([]);
 });
+
+test("iPhone: Das Symbol auf dem Home-Bildschirm öffnet den persönlichen Link, nichts anderes", async () => {
+  const start = async (q: string) => (await (await fetch(`http://${base}/app.webmanifest${q}`)).json()).start_url;
+  expect(await start("?p=annaanna")).toBe("/join?p=annaanna");
+  for (const q of ["", "?p=kurz", "?p=https://woanders.example"]) expect(await start(q)).toBe("/join");
+  const html = await (await fetch(`http://${base}/join`)).text();
+  expect(html).toContain("apple-mobile-web-app-capable");
+  expect((await fetch(`http://${base}/start/icon.png`)).headers.get("content-type")).toBe("image/png");
+});

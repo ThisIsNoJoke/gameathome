@@ -41,10 +41,10 @@ export const KALB = 0, NASHORN = 1, RAMME = 2, PANZER = 3, KOLOSS = 4, URHORN = 
 
 /** Was Nashörner aushalten, je nach Zahl der Spieler. Zu dritt ist es am schwersten, sich zu helfen. Allein und zu zweit ist Gefangenschaft nicht gleich das Ende */
 export const FEW = [1, 1, 1.05, 0.86, 1];
-/** hp: Leben, grow: Zuwachs je Herde, count: Menge, lives: so oft darf jemand gefangen werden (je Spieler), first: Sekunden bis zur ersten Herde */
+/** hp: Leben, grow: Zuwachs je Herde, count: Menge, lives: so oft darf jemand gefangen werden (je Spieler), first: Sekunden bis zur ersten Herde, boss: Wucht des Urhorns, mild: verloren ist erst, wenn die Leben aus sind */
 export const HARD = {
-  leicht: { hp: 0.5, grow: 1.065, count: 0.48, lives: 4, first: 50 },
-  mittel: { hp: 0.82, grow: 1.11, count: 0.7, lives: 3, first: 42 },
-  schwer: { hp: 1, grow: 1.135, count: 0.84, lives: 2, first: 36 },
+  leicht: { hp: 0.5, grow: 1.065, count: 0.48, lives: 4, first: 50, boss: 0.55, mild: true },
+  mittel: { hp: 0.82, grow: 1.11, count: 0.7, lives: 3, first: 42, boss: 0.9, mild: false },
+  schwer: { hp: 1, grow: 1.135, count: 0.84, lives: 2, first: 36, boss: 1, mild: false },
 };
 export const PAUSE = 42, MOST_MOBS = 64, ESCAPE_TAPS = 45, RESCUE_SECONDS = 2;

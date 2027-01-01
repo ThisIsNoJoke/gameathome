@@ -70,6 +70,17 @@
       border-radius: 8px; padding: 10px 14px; font-size: .9rem; cursor: pointer;
     }
     .hint { text-align: center; font-size: .74rem; color: #778cae; }
+    /* Quer: Stick links, Stoß rechts, alles andere dazwischen */
+    @media (orientation: landscape) and (max-height: 480px) {
+      body { display: grid; grid-template: auto auto 1fr auto / auto minmax(0, 1fr) auto; gap: 8px 16px; padding-left: max(26px, env(safe-area-inset-left)); padding-right: max(14px, env(safe-area-inset-right)); }
+      main { display: contents; }
+      #stick { grid-area: 1 / 1 / -1 / 2; align-self: center; width: min(31vw, 60vh, 190px); }
+      #actionWrap { grid-area: 1 / 3 / -1 / 4; align-self: center; }
+      #action, #cooldownBar { width: min(25vw, 50vh, 150px); }
+      header, #phaseBar, footer { grid-column: 2; }
+      footer { grid-row: 4; }
+      .hint { display: none; }
+    }
   </style>
 </head>
 <body>
