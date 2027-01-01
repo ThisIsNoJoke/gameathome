@@ -72,8 +72,10 @@ function attempt(size: number, beacons: number, seed: number): GameMap | null {
   place("chest", Math.round(size / 9), 8);
 
   // Zugefrorene Seen
+  const lakes: { x: number; y: number }[] = [];
   for (let i = 0; i < beacons + 1; i++) {
     const a = spin + ((i + 0.5) / beacons) * Math.PI * 2 + rand() * 0.3, d = size * (0.17 + rand() * 0.22), lx = c + Math.cos(a) * d, ly = c + Math.sin(a) * d, r = 4 + rand() * 3;
+    lakes.push({ x: lx, y: ly });
     for (let y = 1; y < size - 1; y++) for (let x = 1; x < size - 1; x++) {
       if (Math.hypot(x - lx, y - ly) + (noise(x / 3, y / 3, seed + 5) - 0.5) * 3.5 < r && !sites.some((s) => Math.hypot(s.x - x - 0.5, s.y - y - 0.5) < 4)) terrain[at(x, y)] = 1;
     }
@@ -85,6 +87,7 @@ function attempt(size: number, beacons: number, seed: number): GameMap | null {
   cluster(NODE.bush, ...near(6, spin + 1), 4);
   cluster(NODE.mine, ...near(7, spin + 3), 2);
   cluster(NODE.tree, ...near(8, spin + 5), 14);
+  cluster(NODE.clay, ...near(8, spin + 4), 2);
   // Fundorte im freien Land
   const glades: { x: number; y: number }[] = [];
   for (let f = 0; f < size / 5; f++) {
@@ -92,6 +95,22 @@ function attempt(size: number, beacons: number, seed: number): GameMap | null {
     if (Math.hypot(x - c, y - c) < 10 || [...glades, ...sites].some((g) => Math.hypot(g.x - x, g.y - y) < 6)) continue;
     glades.push({ x, y });
     cluster(f % 2 ? NODE.bush : NODE.mine, x, y, 3 + (f % 3));
+  }
+  // Lehm liegt an den Ufern der Seen
+  for (const l of lakes) {
+    const turn = rand() * 6.283;
+    for (let k = 0, left = 2; k < 12 && left; k++) {
+      const a = turn + k * 2.4;
+      for (let r = 2; r < 12; r += 0.5) {
+        const x = Math.floor(l.x + Math.cos(a) * r), y = Math.floor(l.y + Math.sin(a) * r);
+        if (!inside(x, y)) break;
+        if (terrain[at(x, y)]) continue;
+        const before = nodes.length;
+        if (!sites.some((s) => Math.hypot(s.x - x - 0.5, s.y - y - 0.5) < 4)) cluster(NODE.clay, x + 0.5, y + 0.5, 3);
+        if (nodes.length > before) left--;
+        break;
+      }
+    }
   }
 
   // Wälder
