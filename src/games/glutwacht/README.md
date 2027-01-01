@@ -14,10 +14,35 @@ der Weg dorthin, Hütten, Kisten, Wild und Gefahren wollen entdeckt werden.
 - **Großer Knopf:** tut, was gerade sinnvoll ist: angreifen, hacken, pflücken, Holz nachlegen, öffnen, entzünden, aufhelfen. Gedrückt halten geht.
 - **Wärme:** sinkt draußen, nachts und im Schneesturm schneller. Feuer wärmen und heilen, brauchen aber Holz.
 - **Hunger:** Jeder isst von selbst aus dem gemeinsamen Vorrat.
-- **Bauen:** Lagerfeuer, Palisaden (halten nur Tiere auf), Wachtürme. Verbesserungen gelten für alle und gehen nur am Feuer.
+- **Kombinieren:** Am Handy unter „Bauen“ bis zu drei Rohstoffe zusammenlegen und ausprobieren. Das kostet nichts, es zählen nur die Sorten.
+  Was ihr herausfindet, können ab dann alle herstellen. Skizzen in Hütten und manchen Kisten verraten Ideen.
+- **Bauen:** Lagerfeuer und Palisade (hält nur Tiere auf) kennt ihr von Anfang an, alles andere will entdeckt werden.
+- **Lehm, Erz, Eisen:** Lehm liegt an Seeufern. Mit der Spitzhacke kommt Erz aus dem Fels, am Ofen schmilzt ihr es mit dem großen Knopf zu Eisen.
+- **Ausrüstung** gilt für alle und entsteht nur am Feuer, mit Eisen nur am brennenden Ofen.
 - **Am Boden:** Mitspieler haben 30 Sekunden zum Aufhelfen. Sonst kostet es eine Glut. Liegen alle und ist keine Glut mehr da, ist es vorbei.
 - **Der Drache:** kreist erst über euch und speit Frost, rote Kreise zeigen die Einschläge. Am Boden kommen Klingen an ihn heran, in der Luft nur Bögen und Wachtürme.
 - **Zusammenbleiben:** Alle teilen ein Bild, niemand kann hinauslaufen. Wer das Handy weglegt, stapft der Gruppe hinterher.
+
+## Rezepte (Achtung, verrät alles)
+
+| Zutaten | Ergebnis |
+|---|---|
+| Holz + Stein | Steinaxt (doppelt Holz), Stachelbarrikade (verletzt Angreifer) |
+| Holz + Lehm | Lehmwall (hält dreimal so viel aus) |
+| Stein + Lehm | Wachturm |
+| Holz + Stein + Lehm | Ofen (wärmt weiter, halber Verbrauch, gart Essen, schmilzt Erz) |
+| Stein + Fell | Steinklingen |
+| Fell | Pelzmäntel |
+| Holz + Fell | Bögen |
+| Holz + Stein + Fell | Spitzhacke (doppelt Stein, dazu Erz) |
+| Holz + Nahrung | Fackeln (nachts weiter sehen, weniger frieren) |
+| Nahrung + Lehm | Heilsalbe (heilt alle in der Nähe) |
+| Eisen + Holz | Eisenklingen |
+| Eisen + Stein | Geschliffene Klingen |
+| Eisen + Fell | Beschlagene Mäntel (wärmer, weniger Schaden) |
+| Eisen + Holz + Fell | Eisenpfeile |
+
+Neue Rezepte entstehen allein durch einen Eintrag in `defs.ts`: Die Zutaten sind die Sorten aus den Kosten.
 
 ## Wenn es ruckelt
 

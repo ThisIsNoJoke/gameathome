@@ -29,7 +29,7 @@ svg { display: block; }
 .tv { font-size: clamp(13px, 2.1vh, 40px); }
 .tv #ui { position: fixed; top: 0; right: 0; bottom: 0; left: 0; pointer-events: none; }
 #hud > * { position: absolute; }
-#hud .stock { top: 2.2vh; left: 2.2vh; display: flex; gap: 1.6vh; padding: .8vh 1.6vh; background: var(--veil); border-radius: .8vh; }
+#hud .stock { top: 2.2vh; left: 2.2vh; max-width: calc(50vw - 25vh); display: flex; flex-wrap: wrap; gap: .8vh 1.6vh; padding: .8vh 1.6vh; background: var(--veil); border-radius: .8vh; }
 #hud .stock span { display: flex; align-items: center; gap: .5vh; }
 #hud .stock svg { width: 3.6vh; height: 3.6vh; }
 #hud .stock b { font: 400 3.2vh/1 var(--title); min-width: 1.6ch; font-variant-numeric: tabular-nums; }
@@ -161,10 +161,22 @@ svg { display: block; }
 #sheet header button { font-size: 26px; width: 48px; padding: 0; line-height: 1; }
 #sheet h2 { font-size: 21px; margin: 6px 0; }
 #sheet h2 small { font: 500 14px system-ui, sans-serif; color: var(--glut); }
-.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; margin-bottom: 12px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-bottom: 12px; }
 .cards button { display: grid; gap: 3px; text-align: left; padding: 10px 12px; align-content: start; }
 .cards small { color: var(--soft); font-weight: 500; font-size: 14px; }
 .cards .poor { background: var(--pine); }
+.cards button:disabled { opacity: .75; }
+.mix { display: grid; gap: 8px; margin-bottom: 14px; }
+.goods { display: flex; flex-wrap: wrap; gap: 8px; }
+.goods button { display: flex; align-items: center; gap: 6px; min-height: 48px; padding: 6px 12px; background: var(--pine); }
+.goods svg { width: 26px; height: 26px; }
+.goods button[aria-pressed=true] { background: var(--snow); color: var(--night); }
+.mix .go { min-height: 48px; }
+.mix .go:disabled { opacity: .45; }
+.mix p { min-height: 1.4em; color: var(--soft); }
+.mix .gut { color: var(--glut); font-weight: 800; font-size: 1.15em; }
+.mix .nix { color: var(--snow); font-weight: 650; }
+.build.new { background: var(--glut); color: var(--char); }
 .cost { display: flex; gap: 10px; }
 .cost i { font-style: normal; display: flex; align-items: center; gap: 2px; }
 .cost svg { width: 19px; height: 19px; }
