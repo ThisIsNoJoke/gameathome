@@ -39,18 +39,6 @@ export function goldVein(stone: string): Model {
   for (const [x, y, z, r] of [[-0.3, 0.6, -0.1, 0.16], [-0.6, 0.42, -0.35, 0.13], [0.35, 0.52, 0.3, 0.17], [0.65, 0.3, 0, 0.12], [0.3, 0.38, -0.45, 0.13], [-0.4, 0.32, 0.5, 0.13], [0, 0.3, 0.1, 0.11]] as [number, number, number, number][]) m.add(new Model().rock(r, g, 0, 0, 0).build(), g, x, y, z, { glow: 0.28, rot: [x * 5, z * 7, 0], s: [1, 1.35, 1] });
   return m;
 }
-/** Stützen, Tor und Förderrad einer Goldmine, 2 x 2 Kacheln, je Stufe reicher */
-export function mineHouse(lv: number, stone: string, roof: string): Model {
-  const m = goldVein(stone), W = "#7c5230";
-  for (const s of [-1, 1]) m.rod([0.45, 0, s * 0.42], [0.35, 0.95, s * 0.32], 0.07, 0.06, W).rod([-0.5, 0.3, s * 0.42], [-0.3, 1.2 + lv * 0.08, s * 0.1], 0.06, 0.05, W);
-  m.brick(0.16, 0.14, 0.95, W, 0.36, 0.98, 0).box(0.06, 0.7, 0.56, "#1a1310", 0.36, 0.45, 0).roof(0.6, 1.1, 0.34, roof, 0.2, 1.04, 0, { team: 0.55 });
-  m.cyl(0.3, 0.3, 0.07, 12, "#5b3b22", -0.3, 1.25 + lv * 0.08, 0, { rot: [1.571, 0, 0], part: Part.Roll, pivot: [-0.3, 1.25 + lv * 0.08, 0] });
-  for (let i = 0; i < 4; i++) { const a = (i / 4) * Math.PI; m.box(0.56, 0.05, 0.09, "#c99a5c", -0.3, 1.25 + lv * 0.08, 0, { rot: [0, 0, a], part: Part.Roll, pivot: [-0.3, 1.25 + lv * 0.08, 0] }); }
-  // Lore, mit jeder Stufe voller
-  m.brick(0.34, 0.2, 0.28, IRON, 0.74, 0.2, 0.15, {}, 0.03); for (const [x, z] of [[0.64, 0.02], [0.84, 0.02], [0.64, 0.3], [0.84, 0.3]]) m.cyl(0.06, 0.06, 0.04, 8, "#39424c", x, 0.07, z, { rot: [1.571, 0, 0] });
-  for (let i = 0; i <= lv * 2; i++) m.ball(0.075, "#ffcf3f", 0.66 + (i % 3) * 0.08, 0.32 + Math.floor(i / 3) * 0.07, 0.07 + (i % 2) * 0.13, { glow: 0.3 });
-  return m;
-}
 export const TREE_BARK = "#6b4c33";
 /** Laubbaum aus runden Ballen, crown gibt Form und Farbe vor */
 export function leafy(h: number, crown: [x: number, y: number, z: number, r: number][], dark: string, light: string, bark = TREE_BARK, flat = 0.78): Model {

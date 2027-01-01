@@ -1,6 +1,7 @@
 // src/kit/burg/client/view.ts — GEMEINSAM (Nashornalarm, Alte Mauern). Setzt die Stände ins 3D-Bild um und macht aus Fingern Befehle: laufen, bauen, auswählen.
 import * as THREE from "three";
 import { buzz, COLOR, type Ctl, esc, mix, mixAngle, type Result, shade, sound, tag, type Area, type View } from "../../client";
+import { joint } from "./castle";
 import type { LobbyMsg } from "../../rooms";
 import { T, unpack } from "../land";
 import { type Defs, fits, HEARTS, snap, type Snap } from "../world";
@@ -13,7 +14,7 @@ import { Panel } from "./ui";
 export type Intro = { w: number; h: number; tiles: string; zone: string; veins: [number, number][]; sockets: [number, number][]; starts: [number, number][]; doors: [number, number][]; spots: { x: number; y: number; r: number; kind: number; gates: number[] }[] };
 export type Map_ = { w: number; h: number; tiles: Uint8Array; zone: Uint8Array; veins: [number, number][]; sockets: [number, number][]; spots: Intro["spots"]; doors: [number, number][] };
 export type Game<S extends Snap> = {
-  defs: Defs; hat: "stroh" | "kapuze"; theme(style: string): Theme; build(id: string, lv: number): Model; mobs: Record<string, () => Model>;
+  defs: Defs; hat: "stroh" | "kapuze"; theme(style: string): Theme; /** shape: wie eine Mauer an ihre Nachbarn anschließt (castle.ts) */ build(id: string, lv: number, shape?: number): Model; mobs: Record<string, () => Model>;
   /** Weitere Modelle unter eigenem Namen, zum Setzen in props() */
   more?: Record<string, () => Model>;
   /** Geschoss je Turm: Modell, Bogenhöhe, Größe. null = Blitz */
@@ -84,9 +85,9 @@ export class BurgView<S extends Snap> implements View<S> {
       const S = this.stage, { builds, mobs } = this.game.defs;
       for (const [k, f] of Object.entries({ ...bits(), ...this.game.more })) S.model(k, f);
       S.model("hero", () => settler(this.game.hat)); mobs.forEach((m, k) => S.model("m" + k, this.game.mobs[m.id]));
-      builds.forEach((b, k) => { S.model(`b${k}-0`, () => this.game.build(b.id, 0), "rise"); S.model("g" + k, () => this.game.build(b.id, 0), "clear"); });
+      builds.forEach((b, k) => { b.hp.forEach((_, lv) => S.model(`b${k}-${lv}`, () => this.game.build(b.id, lv), "rise")); S.model("g" + k, () => this.game.build(b.id, 0), "clear"); });
       this.panel ??= new Panel(this);
-      this.panel.icons = builds.map((_, k) => S.portrait(`b${k}-0`, 128, 1, "#ffb52e"));
+      this.panel.icons = builds.map((b, k) => b.hp.map((_, lv) => S.portrait(`b${k}-${lv}`, 128, 1.3, "#ffb52e")));
     }
     this.stage.build(this.land); this.drawMini();
     this.colors = lobby.seats.map((s) => new THREE.Color(COLOR[s.color]));
@@ -169,10 +170,10 @@ export class BurgView<S extends Snap> implements View<S> {
     for (const k of this.bodies.keys()) if (k[0] === "m" && !live.has(k)) this.bodies.delete(k);
     // Gebäude
     for (const id in b.b) {
-      const n = b.b[id], d = defs.builds[n[0]], key = `b${n[0]}-${n[3]}`, x = n[1] + d.size / 2, y = n[2] + d.size / 2, q = this.tower(id);
-      if (!S.has(key)) S.model(key, () => this.game.build(d.id, n[3]), "rise");
+      const n = b.b[id], d = defs.builds[n[0]], [shape, quarter] = d.id === "wall" ? this.joint(n[1], n[2]) : [undefined, 0], key = `b${n[0]}-${n[3]}${shape === undefined ? "" : "-" + shape}`, x = n[1] + d.size / 2, y = n[2] + d.size / 2, q = this.tower(id);
+      if (!S.has(key)) S.model(key, () => this.game.build(d.id, n[3], shape), "rise");
       q.kick = Math.max(0, q.kick - dt * 5); q.hit = Math.max(0, q.hit - dt * 5);
-      const turn = d.size > 1 && !d.shot ? -1.5708 : d.id === "wall" ? ((n[1] + n[2]) % 2) * 1.5708 : 0;
+      const turn = d.size > 1 && !d.shot ? -1.5708 : quarter * -1.5708;
       S.at(key).add(x, S.height(x, y), y, turn, 1, this.colors[n[5]] ?? white, n[7] ? 1 : n[6] / 100, q.aim, q.kick, q.hit * 0.7);
     }
     for (const id of this.towers.keys()) if (!b.b[id]) this.towers.delete(id);
@@ -184,7 +185,12 @@ export class BurgView<S extends Snap> implements View<S> {
     S.render(w, h, dt, this.size.lift);
     this.overlay(g, b, dt);
   }
-  private phantom(k: number, x: number, y: number, color: string): void { const s = this.game.defs.builds[k].size / 2; this.stage.at("g" + k).add(x + s, this.stage.height(x + s, y + s) + 0.02, y + s, s > 0.5 && !this.game.defs.builds[k].shot ? -1.5708 : 0, 1, new THREE.Color(color), 1, 0.6, 0, 0); }
+  /** Woran eine Mauer anschließt: andere Mauern, Felsen und Ruinen. An einen Turm nur, wenn sie dahinter weitergeht */
+  private joint(x: number, y: number): [number, number] {
+    const { w, h, tiles } = this.land, at = (i: number, j: number) => { if (i < 0 || j < 0 || i >= w || j >= h) return 2; const id = this.taken[j * w + i], d = id ? this.game.defs.builds[this.s.b[id]?.[0]] : null; return d ? (d.id === "wall" ? 2 : d.size === 1 ? 1 : 0) : tiles[j * w + i] === T.Wall || tiles[j * w + i] === T.Rock ? 2 : 0; };
+    const r = at(x + 1, y), d = at(x, y + 1), l = at(x - 1, y), u = at(x, y - 1); return joint(r + Math.min(l, 1) > 1 && r > 0, d + Math.min(u, 1) > 1 && d > 0, l + Math.min(r, 1) > 1 && l > 0, u + Math.min(d, 1) > 1 && u > 0);
+  }
+  private phantom(k: number, x: number, y: number, color: string): void { const s = this.game.defs.builds[k].size / 2, wall = this.game.defs.builds[k].id === "wall"; this.stage.at("g" + k).add(x + s, this.stage.height(x + s, y + s) + 0.02, y + s, s > 0.5 && !this.game.defs.builds[k].shot ? -1.5708 : wall ? this.joint(x, y)[1] * -1.5708 : 0, 1, new THREE.Color(color), 1, 0.6, 0, 0); }
   /** Auf Gebäuden steht man höher: So sieht man, wer gerade über eine Mauer klettert */
   private standing(x: number, y: number): number { const id = this.taken[Math.floor(y) * this.land.w + Math.floor(x)], b = id ? this.s.b[id] : null, ex = Math.min(1, Math.min(x % 1, 1 - (x % 1), y % 1, 1 - (y % 1)) * 4); return this.stage.height(x, y) + (b ? (this.game.defs.builds[b[0]].size > 1 ? 0.5 : 0.95) * ex : 0); }
   private body(k: string, x: number, y: number, hp: number, dt: number, stride: number): Body {

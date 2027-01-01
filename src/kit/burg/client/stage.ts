@@ -1,5 +1,6 @@
 // src/kit/burg/client/stage.ts — GEMEINSAM (Nashornalarm, Alte Mauern). Das 3D-Bild: Gelände aus der Karte, Landschaft, Licht, Kamera, fliegende Geschosse und Splitter.
 import * as THREE from "three";
+import { joint } from "./castle";
 import { noise, rng, T } from "../land";
 import { Batch, look, Scenery, shared } from "./batch";
 import type { Model } from "./geo";
@@ -9,7 +10,7 @@ export type Theme = {
   sky: string; haze: [number, number]; sun: string; sunPower: number; air: string; earth: string; airPower: number; water: string;
   /** Bodenfarbe je Landschaft: Grundton und zweiter Ton zum Mischen */
   soil: [string, string][]; rock: string[]; mud: string; road: string; hill: [string, string][]; bed: string;
-  trees: (() => Model)[][]; rocks: (() => Model)[]; wall: (() => Model)[]; prop: () => Model; rubble: () => Model; vein: () => Model;
+  trees: (() => Model)[][]; rocks: (() => Model)[]; wall: (() => Model)[]; /** Statt wall: Mauerreste, die aneinander anschließen */ ruin?: (shape: number, kind: number) => Model; prop: () => Model; rubble: () => Model; vein: () => Model;
   /** Kleinkram ohne Wirkung je Landschaft */
   decor: (() => Model)[][]; decorChance: number[];
 };
@@ -104,7 +105,7 @@ export class Stage {
   private dress(): void {
     const { w, h, tiles, zone } = this.ground, th = this.theme, r = rng(77), S = (this.scenery = new Scenery()), { solid, sway, depth } = this.mats;
     const kinds = (list: (() => Model)[], m = solid, d: THREE.Material | null = depth) => list.map((f) => S.kind(f().build(), m, d));
-    const trees = th.trees.map((t) => kinds(t, sway)), rocks = kinds(th.rocks), walls = kinds(th.wall), [prop, rubble, vein] = kinds([th.prop, th.rubble, th.vein]), decor = th.decor.map((d) => kinds(d, sway, null));
+    const trees = th.trees.map((t) => kinds(t, sway)), rocks = kinds(th.rocks), ruins = th.ruin ? kinds(Array.from({ length: 18 }, (_, i) => () => th.ruin!(Math.floor(i / 3), i % 3))) : null, walls = kinds(th.wall), [prop, rubble, vein] = kinds([th.prop, th.rubble, th.vein]), decor = th.decor.map((d) => kinds(d, sway, null));
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       const c = y * w + x, t = tiles[c], z = zone[c], X = x + 0.5, Y = y + 0.5, j = () => (r() - 0.5) * 0.35, g = this.height(X, Y);
       if (t === T.Tree) { const l = trees[z % trees.length]; S.put(l[Math.floor(r() * l.length)], c, X + j(), g, Y + j(), r() * 6.3, 0.85 + r() * 0.4, 0.85 + r() * 0.5); }
@@ -114,6 +115,7 @@ export class Stage {
         if (deep > 2 && r() < 0.45) continue;
         const s = 0.85 + r() * 0.3 + deep * 0.1; S.put(rocks[Math.min(rocks.length - 1, Math.floor(r() * rocks.length))], -1, X + j() * 0.5, deep > 1 ? 0.3 : -0.05, Y + j() * 0.5, r() * 6.3, s, s * (0.8 + deep * 0.28 + noise(x / 3, y / 3, 5) * 0.7));
       }
+      else if (t === T.Wall && ruins) { const q = (a: number, b: number) => this.tile(a, b) === T.Wall, [shape, turn] = joint(q(x + 1, y), q(x, y + 1), q(x - 1, y), q(x, y - 1)), n = noise(x / 2.3, y / 2.3, 9), kind = Math.floor(r() * 3); S.put(ruins[shape * 3 + kind], -1, X, g, Y, turn * -Math.PI / 2, 1, 0.85 + n * 0.45); }
       else if (t === T.Wall) { const n = noise(x / 2.3, y / 2.3, 9); S.put(walls[Math.min(walls.length - 1, Math.floor(n * 1.15 * walls.length))], -1, X, g, Y, Math.floor(r() * 4) * Math.PI / 2, 1, 0.8 + noise(x / 1.7, y / 1.7, 4) * 0.65); }
       else if (t === T.Prop) S.put(prop, -1, X, g, Y, r() * 6.3, 1, 0.6 + r() * 0.7);
       else if (t === T.Rubble) S.put(rubble, c, X, g, Y, r() * 6.3, 0.9 + r() * 0.25);

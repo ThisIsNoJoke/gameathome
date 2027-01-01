@@ -41,6 +41,10 @@
 .b-grid kbd { position: absolute; left: 6px; top: 5px; font: 600 11px/1 system-ui; color: var(--soft); display: none; }
 @media (pointer: fine) and (hover: hover) { .b-grid kbd { display: block; } }
 .b-sheet p { font-size: 14.5px; line-height: 1.35; }
+.steps { display: flex; gap: 6px; margin: 10px 0; }
+.steps figure { position: relative; flex: 1 1 0; max-width: 96px; margin: 0; border-radius: 12px; background: var(--row); opacity: 0.72; }
+.steps figure.on { opacity: 1; outline: 2.5px solid var(--accent); outline-offset: -1px; } .steps figure.done { opacity: 0.45; }
+.steps canvas { display: block; width: 100%; height: auto; } .steps figcaption { position: absolute; left: 7px; top: 4px; font-size: 12.5px; font-weight: 750; }
 .b-sheet .stats { display: flex; flex-wrap: wrap; gap: 5px; margin: 8px 0; }
 .b-sheet .stats span { padding: 4px 9px; border-radius: 9px; background: var(--row); font-size: 13.5px; font-weight: 650; }
 .b-sheet .stats i { font-style: normal; color: #8fe07a; }

@@ -1,6 +1,8 @@
 // src/games/nashornalarm/client/models.ts — Nashörner, Burg aus Holz und Stein, Savanne
+import { type Masonry, palisade, Shape, tower, wall as stoneWall } from "../../../kit/burg/client/castle";
+import { hut, mine, saw, spikes } from "../../../kit/burg/client/works";
 import { Model, type Opt, Part } from "../../../kit/burg/client/geo";
-import { boulder, goldVein, leafy, mineHouse, tuft } from "../../../kit/burg/client/parts";
+import { boulder, goldVein, leafy, tuft } from "../../../kit/burg/client/parts";
 import { type Muscle, sculpt } from "../../../kit/burg/client/sculpt";
 import type { Theme } from "../../../kit/burg/client/stage";
 
@@ -67,69 +69,46 @@ function shell(r: number, w: number) { const m = new Model(), N = 9; for (let i 
 
 // ---------- Bauten ----------
 const W = "#9a6a3c", W2 = "#7d5230", W3 = "#b98a55", STONE = "#a39a8c", STONE2 = "#8a8276", IRON = "#77838f", GOLD = "#ffc640", ROPE = "#d8c08a";
-const log = (m: Model, x: number, z: number, h: number, r = 0.14, c = W) => m.cyl(r * 0.92, r, h, 8, c, x, h / 2, z, { jitter: 0.1 }).cone(r * 0.94, 0.2, 8, W3, x, h + 0.1, z);
-
-function wall(lv: number): Model {
-  const m = new Model();
-  if (lv === 0) { for (const [x, z, h] of [[-0.3, -0.3, 0.86], [0.02, -0.32, 0.98], [0.33, -0.29, 0.84], [-0.32, 0.02, 0.95], [0.32, 0.03, 0.97], [-0.29, 0.33, 0.88], [0.03, 0.31, 0.93], [0.31, 0.32, 0.82], [0, 0, 1.06]]) log(m, x, z, h, 0.165, (x + z) % 0.2 > 0 ? W : W2); m.box(1, 0.07, 0.08, ROPE, 0, 0.55, 0.47).box(1, 0.07, 0.08, ROPE, 0, 0.55, -0.47).box(0.08, 0.07, 1, ROPE, 0.47, 0.55, 0).box(0.08, 0.07, 1, ROPE, -0.47, 0.55, 0); return m; }
-  const c = [STONE, STONE, "#8f97a0", "#6e7782"][lv - 1], d = [STONE2, STONE2, "#7b838c", "#59626d"][lv - 1], h = 0.94 + lv * 0.1;
-  // Quaderschichten im Verband
-  for (let r = 0; r < 3; r++) { const y = (r + 0.5) * (h / 3), o = r % 2; for (const [x, z, w, e] of o ? [[-0.25, 0, 0.49, 0.98], [0.25, 0, 0.49, 0.98]] : [[0, -0.25, 0.98, 0.49], [0, 0.25, 0.98, 0.49]]) m.brick(w, h / 3 - 0.015, e, (r + x * 4 + z * 4) % 2 ? c : d, x, y, z, { jitter: 0.1 }, 0.045); }
-  for (const [x, z] of [[-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3], [0.3, 0.3]]) m.brick(0.34, 0.24, 0.34, c, x, h + 0.11, z, {}, 0.04);
-  if (lv === 1) m.box(1, 0.1, 1, W2, 0, h * 0.66, 0, { s: [1.01, 1, 1.01] });
-  if (lv >= 3) for (const y of [0.2, h * 0.62]) { m.box(1.03, 0.12, 1.03, lv === 4 ? GOLD : "#4b545e", 0, y, 0, { glow: lv === 4 ? 0.15 : 0 }); for (const s of [-1, 1]) for (const t of [-0.3, 0.3]) m.ball(0.04, "#dfe7ee", t, y, s * 0.52).ball(0.04, "#dfe7ee", s * 0.52, y, t); }
-  if (lv === 4) for (const [x, z] of [[-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3], [0.3, 0.3]]) m.cone(0.09, 0.26, 6, "#d8e2ea", x, h + 0.34, z);
-  return m;
-}
-/** Unterbau eines Turms: je Stufe höher und fester */
-function base(m: Model, lv: number, h: number): number {
-  const top = h + lv * 0.1;
-  if (lv < 2) { for (const [x, z] of [[-0.28, -0.28], [0.28, -0.28], [-0.28, 0.28], [0.28, 0.28]]) m.rod([x * 1.25, 0, z * 1.25], [x * 0.95, top, z * 0.95], 0.075, 0.06, W2); for (const s of [-1, 1]) m.rod([-0.34, 0.15, s * 0.34], [0.3, top * 0.85, s * 0.29], 0.035, 0.035, W3).rod([s * 0.34, 0.15, 0.34], [s * 0.29, top * 0.85, -0.3], 0.035, 0.035, W3); if (lv) m.brick(0.86, 0.3, 0.86, STONE, 0, 0.15, 0); }
-  else { const c = lv > 2 ? "#87909a" : STONE; m.cyl(0.36, 0.46, top, 8, c, 0, top / 2, 0, { jitter: 0.14 }).cyl(0.47, 0.5, 0.16, 8, STONE2, 0, 0.08, 0); if (lv > 2) m.cyl(0.4, 0.41, 0.1, 8, lv > 3 ? GOLD : "#4b545e", 0, top * 0.66, 0, { glow: lv > 3 ? 0.15 : 0 }); for (const s of [0, 1.57, 3.14, 4.71]) m.box(0.05, 0.22, 0.1, "#2a2320", Math.cos(s) * 0.41, top * 0.45, Math.sin(s) * 0.41, { rot: [0, -s, 0] }); }
-  m.brick(0.92, 0.1, 0.92, W, 0, top + 0.04, 0); for (const s of [-1, 1]) m.box(0.92, 0.16, 0.06, "#ffffff", 0, top + 0.15, s * 0.43, { team: 0.85 }).box(0.06, 0.16, 0.92, "#ffffff", s * 0.43, top + 0.15, 0, { team: 0.85 });
-  return top + 0.09;
-}
+/** Stufen: Holz, Sandstein, Feldstein, Blaustein, Schiefer mit Gold */
+const MASON: Masonry = { stone: [["#c7ad84", "#dcc7a1", "#a48a66"], ["#c7ad84", "#dcc7a1", "#a48a66"], ["#aaa79c", "#c8c5ba", "#85827a"], ["#8b97a6", "#afbac7", "#66717f"], ["#596375", "#788498", "#3f4756"]], wood: "#a06d3f", woodLight: "#c6945c", woodDark: "#754c2c", iron: "#5f6b78", gold: "#f2b93c" };
+const wall = (lv: number, shape: Shape): Model => (lv ? stoneWall(MASON, lv, shape) : palisade(MASON, shape));
 const TUR: Opt = { part: Part.Turret, pivot: [0, 0, 0] };
 const BUILDS: Record<string, (lv: number) => Model> = {
-  wall,
-  sling(lv) { const m = new Model(), y = base(m, lv, 0.8), k = 1 + lv * 0.08; m.rod([0, y, 0], [0, y + 0.32 * k, 0], 0.05, 0.045, W2, TUR); for (const s of [-1, 1]) m.rod([0, y + 0.3 * k, 0], [0.05, y + 0.62 * k, s * 0.24 * k], 0.045, 0.032, W3, TUR).rod([0.05, y + 0.6 * k, s * 0.23 * k], [-0.28, y + 0.42 * k, 0], 0.016, 0.016, "#4a2b2b", TUR); m.ball(0.085 * k, "#8b8379", -0.28, y + 0.42 * k, 0, TUR); return m; },
-  mud(lv) { const m = new Model(), y = base(m, lv, 0.66); m.cyl(0.33, 0.24, 0.36 + lv * 0.06, 10, W2, 0, y + 0.2, 0, TUR).cyl(0.34, 0.34, 0.05, 10, IRON, 0, y + 0.3, 0, TUR).cyl(0.27, 0.27, 0.05, 10, "#5a3b20", 0, y + 0.38 + lv * 0.05, 0, TUR).rod([0.1, y + 0.3, 0], [0.56, y + 0.52, 0], 0.11, 0.14, lv > 1 ? GOLD : IRON, TUR, 9).cyl(0.1, 0.1, 0.02, 8, "#3a2414", 0.57, y + 0.525, 0, { ...TUR, rot: [0, 0, -1.12] }); return m; },
-  spear(lv) { const m = new Model(), y = base(m, lv, 1.05), k = 1 + lv * 0.09; m.brick(0.24, 0.2, 0.24, IRON, 0, y + 0.1, 0, TUR).brick(0.95 * k, 0.1, 0.14, W, 0.05, y + 0.27, 0, TUR); for (const s of [-1, 1]) m.rod([0.34 * k, y + 0.28, 0], [0.12, y + 0.3, s * 0.52 * k], 0.045, 0.025, lv > 1 ? IRON : W3, TUR).rod([0.12, y + 0.3, s * 0.51 * k], [-0.34, y + 0.3, 0], 0.012, 0.012, ROPE, TUR); m.rod([-0.34, y + 0.35, 0], [0.62 * k, y + 0.35, 0], 0.025, 0.025, W3, TUR).cone(0.06, 0.2, 6, lv > 2 ? GOLD : "#dfe8f0", 0.7 * k, y + 0.35, 0, { ...TUR, rot: [0, 0, -1.57] }); return m; },
+  sling(lv) {
+    const m = new Model(), y = tower(m, MASON, lv, 0.8), k = 1 + lv * 0.07, metal = lv > 3 ? GOLD : IRON; m.cyl(0.11, 0.14, 0.1, 8, lv > 1 ? metal : W2, 0, y + 0.05, 0, TUR).rod([0, y, 0], [0, y + 0.34 * k, 0], 0.065, 0.055, W2, TUR, 8);
+    for (const s of [-1, 1]) { m.rod([0, y + 0.3 * k, 0], [0.05, y + 0.66 * k, s * 0.26 * k], 0.058, 0.042, W3, TUR, 8).rod([0.05, y + 0.62 * k, s * 0.25 * k], [-0.28, y + 0.45 * k, 0], 0.018, 0.018, "#5b2c2c", TUR); if (lv > 1) m.cyl(0.056, 0.056, 0.07, 8, metal, 0.045, y + 0.6 * k, s * 0.235 * k, TUR); }
+    return m.rock(0.1 * k, "#8b8379", -0.28, y + 0.45 * k, 0, TUR);
+  },
+  mud(lv) {
+    const m = new Model(), y = tower(m, MASON, lv, 0.58, 0.4), metal = lv > 1 ? GOLD : IRON; m.cyl(0.33, 0.25, 0.38 + lv * 0.05, 12, W2, 0, y + 0.2, 0, TUR); for (const q of [0.12, 0.32 + lv * 0.04]) m.cyl(0.29 + q * 0.14, 0.28 + q * 0.14, 0.05, 12, metal, 0, y + q, 0, TUR);
+    return m.cyl(0.28, 0.28, 0.04, 12, "#4e3019", 0, y + 0.39 + lv * 0.05, 0, TUR).rock(0.07, "#6b4324", 0.08, y + 0.42 + lv * 0.05, 0.08, TUR).rod([0.1, y + 0.26, 0], [0.58, y + 0.5, 0], 0.1, 0.15, metal, TUR, 10).cyl(0.11, 0.11, 0.02, 10, "#2a1a0e", 0.59, y + 0.505, 0, { ...TUR, rot: [0, 0, -1.11] });
+  },
+  spear(lv) {
+    const m = new Model(), y = tower(m, MASON, lv + 1, 1.02, 0.35), k = 1 + lv * 0.08, metal = lv > 2 ? GOLD : IRON; m.cyl(0.13, 0.18, 0.2, 8, IRON, 0, y + 0.1, 0, TUR).brick(0.98 * k, 0.11, 0.16, W, 0.03, y + 0.26, 0, TUR).brick(0.14, 0.17, 0.3, metal, 0.34 * k, y + 0.28, 0, TUR);
+    for (const s of [-1, 1]) { let p = [0.36 * k, y + 0.3, s * 0.08]; for (let i = 1; i <= 3; i++) { const t = i / 3, q = [(0.36 - 0.24 * t * t) * k, y + 0.3 + t * 0.05, s * (0.08 + 0.48 * t) * k]; m.rod(p, q, 0.055 - i * 0.008, 0.048 - i * 0.008, lv > 1 ? metal : W2, TUR, 7); p = q; } m.rod(p, [-0.34, y + 0.34, 0], 0.012, 0.012, ROPE, TUR); }
+    m.rod([-0.36, y + 0.36, 0], [0.62 * k, y + 0.36, 0], 0.027, 0.027, W3, TUR).cone(0.07, 0.22, 6, lv > 2 ? GOLD : "#dfe8f0", 0.72 * k, y + 0.36, 0, { ...TUR, rot: [0, 0, -1.57] }); for (const s of [-1, 1]) m.box(0.15, 0.012, 0.08, "#ffffff", -0.28, y + 0.36, s * 0.045, { ...TUR, team: 1, rot: [s * 0.5, 0, 0] });
+    return m;
+  },
   cata(lv) {
-    const m = new Model(), k = 1 + lv * 0.05; m.brick(1.7, 0.16, 1.7, lv > 1 ? STONE : W2, 0, 0.08, 0); for (const [x, z] of [[-0.72, -0.72], [0.72, -0.72], [-0.72, 0.72], [0.72, 0.72]]) m.brick(0.3, 0.44 + lv * 0.08, 0.3, lv > 1 ? STONE2 : W, x, 0.24, z).cone(0.08, 0.2, 5, "#ffffff", x, 0.58 + lv * 0.08, z, { team: 1 });
+    const m = new Model(), k = 1 + lv * 0.05, st = lv > 0, [a, b, c] = MASON.stone[lv + 1]; // Plattform: erst Bohlen, dann Stein mit Brüstung
+    if (!st) { for (let i = 0; i < 7; i++) m.brick(1.78, 0.14, 0.235, i % 2 ? W : W3, 0, 0.1, (i - 3) * 0.245, {}, 0.025); } else { m.brick(1.84, 0.16, 1.84, c, 0, 0.08, 0, {}, 0.04).brick(1.72, 0.08, 1.72, a, 0, 0.18, 0, {}, 0.03); for (const s of [-1, 1]) for (const t of [-0.3, 0.3]) m.brick(0.36, 0.2, 0.14, b, t, 0.3, s * 0.82, {}, 0.03).brick(0.14, 0.2, 0.36, b, s * 0.82, 0.3, t, {}, 0.03); }
+    for (const [x, z] of [[-0.78, -0.78], [0.78, -0.78], [-0.78, 0.78], [0.78, 0.78]]) { const h = 0.42 + lv * 0.1; m.brick(0.26, h, 0.26, st ? a : W2, x, h / 2, z, {}, 0.03).brick(0.3, 0.07, 0.3, "#ffffff", x, h + 0.03, z, { team: 1 }, 0.025); if (lv > 2) m.cone(0.1, 0.16, 4, GOLD, x, h + 0.14, z, { rot: [0, 0.785, 0] }); }
     for (const s of [-1, 1]) { m.brick(1.3, 0.15, 0.13, W, 0, 0.42, s * 0.34, TUR).rod([0.28, 0.45, s * 0.34], [0.05, 1.06 * k, s * 0.3], 0.07, 0.055, W2, TUR).rod([-0.42, 0.45, s * 0.34], [0.02, 1.04 * k, s * 0.3], 0.055, 0.045, W2, TUR); for (const x of [-0.46, 0.46]) m.cyl(0.24, 0.24, 0.09, 12, W3, x, 0.34, s * 0.46, { ...TUR, rot: [1.571, 0, 0] }).cyl(0.07, 0.07, 0.12, 8, IRON, x, 0.34, s * 0.46, { ...TUR, rot: [1.571, 0, 0] }); }
     m.rod([0.03, 1.02 * k, -0.36], [0.03, 1.02 * k, 0.36], 0.05, 0.05, IRON, TUR).rod([0.32, 0.62, 0], [-0.72, 1.34 * k, 0], 0.06, 0.05, W3, TUR).cyl(0.2, 0.13, 0.13, 9, lv > 2 ? GOLD : IRON, -0.76, 1.4 * k, 0, TUR).rock(0.17, "#7d756c", -0.77, 1.52 * k, 0, TUR).brick(0.34, 0.34, 0.42, lv > 2 ? "#4b545e" : STONE2, 0.38, 0.6, 0, TUR);
     return m;
   },
-  thorn(lv) {
-    const m = new Model(), h = 0.6 + lv * 0.1; m.brick(0.98, h * 0.6, 0.98, lv > 1 ? STONE2 : "#6d5a3a", 0, h * 0.3, 0, { jitter: 0.1 });
-    for (let i = 0; i < 12; i++) { const a = (i / 12) * 6.283 + 0.13, r = 0.42; m.rod([Math.cos(a) * r * 0.7, h * 0.35, Math.sin(a) * r * 0.7], [Math.cos(a) * 0.68, h * 0.66, Math.sin(a) * 0.68], 0.05, 0.006, lv > 2 ? "#dfe8f0" : lv > 1 ? IRON : W3); }
-    for (const [x, z] of [[0, 0], [0.26, 0.2], [-0.24, 0.24], [0.2, -0.26], [-0.26, -0.18]]) m.cone(0.07, 0.5, 5, lv > 1 ? "#cfd9e2" : W3, x, h * 0.6 + 0.22, z);
-    for (const [x, z, r] of [[0.3, 0, 0.16], [-0.1, 0.3, 0.17], [-0.3, -0.05, 0.16], [0.08, -0.3, 0.15]]) m.ball(r, "#4f6b2a", x, h * 0.58, z, { top: "#8aa648", s: [1, 0.7, 1] });
-    return m;
-  },
-  mine: (lv) => mineHouse(lv, "#8d7863", "#c9a877"),
-  saw(lv) {
-    const m = new Model(); m.brick(1.84, 0.1, 1.84, "#a88355", 0, 0.05, 0);
-    for (const [x, z] of [[-0.78, -0.78], [0.1, -0.78], [-0.78, 0.5], [0.1, 0.5]]) m.rod([x, 0, z], [x, 0.95, z], 0.065, 0.06, W2);
-    m.roof(1.2, 1.7, 0.5, "#ece2d0", -0.34, 0.93, -0.14, { team: 0.8 }).brick(1.0, 0.36, 0.5, W, -0.3, 0.28, -0.14);
-    m.cyl(0.36 + lv * 0.05, 0.36 + lv * 0.05, 0.03, 18, "#dfe6ec", -0.25, 0.52, -0.14, { rot: [1.571, 0, 0], part: Part.Roll, pivot: [-0.25, 0.52, -0.14] }); for (let i = 0; i < 14; i++) { const a = (i / 14) * 6.283, R = 0.38 + lv * 0.05; m.box(0.07, 0.07, 0.03, "#b9c4cd", -0.25 + Math.cos(a) * R, 0.52 + Math.sin(a) * R, -0.14, { rot: [0, 0, a + 0.6], part: Part.Roll, pivot: [-0.25, 0.52, -0.14] }); }
-    const n = 3 + lv * 2; for (let i = 0; i < n; i++) m.cyl(0.11, 0.11, 0.85, 8, i % 2 ? W3 : W, 0.52 + (i % 3) * 0.2 - (i > 2 ? -0.1 : 0) - (i > 4 ? 0.3 : 0), 0.2 + Math.floor(i / 3) * 0.19, 0.42, { rot: [1.571, 0, 0] });
-    return m;
-  },
+  thorn: (lv) => spikes(MASON, lv),
+  mine: (lv) => mine(MASON, lv, "#8d7863"),
+  saw: (lv) => saw(MASON, lv),
   shop: () => {
     const m = new Model(); m.brick(1.8, 0.14, 1.7, STONE2, 0, 0.07, 0).brick(1.5, 0.8, 1.35, "#d9c29a", -0.05, 0.5, 0); for (const [x, z] of [[-0.8, -0.68], [0.7, -0.68], [-0.8, 0.68], [0.7, 0.68]]) m.brick(0.14, 0.9, 0.14, W2, x, 0.52, z); m.roof(1.8, 1.75, 0.72, "#efe6d6", -0.05, 0.92, 0, { team: 0.9 });
     m.box(0.05, 0.56, 0.4, W2, 0.72, 0.42, 0.28).box(0.05, 0.28, 0.3, "#ffd985", 0.72, 0.58, -0.3, { glow: 0.5 }).brick(0.3, 1.1, 0.3, STONE, -0.5, 1.25, -0.35).ball(0.1, "#ff8a3a", -0.5, 1.82, -0.35, { glow: 0.9, part: Part.Flame, pivot: [-0.5, 1.78, -0.35] });
     m.cyl(0.26, 0.26, 0.09, 8, IRON, 0.8, 1.16, 0, { rot: [0, 0, 1.571], part: Part.Body }); for (let i = 0; i < 8; i++) { const a = (i / 8) * 6.283; m.box(0.09, 0.1, 0.09, IRON, 0.8, 1.16 + Math.cos(a) * 0.28, Math.sin(a) * 0.28, { rot: [a, 0, 0] }); } return m.cyl(0.09, 0.09, 0.11, 8, GOLD, 0.8, 1.16, 0, { rot: [0, 0, 1.571] });
   },
-  hut(lv) {
-    const m = new Model(); m.cyl(0.78, 0.84, 0.66, 12, "#d6b98a", 0, 0.33, 0, { jitter: 0.06 }).cyl(0.8, 0.8, 0.07, 12, "#ffffff", 0, 0.58, 0, { team: 1 }).cone(1.06, 0.86, 12, "#c99c54", 0, 1.06, 0, { top: "#ead08c", jitter: 0.12 }).cyl(0.07, 0.09, 0.2, 6, W2, 0, 1.52, 0);
-    m.box(0.06, 0.5, 0.36, "#3d291a", 0.79, 0.28, 0).rod([0.9, 0, 0.5], [0.9, 0.9, 0.5], 0.03, 0.03, W2).brick(0.05, 0.26, 0.34, W3, 0.92, 0.86, 0.5).box(0.03, 0.06, 0.2, "#d23b2a", 0.955, 0.86, 0.5).box(0.03, 0.2, 0.06, "#d23b2a", 0.955, 0.86, 0.5);
-    for (let i = 0; i <= lv; i++) m.brick(0.24, 0.2, 0.24, W, -0.5 + i * 0.28, 0.1, 0.9).ball(0.07, GOLD, -0.5 + i * 0.28, 0.23, 0.9, { glow: lv > 1 ? 0.3 : 0 }); return m;
-  },
+  hut: (lv) => hut(MASON, lv),
   salt(lv) { const m = new Model(); m.cyl(0.42, 0.48, 0.16, 8, lv > 1 ? GOLD : STONE2, 0, 0.08, 0, { jitter: 0.1 }); for (const [x, z, h, r] of [[0, 0, 0.85, 0.24], [0.22, 0.14, 0.52, 0.16], [-0.2, 0.18, 0.44, 0.15], [-0.1, -0.24, 0.58, 0.16], [0.2, -0.16, 0.4, 0.13]]) m.cyl(r * 0.45, r, h * (1 + lv * 0.15), 6, "#f3d9e0", x, 0.14 + (h * (1 + lv * 0.15)) / 2, z, { top: "#ffffff", rot: [z * 0.6, x * 9, -x * 0.6], glow: 0.14 }); return m; },
 };
-export const buildModel = (id: string, lv: number): Model => BUILDS[id](lv);
+export const buildModel = (id: string, lv: number, shape: Shape = Shape.Line): Model => (id === "wall" ? wall(lv, shape) : BUILDS[id](lv));
 
 // ---------- Landschaft ----------
 const acacia = (n: number) => leafy(1.5 + n * 0.16, [[0, 1, 0, 0.5], [0.42, 0.94, 0.12, 0.38], [-0.34, 0.92, 0.28, 0.38], [-0.12, 0.97, -0.4, 0.36]], n % 2 ? "#6a7f2c" : "#59752f", n % 2 ? "#b6bd55" : "#9fb54c", "#7a5a3e", 0.5);
