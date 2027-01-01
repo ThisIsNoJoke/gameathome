@@ -153,9 +153,11 @@ export function liteGround(a: Assets, u: LiteUniforms, tones: THREE.Color[]): TH
   });
 }
 
+/** iPads geben sich als Mac aus. Ihr Schirm hat sehr viele Bildpunkte und oft 120 Hz, in voller Pracht ruckelt es */
+export const tablet = (): boolean => /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 /** Fernseher, Sticks und Boxen haben Handy-Grafikchips. Sie starten gleich sparsam, statt erst einmal zu ruckeln. */
 export function weakScreen(): boolean {
-  if (/SMART-?TV|SmartTV|Tizen|Web0S|webOS|NetCast|HbbTV|VIDAA|BRAVIA|Android ?TV|GoogleTV|Google TV|AFT[A-Z]|CrKey|Roku|Viera|Philips|\bTV\b/i.test(navigator.userAgent)) return true;
+  if (/SMART-?TV|SmartTV|Tizen|Web0S|webOS|NetCast|HbbTV|VIDAA|BRAVIA|Android ?TV|GoogleTV|Google TV|AFT[A-Z]|CrKey|Roku|Viera|Philips|\bTV\b/i.test(navigator.userAgent) || tablet()) return true;
   try {
     const gl = document.createElement("canvas").getContext("webgl2");
     if (!gl) return true;
