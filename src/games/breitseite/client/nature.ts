@@ -5,7 +5,7 @@ import { body, box, disc, hash, hullPath, sail, stamp, type G } from "./paint";
 /** Unbewegt, für Vorschau und kleine Seekarte: dort ist alles nur angedeutet */
 export function signs(g: G, m: SeaMap, ice: boolean): void {
   swirls(g, m.swirls, 0); streams(g, m, 0, 1); craters(g, m, 0, 0.3);
-  if (ice) m.ice.forEach((q, k) => floe(g, q.x, q.y, q.r, 100, k));
+  if (ice) m.ice.forEach((q, k) => q.row === undefined && floe(g, q.x, q.y, q.r, 100, k));
   for (const q of m.fog) { disc(g, q.x, q.y, q.r, "rgba(226,236,238,.45)"); disc(g, q.x - q.r * 0.2, q.y - q.r * 0.15, q.r * 0.65, "rgba(240,246,246,.45)"); }
 }
 /** Unter den Schiffen */
@@ -94,11 +94,31 @@ export function emberMark(g: G, x: number, y: number, r: number, left: number, l
   g.save(); g.translate(x, y); disc(g, 0, 0, r, `rgba(255,84,40,${0.16 + 0.16 * k})`); g.strokeStyle = "#ff6a3c"; g.lineWidth = 0.14; g.setLineDash([0.7, 0.45]); g.lineDashOffset = clock * 2; g.beginPath(); g.arc(0, 0, r, 0, 7); g.stroke(); g.setLineDash([]);
   g.strokeStyle = "#ffe08a"; g.lineWidth = 0.1; g.beginPath(); g.arc(0, 0, r * (1 - k), 0, 7); g.stroke(); g.restore();
 }
-export function emberFall(g: G, x: number, y: number, left: number): void {
-  if (left > 0.9) return;
-  const h = left / 0.9, u = x - h * 3, v = y - h * 13;
-  g.strokeStyle = "rgba(255,150,60,.5)"; g.lineCap = "round"; g.lineWidth = 0.7; g.beginPath(); g.moveTo(u - 0.6, v - 2.6); g.lineTo(u, v); g.stroke();
-  disc(g, u, v, 0.62, "#3a2119"); disc(g, u, v, 0.48, "#ff7a2a"); disc(g, u + 0.08, v + 0.1, 0.24, "#ffe08a");
+/** Ein Brocken fliegt im Bogen vom Krater from zu seinem Ziel, am höchsten Punkt am größten */
+export function emberFall(g: G, from: { x: number; y: number }, x: number, y: number, left: number): void {
+  const time = 2;
+  if (left > time) return;
+  const at = (k: number) => ({ x: from.x + (x - from.x) * k, y: from.y + (y - from.y) * k - Math.sin(k * Math.PI) * 9, s: 1 + Math.sin(k * Math.PI) * 0.9 }), k = 1 - left / time, p = at(k);
+  const ground = { x: from.x + (x - from.x) * k, y: from.y + (y - from.y) * k };
+  g.globalAlpha = 0.28; disc(g, ground.x, ground.y, 0.6, "#1a1210"); g.globalAlpha = 1;
+  for (let n = 7; n > 0; n--) { const q = at(Math.max(0, k - n * 0.022)); g.globalAlpha = 0.5 * (1 - n / 8); disc(g, q.x, q.y, 0.55 * q.s * (1 - n / 10), n > 3 ? "#c43d12" : "#ff8126"); }
+  g.globalAlpha = 1;
+  disc(g, p.x, p.y, 0.66 * p.s, "#3a2119"); disc(g, p.x, p.y, 0.53 * p.s, "#ff7a2a"); disc(g, p.x + 0.06, p.y - 0.08, 0.28 * p.s, "#ffe08a");
+}
+/** Lava brennt auf dem Wasser und erstarrt langsam. left: Sekunden, bis sie weg ist */
+export function lavaPool(g: G, x: number, y: number, r: number, left: number, life: number, clock: number): void {
+  const old = 1 - left / life, grow = Math.min(1, (life - left) * 4), fade = Math.min(1, left / 1.2), seed = x * 3.1 + y;
+  const blob = (s: number, c: string) => { g.fillStyle = c; g.beginPath(); for (let k = 0; k <= 14; k++) { const a = (k / 14) * 6.283, d = r * s * grow * (0.9 + 0.13 * Math.sin(k * 2.24 + seed) + 0.03 * Math.sin(clock * 3 + k)); g.lineTo(Math.cos(a) * d, Math.sin(a) * d); } g.fill(); };
+  g.save(); g.translate(x, y); g.globalAlpha = fade;
+  const f = g.createRadialGradient(0, 0, r * 0.4, 0, 0, r * 1.7); f.addColorStop(0, "rgba(255,120,40,.5)"); f.addColorStop(1, "rgba(255,90,20,0)"); g.fillStyle = f; g.beginPath(); g.arc(0, 0, r * 1.7, 0, 7); g.fill();
+  blob(1.06, "#2c1c18"); blob(0.94, "#b5330e"); blob(0.78 - old * 0.25, "#ff7a22"); blob(0.48 - old * 0.3, "#ffd25a");
+  for (let k = 0; k < 5; k++) { const a = k * 1.257 + seed, d = r * (0.35 + 0.1 * k) * grow; disc(g, Math.cos(a) * d, Math.sin(a) * d, r * (0.1 + old * 0.13), "#4a241a"); } // Krusten, die mit der Zeit wachsen
+  g.restore();
+}
+/** Hier friert gleich Treibeis zu. k: 0 = eben angekündigt, 1 = fest */
+export function driftMark(g: G, x: number, y: number, r: number, k: number, seed: number, clock: number): void {
+  g.save(); g.globalAlpha = 0.15 + 0.55 * k; floe(g, x, y, r, 100, seed); g.globalAlpha = 0.9;
+  g.strokeStyle = "#e9fbff"; g.lineWidth = 0.14; g.setLineDash([0.7, 0.45]); g.lineDashOffset = clock * 2; g.beginPath(); g.arc(x, y, r, 0, 7); g.stroke(); g.restore();
 }
 
 // ---------- Endgegner ----------

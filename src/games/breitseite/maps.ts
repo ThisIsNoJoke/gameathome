@@ -1,9 +1,11 @@
 // src/games/breitseite/maps.ts — Seekarten. Beschrieben wird nur die linke Hälfte, die rechte ist gespiegelt: fair für beide Teams.
 // Karten für drei und vier Teams beschreiben nur den Teil von Team 0 (siehe star).
-import { EDDY } from "./defs";
+import { DRIFT, EDDY } from "./defs";
 
 export type Point = { x: number; y: number };
 export type Isle = Point & { r: number };
+/** row: Treibeis. Alle Schollen mit derselben Nummer bilden zusammen einen Riegel, auf beiden Seiten. Fehlt sie, steht die Scholle von Anfang an */
+export type Floe = Isle & { row?: number };
 /** Fahrrinne der Truppen, vom ersten der beiden Teams (ends) zum zweiten */
 export type Lane = { ends: [number, number]; pts: Point[]; at: number[]; length: number };
 /** Aussehen: Farben und Bewuchs stehen in client/art.ts */
@@ -17,7 +19,7 @@ export type Extras = {
   /** Hier entstehen zusätzlich immer wieder kleine Strudel, an diesen Stellen der linken Hälfte und gespiegelt rechts */
   eddies: Point[];
   /** Eisschollen: versperren den Weg, bis jemand sie zerschießt */
-  ice: Isle[];
+  ice: Floe[];
   streams: Stream[];
   /** Nebelbänke: Wer darin liegt, ist nur aus der Nähe zu treffen */
   fog: Isle[];
@@ -34,7 +36,7 @@ export type SeaMap = {
   mud: Isle[];
 } & Extras;
 
-type Half = { id: string; name: string; land: Land; w: number; h: number; lanes: number[][][]; isles?: number[][]; coast?: number[][][]; towers: number[][][]; loot: number[][]; bays: number[][]; mud?: number[][]; swirls?: number[][]; /** Kleine Strudel ab diesem x */ eddies?: number; ice?: number[][]; fog?: number[][]; craters?: number[][]; /** [x, y, Breite, Höhe, Richtung], schon fertig gespiegelt */ streams?: number[][] };
+type Half = { id: string; name: string; land: Land; w: number; h: number; lanes: number[][][]; isles?: number[][]; coast?: number[][][]; towers: number[][][]; loot: number[][]; bays: number[][]; mud?: number[][]; swirls?: number[][]; /** Kleine Strudel ab diesem x */ eddies?: number; ice?: number[][]; /** Auf diesen Höhen kann sich Treibeis über jede Fahrrinne legen */ drift?: number[]; fog?: number[][]; craters?: number[][]; /** [x, y, Breite, Höhe, Richtung], schon fertig gespiegelt */ streams?: number[][] };
 const flipY = (h: number) => (p: number[]) => [p[0], h - p[1], ...p.slice(2)];
 /** Beides: so wie beschrieben und nach unten gespiegelt */
 const both = (h: number, list: number[][]) => [...list, ...list.map(flipY(h))];
@@ -69,7 +71,17 @@ function build(m: Half): SeaMap {
     eddies: [], swirls: rounds(m.swirls ?? []), ice: rounds(m.ice ?? []), fog: rounds(m.fog ?? []), craters: rounds(m.craters ?? []), streams: (m.streams ?? []).map(([x, y, w, h, dir]) => ({ x, y, w, h, dir })),
   };
   if (m.eddies) map.eddies = calmSpots(map, m.eddies);
+  map.ice.push(...(m.drift ?? []).flatMap((x, i) => map.lanes.flatMap((l, k) => barrier(map, l, x, i * map.lanes.length + k))));
   return map;
+}
+/** Ein Riegel Treibeis von Ufer zu Ufer quer über die Fahrrinne, dazu sein Spiegelbild. Zwischen zwei Schollen passt kein Schiff durch */
+function barrier(m: SeaMap, l: Lane, x: number, row: number): Floe[] {
+  let y = l.pts[0].y;
+  for (let s = 0; s < l.length; s += 0.25) { const p = laneAt(l, s); if (p.x >= x) { y = p.y; break; } }
+  const shore = (step: number) => { let v = y; while (v > 0 && v < m.h && ![...m.isles, ...m.ice].some((q) => Math.hypot(q.x - x, q.y - v) < q.r)) v += step; return v; };
+  const top = shore(-0.1), wide = shore(0.1) - top, n = Math.ceil(wide / (DRIFT.r * 2 + 0.2));
+  return Array.from({ length: n }, (_, k) => ({ x: x + (k % 2 ? 0.35 : -0.35), y: top + ((k + 0.5) * wide) / n, r: DRIFT.r, row }))
+    .flatMap((q) => (x === m.w / 2 ? [{ ...q, x }] : [q, { ...q, x: m.w - q.x }]));
 }
 /** Freies Wasser neben den Straßen, mit Abstand zu allem, was fest steht */
 function calmSpots(m: SeaMap, from: number): Point[] {
@@ -193,6 +205,7 @@ export const MAPS: SeaMap[] = [
     towers: [[[20.5, 9.6], [40, 5.4]], [[20.5, 46.4], [40, 50.6]]],
     loot: [[32, 28], ...both(56, [[52, 24.4]])], bays: [[36.5, 28], [52, 28.01]],
     ice: [[25.5, 28, 4.7], [44, 28, 4.8], ...both(56, [[36.5, 19.5, 2.3], [52, 19.5, 2.9]])],
+    drift: [29, 34, 46, 52],
   }),
   build({
     id: "vulkan", name: "Vulkan", land: "vulkan", w: 108, h: 64,
