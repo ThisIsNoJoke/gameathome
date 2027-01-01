@@ -124,8 +124,10 @@ function show(): void {
     <p class="soft">${mine >= 0 && snap.c[l.you][16] ? `Deine beste Runde: ${fmt(snap.c[l.you][16])}. ` : ""}Schnellste Runde: ${best < 1e9 ? `${fmt(best)} (${esc(intro.seats[o.find((x) => x.c[16] === best)!.i].name)})` : "keine"}</p>
     ${l.boss ? `<div class="btns"><button class="go" data-do="again">Noch ein Rennen</button><button data-do="lobby">Strecke wechseln</button></div>` : `<p class="soft">Gleich geht es weiter.</p>`}</section>`;
 }
+/** Am iPhone gibt es kein Vollbild, dort zeigt party.js stattdessen eine Anleitung */
+const howFull = () => (window as { howFull?: () => void }).howFull;
 function openMenu(): void {
-  menu.innerHTML = `<h2>Menü</h2>${prefs()}<div class="btns"><button data-do="mute">Ton ${sound.on ? "ausschalten" : "einschalten"}</button>${document.fullscreenEnabled ? `<button data-do="full">Vollbild</button>` : ""}${lobby?.boss ? `<button data-do="lobby">Rennen abbrechen</button>` : ""}<a href="/" style="align-self:center">Spiel verlassen</a></div><small>${stage ? `${Math.round(stage.fps)} Bilder pro Sekunde, ${stage.renderer.domElement.width} × ${stage.renderer.domElement.height} Bildpunkte, Stufe ${stage.level}<br>${esc(stage.gpu)}${stage.note ? `<br>${esc(stage.note)}` : ""}` : ""}</small><button data-do="close" class="go">Weiterfahren</button>`;
+  menu.innerHTML = `<h2>Menü</h2>${prefs()}<div class="btns"><button data-do="mute">Ton ${sound.on ? "ausschalten" : "einschalten"}</button>${document.fullscreenEnabled || howFull() ? `<button data-do="full">Vollbild</button>` : ""}${lobby?.boss ? `<button data-do="lobby">Rennen abbrechen</button>` : ""}<a href="/" style="align-self:center">Spiel verlassen</a></div><small>${stage ? `${Math.round(stage.fps)} Bilder pro Sekunde, ${stage.renderer.domElement.width} × ${stage.renderer.domElement.height} Bildpunkte, Stufe ${stage.level}<br>${esc(stage.gpu)}${stage.note ? `<br>${esc(stage.note)}` : ""}` : ""}</small><button data-do="close" class="go">Weiterfahren</button>`;
   if (!menu.open) menu.showModal();
 }
 document.addEventListener("click", (e) => {
@@ -139,7 +141,7 @@ document.addEventListener("click", (e) => {
   switch (d.do) {
     case "join": readName(); return enter();
     case "mute": sound.set(!sound.on); return openMenu();
-    case "full": void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}); return menu.close();
+    case "full": if (howFull()) { menu.close(); return howFull()!(); } void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}); return menu.close();
     case "close": return menu.close();
     case "back": return send({ t: "in", back: true });
     case "set": return send({ t: "set", key: d.key, v: d.v });

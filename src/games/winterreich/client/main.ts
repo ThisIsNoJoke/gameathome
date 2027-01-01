@@ -168,7 +168,7 @@ function drawLobby(): void {
       <p class="hint">${l.boss ? (teams ? "Gleiche Teamnummer heißt: ihr spielt zusammen." : l.seats.some((q) => q.bot) ? "Tippe auf die Stärke oder „Team“, um es zu ändern." : "Mit gleicher Teamnummer spielt ihr zusammen.") : l.you < 0 ? "Dieser Bildschirm schaut zu." : "Gleich geht’s los. Wer den Raum geöffnet hat, startet das Spiel."}</p>
     </div>
     ${link!.local ? "" : `<div class="join"><div class="qr">${qr}</div><div style="margin-top:8px">Im selben WLAN scannen<b>${esc(joinUrl.replace(/^https?:\/\//, ""))}</b></div>
-      ${watching ? "" : `<button class="t" data-a="tv" style="margin-top:8px;text-decoration:underline">Auf dem Fernseher zeigen</button>`}</div>`}
+      ${watching ? "" : `<button class="t" data-a="tv" style="margin-top:8px;min-height:40px;text-decoration:underline">Auf dem Fernseher zeigen</button>`}</div>`}
   </div>`;
   lobbyErr = "";
 }
@@ -772,10 +772,10 @@ function act(a: string): void {
 
     case "shouts": showPop(SHOUTS.map((s, n) => `<button data-a="shout:${n}">${esc(s)}</button>`).join(""), "shouts"); break;
     case "shout": link?.send({ t: "shout", i }); pop.hidden = true; break;
-    case "menu": showPop(`<button data-a="pause">${S.pause ? "Weiterspielen" : "Pause"}</button><button data-a="mute">${isMuted() ? "Ton einschalten" : "Ton ausschalten"}</button><button data-a="full">Vollbild</button><button data-a="quality">Grafik: ${["einfach", "mittel", "hoch"][scene.quality]}</button>${S.you >= 0 ? `<button data-a="folk">Mein Volk</button>` : ""}<button data-a="help">So geht’s</button>${S.you >= 0 ? `<button class="red" data-a="resign">Aufgeben</button>` : `<button class="red" data-a="leave">Beenden</button>`}`, "menu"); break;
+    case "menu": showPop(`<button data-a="pause">${S.pause ? "Weiterspielen" : "Pause"}</button><button data-a="mute">${isMuted() ? "Ton einschalten" : "Ton ausschalten"}</button>${document.fullscreenEnabled || howFull() ? `<button data-a="full">Vollbild</button>` : ""}<button data-a="quality">Grafik: ${["einfach", "mittel", "hoch"][scene.quality]}</button>${S.you >= 0 ? `<button data-a="folk">Mein Volk</button>` : ""}<button data-a="help">So geht’s</button>${S.you >= 0 ? `<button class="red" data-a="resign">Aufgeben</button>` : `<button class="red" data-a="leave">Beenden</button>`}`, "menu"); break;
     case "pause": link?.send({ t: "pause" }); pop.hidden = true; break;
     case "mute": toggleMute(); pop.hidden = true; break;
-    case "full": goFull(); pop.hidden = true; break;
+    case "full": pop.hidden = true; if (howFull()) howFull()!(); else goFull(); break;
     case "quality": autoQ = false; scene.setQuality((scene.quality + 2) % 3); pop.hidden = true; act("menu"); break;
     case "help": showPop(`<div style="padding:4px 6px;line-height:1.35">Tippen: auswählen oder Befehl geben<br>Doppelt tippen: zehn dieser Art in der Nähe, jeder weitere Tipp zehn mehr<br>Gruppe: Auswahl merken, links wieder abrufen<br>Halten und ziehen oder Rahmen-Knopf: Gruppe auswählen<br>Ziehen: Karte bewegen, zwei Finger: Zoom<br><br>Speere schlagen Reiter und Elefanten, Reiter schlagen Schützen, Schützen schlagen Fußsoldaten, Plänkler schlagen Schützen, Schwerter schlagen Speere. Rammböcke und Katapulte brechen Mauern.<br><br>Helden: im Rathaus ab der Griechenzeit. Ihre Aura wirkt von selbst, ihre Fähigkeit löst du mit dem Knopf aus.<br><br>Mauern: Dorfbewohner wählen, „Befestigung“, dann die Enden der Linie ziehen. Tippe auf eine fertige Mauer, um ein Tor einzusetzen oder alle Mauern auszubauen. Kämpfer in Turm oder Burg: auswählen, Gebäude antippen, dann „Besetzen“.<br><br>Du gewinnst, wenn alle gegnerischen Rathäuser fallen oder dein Weihnachtsbaum 2½ Minuten steht.</div>`, "help"); break;
     case "resign": showPop(`<button data-a="none2">Weiterspielen</button><button class="red" data-a="resign2">Ja, aufgeben</button>`, "resign"); break;
@@ -785,6 +785,8 @@ function act(a: string): void {
 }
 let popKey = "";
 function showPop(html: string, key: string): void { if (!pop.hidden && popKey === key && key !== "menu") { pop.hidden = true; return; } popKey = key; pop.innerHTML = html; pop.hidden = false; }
+/** Am iPhone gibt es kein Vollbild, dort zeigt party.js stattdessen eine Anleitung */
+const howFull = () => (window as { howFull?: () => void }).howFull;
 function goFull(): void { if (!document.fullscreenElement && matchMedia("(pointer: coarse)").matches) document.documentElement.requestFullscreen?.({ navigationUI: "hide" }).catch(() => {}); }
 
 // ---------- Anzeige ----------

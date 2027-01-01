@@ -61,8 +61,8 @@ export function captain(g: Breitseite, h: Hero, level: Level): void {
       m.lane = lanes[need.indexOf(Math.min(...need))];
     }
     decide(g, h, level, [...g.foes(h.team)]);
-    // Glut fliegt heran: weg von der markierten Stelle
-    if (level > 1) for (const q of g.bombs) { const d = gap(h, q); if (d < ERUPTION.r + 1.5) { m.x = h.x + ((h.x - q.x) / (d || 1)) * 4; m.y = h.y + ((h.y - q.y) / (d || 1)) * 4; break; } }
+    // Glut fliegt heran oder Lava brennt: weg von der Stelle
+    if (level > 1) for (const q of [...g.bombs, ...g.lava]) { const d = gap(h, q); if (d < ERUPTION.r + 1.5) { m.x = h.x + ((h.x - q.x) / (d || 1)) * 4; m.y = h.y + ((h.y - q.y) / (d || 1)) * 4; break; } }
   }
   const d = gap(h, m), k = d < 0.6 ? 0 : Math.min(1, d / 2);
   h.mx = h.recall ? 0 : ((m.x - h.x) / (d || 1)) * k; h.my = h.recall ? 0 : ((m.y - h.y) / (d || 1)) * k;

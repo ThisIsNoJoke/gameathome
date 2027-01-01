@@ -23,7 +23,7 @@ export class Sea {
   /** Kleine Strudel, die es gerade gibt. r wächst und schrumpft */
   eddies: Isle[] = [];
   constructor(readonly map: SeaMap) {
-    this.solid = map.ice.map(() => true);
+    this.solid = map.ice.map((q) => q.row === undefined);
     for (const q of map.isles) for (let u = Math.floor((q.x - q.r - 2) / CELL); u <= (q.x + q.r + 2) / CELL; u++) for (let v = Math.floor((q.y - q.r - 2) / CELL); v <= (q.y + q.r + 2) / CELL; v++) {
       const key = v * 1000 + u, list = this.grid.get(key);
       if (list) list.push(q); else this.grid.set(key, [q]);

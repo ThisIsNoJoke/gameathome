@@ -188,6 +188,11 @@ dialog a { min-height: 44px; display: grid; place-items: center; }
 @media (orientation: landscape) and (max-height: 520px) {
   .pad #ui { padding-top: max(8px, env(safe-area-inset-top)); }
   .bars { max-width: 58%; }
+  .wait { max-width: 760px; gap: 9px; }
+  .wait h1 { font-size: 30px; }
+  .wait .go { min-height: 46px; font-size: 21px; box-shadow: 0 0 0 6px var(--night); }
+  dialog[open] { gap: 8px; }
+  dialog { padding: 12px 18px; }
   .pad .stock { margin-top: 6px; }
   .build, .more { top: max(8px, env(safe-area-inset-top)); }
   #again { top: calc(max(8px, env(safe-area-inset-top)) + 54px); }

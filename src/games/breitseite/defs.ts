@@ -74,9 +74,9 @@ export const GEAR: Gear[] = [
     ways: [{ name: "Gewitter", text: "Springt auf sieben Ziele", power: 1.15, gun: { chain: 7 } }, { name: "Überladung", text: "Weniger Sprünge, viel mehr Schaden", power: 1.6, gun: { chain: 1 } }] },
   { name: "Eichen\u00adplanken", text: "Mehr Rumpf", info: "Du hältst mehr Treffer aus.", price: 200, hp: 350,
     ways: [{ name: "Eisenplatten", text: "Noch viel mehr Rumpf", power: 1.6 }, { name: "Leichtbau", text: "Etwas mehr Rumpf und schneller", power: 1.1, add: { speed: 0.12 } }] },
-  { name: "Großsegel", text: "Schneller fahren", info: "Mehr Tempo, immer.", price: 200, speed: 0.12,
+  { name: "Groß\u00adsegel", text: "Schneller fahren", info: "Mehr Tempo, immer.", price: 200, speed: 0.12,
     ways: [{ name: "Sturmsegel", text: "Noch schneller", power: 1.4 }, { name: "Starke Masten", text: "Dazu ein dicker Rumpf", power: 1, add: { hp: 550 } }] },
-  { name: "Zimmermann", text: "Repariert ständig", info: "Flickt dein Schiff laufend, auch im Kampf.", price: 240, repair: 9,
+  { name: "Zimmer\u00admann", text: "Repariert ständig", info: "Flickt dein Schiff laufend, auch im Kampf.", price: 240, repair: 9,
     ways: [{ name: "Werftmeister", text: "Repariert viel schneller", power: 1.7 }, { name: "Stückmeister", text: "Dazu laden Waffen schneller", power: 1, add: { rate: 0.2 } }] },
   { name: "Fernrohr", text: "Mehr Reichweite", info: "Alle Waffen reichen weiter.", price: 260, range: 0.12,
     ways: [{ name: "Adlerauge", text: "Noch mehr Reichweite", power: 1.35 }, { name: "Zielhilfe", text: "Dazu laden Waffen schneller", power: 1, add: { rate: 0.2 } }] },
@@ -158,6 +158,8 @@ export const DOCK = 11;
 // ---------- Eigene Regeln einzelner Karten ----------
 /** Rumpf einer Eisscholle zu Beginn (die Startkanone braucht gut zwölf Sekunden, Gold gibt es dafür keins), Sekunden bis sie wieder zufriert */
 export const ICE_HP = 330, REFREEZE = 75;
+/** Treibeis: legt sich als Riegel quer über eine Fahrrinne, gespiegelt für beide Seiten. Umkreis und Rumpf je Scholle, erstes Mal, Abstand, Vorwarnung, so lange hält es. Ist die Stelle länger als `tries` Sekunden besetzt, bleibt sie frei */
+export const DRIFT = { r: 2.7, hp: 240, first: 22, every: 24, warn: 3, lasts: 40, tries: 9 };
 /** Strudelgold: liegt im Auge, erstes Mal, Sekunden bis zum nächsten, Lohn zu Beginn */
 export const SWIRL_GOLD = { first: 30, every: 35, gold: 240 };
 /** Kleine Strudel: entstehen paarweise an immer neuen Stellen mit Treibgut im Auge. Umkreis, erstes Mal, Abstand, Dauer, so lange wachsen sie */
@@ -167,4 +169,8 @@ export const FOG_SIGHT = 3.5, FOG_LOUD = 1.2;
 /** Gezeiten: so lange läuft die Strömung in eine Richtung, dann steht das Wasser kurz */
 export const TIDE_RUN = 28, TIDE_REST = 5;
 /** Vulkan: erster Ausbruch, Abstand, Vorwarnung in Sekunden, Schaden und Umkreis je Brocken */
-export const ERUPTION = { first: 40, every: 36, warn: 2.8, pairs: 5, damage: 230, r: 2.5 };
+export const ERUPTION = { first: 30, every: 30, warn: 2.8, pairs: 6, damage: 230, r: 2.5 };
+/** Zwischen den Ausbrüchen spuckt er einzelne Brocken rund um den Krater: erstes Mal, Abstand, Entfernung vom Krater */
+export const SPIT = { first: 8, every: 5, near: 9, far: 24 };
+/** Lava bleibt auf dem Wasser liegen: Sekunden, Umkreis, Schaden je Sekunde */
+export const LAVA = { lasts: 7, r: 2.1, burn: 55 };

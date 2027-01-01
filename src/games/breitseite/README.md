@@ -35,16 +35,17 @@ In der Aufstellung wählt man die **Spielart**: gegeneinander oder gemeinsam geg
 | Atoll | Palmeninseln | 2 | 4 bis 8 |
 | Meerenge | enge Küste | 1 | 2 bis 4 |
 | Mahlstrom | Küste um einen Strudel | 2 | 4 bis 12 |
-| Packeis | Eisinseln mit gesperrter Mitte | 2 | 4 bis 12 |
-| Vulkan | schwarze Lavainseln | 3 | 6 bis 12 |
+| Packeis | Eisinseln mit gesperrter Mitte und Treibeis in den Fahrrinnen | 2 | 4 bis 12 |
+| Vulkan | schwarze Inseln, der Vulkan spuckt Lava | 3 | 6 bis 12 |
 | Gezeitenstrom | Palmeninseln | 3 | 6 bis 12 |
 | Schmugglerriff | Palmeninseln mit Nebelbänken | 2 | 4 bis 10 |
 
 **Karten mit eigener Regel** (Werte am Ende von `defs.ts`, Strudel und Strömung in `sail.ts`):
 
 - **Mahlstrom:** Der Strudel trägt Heldenschiffe im Kreis und zieht sie zur Mitte. Im Auge liegt etwa alle 35 Sekunden Strudelgold. Wer hineingerät, wird in Fahrtrichtung rund 30 Einheiten weit geschleudert, fast bis zur Festung. Dazu entstehen alle 24 Sekunden zwei kleine Strudel an neuen Stellen, gespiegelt für beide Seiten: Treibgut im Auge, ein kürzerer Schubs, nach 17 Sekunden sind sie weg.
-- **Packeis:** Schollen versperren die Mitte und die Durchgänge. Waffen schießen von selbst darauf, wenn kein Gegner in Reichweite ist. Gold gibt es dafür nicht. Nach 75 Sekunden friert die Stelle wieder zu, aber nie über einem Schiff. Die Straßen der Truppen sind frei.
-- **Vulkan:** Alle 36 Sekunden fliegt Glut auf eine zufällige Straße, auf beiden Seiten gleich. Rote Kreise warnen knapp drei Sekunden vorher. Sie trifft Schiffe und Truppen aller Teams.
+- **Packeis:** Schollen versperren die Mitte und die Durchgänge. Waffen schießen von selbst darauf, wenn kein Gegner in Reichweite ist. Gold gibt es dafür nicht. Nach 75 Sekunden friert die Stelle wieder zu, aber nie über einem Schiff.
+  Alle 24 Sekunden, zuerst nach 22, legt sich dazu Treibeis quer über eine Fahrrinne, auf beiden Seiten gleich. Helle Kreise warnen drei Sekunden vorher. Dort kommt niemand durch, bis eine Scholle zerschossen ist. Truppen schießen sich selbst frei. Nach 40 Sekunden taut der Rest.
+- **Vulkan:** Alle 5 Sekunden spuckt er zwei Lavabrocken ins Meer, alle 30 Sekunden bricht er über einer ganzen Straße aus, auf beiden Seiten gleich. Rote Kreise warnen knapp drei Sekunden vorher. Der Einschlag trifft Schiffe und Truppen aller Teams, danach brennt die Lava 7 Sekunden weiter und schadet jedem, der hindurchfährt.
 - **Gezeitenstrom:** Zwei gegenläufige Strömungen zwischen den Straßen, alle 28 Sekunden drehen sie um.
 - **Schmugglerriff:** Wer in einer Nebelbank liegt, ist nur aus nächster Nähe zu treffen. Wer schießt, verrät sich kurz.
 
