@@ -6,11 +6,11 @@ export const FREE_SHEETS: SheetId[] = ["leer", "leer-2", "bagger", "feuerwehr", 
 const ID = "fingerfarben.";
 /** Diese Kennungen müssen genauso in App Store Connect stehen */
 export const ALL = `${ID}alles`;
-export type Pack = { id: string; name: string; sheets: SheetId[] };
+export type Pack = { id: string; name: string; en: string; sheets: SheetId[] };
 export const PACKS: Pack[] = [
-  { id: `${ID}baustelle`, name: "Baustelle und Kraftpakete", sheets: ["radlader", "kipper", "mischer", "kran", "walze", "traktor", "muellauto", "monstertruck", "gueterzug"] },
-  { id: `${ID}unterwegs`, name: "Unterwegs", sheets: ["rennen", "polizei", "krankenwagen", "bus", "motorrad", "hubschrauber", "zug", "flugzeug", "boot"] },
-  { id: `${ID}tiere`, name: "Tiere und mehr", sheets: ["schildkroete", "pinguin", "eule", "marienkaefer", "krake", "roboter", "haus", "blume", "schneemann", "formen"] },
+  { id: `${ID}baustelle`, name: "Baustelle und Kraftpakete", en: "Building Site and Big Trucks", sheets: ["radlader", "kipper", "mischer", "kran", "walze", "traktor", "muellauto", "monstertruck", "gueterzug"] },
+  { id: `${ID}unterwegs`, name: "Unterwegs", en: "On the Go", sheets: ["rennen", "polizei", "krankenwagen", "bus", "motorrad", "hubschrauber", "zug", "flugzeug", "boot"] },
+  { id: `${ID}tiere`, name: "Tiere und mehr", en: "Animals and More", sheets: ["schildkroete", "pinguin", "eule", "marienkaefer", "krake", "roboter", "haus", "blume", "schneemann", "formen"] },
 ];
 
 /** Bilder, die mit diesen Käufen offen sind, in der Reihenfolge des Bilderbuchs */

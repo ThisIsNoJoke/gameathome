@@ -1,5 +1,6 @@
 // client/film.ts — Nimmt die lebendige Animation als kurzes Video auf
 import { H, W } from "../shared";
+import { NAME, say } from "./words";
 const VW = 960, VH = 720, BAR = 60;
 
 export type Film = { frame(): void; stop(): Promise<Blob | null>; name: string };
@@ -15,7 +16,7 @@ export function film(layers: () => HTMLCanvasElement[]): Film | null {
     for (const l of layers()) if (!l.hidden && l.width) g.drawImage(l, 0, 0, VW, VW * H / W);
     g.fillStyle = "#33454d"; g.fillRect(0, VH, VW, BAR);
     g.fillStyle = "#fff"; g.font = "600 28px system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
-    g.fillText("Gemalt mit Fingerfarben", VW / 2, VH + BAR / 2);
+    g.fillText(`${say("Gemalt mit", "Painted with")} ${NAME}`, VW / 2, VH + BAR / 2);
   };
   frame();
   const stream = c.captureStream(30), chunks: Blob[] = [];
@@ -23,7 +24,7 @@ export function film(layers: () => HTMLCanvasElement[]): Film | null {
   try { rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 4_000_000 }); rec.start(); } catch { return null; }
   rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
   return {
-    frame, name: `Fingerfarben.${type.startsWith("video/mp4") ? "mp4" : "webm"}`,
+    frame, name: `${NAME}.${type.startsWith("video/mp4") ? "mp4" : "webm"}`,
     stop: () => new Promise((done) => {
       const end = () => { for (const t of stream.getTracks()) t.stop(); done(chunks.length ? new Blob(chunks, { type: type.split(";")[0] }) : null); };
       if (rec.state === "inactive") return end();

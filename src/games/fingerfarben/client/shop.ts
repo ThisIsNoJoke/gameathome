@@ -4,6 +4,7 @@ import { ALL, PACKS } from "../packs";
 import { buy, offers, onOwned, ownedPacks, restore, type Offer } from "./native";
 import { closeDialog, dialog } from "./parents";
 import { outline } from "./paper";
+import { say } from "./words";
 
 function thumb(id: SheetId): HTMLCanvasElement {
   const c = document.createElement("canvas"), g = c.getContext("2d")!;
@@ -13,11 +14,11 @@ function thumb(id: SheetId): HTMLCanvasElement {
 
 export async function shop(): Promise<void> {
   const total = PACKS.reduce((n, p) => n + p.sheets.length, 0);
-  const d = dialog(`<h2>Mehr Bilder</h2><p>Einmal zahlen, für immer behalten. Kein Abo.</p>
-    ${PACKS.map((p) => `<article data-pack="${p.id}"><div class="thumbs"></div><b>${p.name}</b><small>${p.sheets.length} Bilder</small><button data-buy="${p.id}" disabled>…</button></article>`).join("")}
-    <article data-pack="${ALL}"><b>Alles</b><small>Alle ${total} Bilder und alle künftigen Pakete</small><button data-buy="${ALL}" disabled>…</button></article>
+  const d = dialog(`<h2>${say("Mehr Bilder", "More pictures")}</h2><p>${say("Einmal zahlen, für immer behalten. Kein Abo.", "Pay once, keep them forever. No subscription.")}</p>
+    ${PACKS.map((p) => `<article data-pack="${p.id}"><div class="thumbs"></div><b>${say(p.name, p.en)}</b><small>${p.sheets.length} ${say("Bilder", "pictures")}</small><button data-buy="${p.id}" disabled>…</button></article>`).join("")}
+    <article data-pack="${ALL}"><b>${say("Alles", "Everything")}</b><small>${say(`Alle ${total} Bilder und alle künftigen Pakete`, `All ${total} pictures and every future pack`)}</small><button data-buy="${ALL}" disabled>…</button></article>
     <p class="state" role="status"></p>
-    <button data-restore>Käufe wiederherstellen</button><button class="main" data-close>Zurück zum Malen</button>`, 180);
+    <button data-restore>${say("Käufe wiederherstellen", "Restore purchases")}</button><button class="main" data-close>${say("Zurück zum Malen", "Back to painting")}</button>`, 180);
   d.firstElementChild!.classList.add("shop");
   for (const p of PACKS) d.querySelector(`[data-pack="${p.id}"] .thumbs`)!.append(...p.sheets.map(thumb));
   const state = d.querySelector(".state")!;
@@ -27,7 +28,7 @@ export async function shop(): Promise<void> {
     for (const b of d.querySelectorAll<HTMLButtonElement>("[data-buy]")) {
       const id = b.dataset.buy!, mine = have.includes(id) || have.includes(ALL);
       const price = list.find((o) => o.id === id)?.price;
-      b.textContent = mine ? "Gekauft" : price ?? "–";
+      b.textContent = mine ? say("Gekauft", "Purchased") : price ?? "–";
       b.disabled = mine || !price || working;
     }
   };
@@ -38,17 +39,17 @@ export async function shop(): Promise<void> {
     if ("close" in b.dataset) { off(); return closeDialog(); }
     working = true; draw();
     if ("restore" in b.dataset) {
-      state.textContent = "Käufe werden gesucht …";
-      state.textContent = !await restore() ? "Das hat nicht geklappt. Bitte später noch einmal versuchen." : ownedPacks().length ? "Käufe sind wieder da." : "Mit diesem Apple-Konto wurde noch nichts gekauft.";
+      state.textContent = say("Käufe werden gesucht …", "Looking for purchases …");
+      state.textContent = !await restore() ? say("Das hat nicht geklappt. Bitte später noch einmal versuchen.", "That didn’t work. Please try again later.") : ownedPacks().length ? say("Käufe sind wieder da.", "Your purchases are back.") : say("Mit diesem Apple-Konto wurde noch nichts gekauft.", "Nothing has been purchased with this Apple Account yet.");
     } else {
       state.textContent = "";
       const r = await buy(b.dataset.buy!);
-      state.textContent = { ok: "Danke! Die neuen Bilder liegen im Bilderbuch.", pending: "Der Kauf wartet noch auf Freigabe in der Familie.", cancelled: "", failed: "Der Kauf hat nicht geklappt. Es wurde nichts freigeschaltet." }[r];
+      state.textContent = { ok: say("Danke! Die neuen Bilder liegen im Bilderbuch.", "Thank you! The new pictures are in the picture book."), pending: say("Der Kauf wartet noch auf Freigabe in der Familie.", "This purchase is waiting for approval from your family."), cancelled: "", failed: say("Der Kauf hat nicht geklappt. Es wurde nichts freigeschaltet.", "The purchase didn’t go through. Nothing was unlocked.") }[r];
     }
     working = false; draw();
   };
   draw();
   list = await offers();
-  if (!list.length) state.textContent = "Der App Store ist gerade nicht erreichbar. Zum Kaufen braucht das iPad Internet.";
+  if (!list.length) state.textContent = say("Der App Store ist gerade nicht erreichbar. Zum Kaufen braucht das iPad Internet.", "The App Store can’t be reached right now. The iPad needs internet to buy pictures.");
   draw();
 }

@@ -4,7 +4,7 @@ import type { Conn } from "../src/games/types";
 import { parseIfconfig, parseOverride, rankAddresses } from "../src/net";
 import { Session } from "../src/party/session";
 
-type State = { t: string; phase: string; you: number; room: string; left: number | null; tie: boolean; need: number; game: { id: string } | null; members: { name: string; on: boolean; vote: string | null }[]; games: { id: string; playable: boolean }[] };
+type State = { t: string; phase: string; you: number; room: string; left: number | null; askLeft: number | null; tie: boolean; need: number; game: { id: string } | null; members: { name: string; on: boolean; vote: string | null }[]; games: { id: string; playable: boolean }[] };
 
 function setup(random = () => 0) {
   let now = 1000;
@@ -53,6 +53,41 @@ test("Zurück zur Auswahl braucht eine Mehrheit der Anwesenden", () => {
   wait(0);
   expect(a.state).toMatchObject({ phase: "vote", game: null });
   expect(a.state.members.map((m) => m.vote)).toEqual([null, null, null]);
+});
+
+test("Neues Spiel: Ein stummes Handy blockiert nicht, ein ausdrückliches Weiterspielen schon", () => {
+  const { connect, wait } = setup();
+  const tv = connect("tv-1", "", true), a = connect("anna"), b = connect("ben"); // ben bleibt verbunden, antwortet aber nicht
+  const play = () => {
+    for (const p of [a, b]) p.say({ t: "vote", game: "turbo-kartel" });
+    a.say({ t: "go" });
+    wait(3_500);
+    expect(a.state.phase).toBe("playing");
+  };
+  play();
+  a.say({ t: "again" });
+  wait(0);
+  expect(b.state.askLeft).toBe(20_000);
+  wait(19_000);
+  expect(a.state.phase).toBe("playing");
+  wait(1_000);
+  expect([tv, a, b].map((x) => x.state.phase)).toEqual(["vote", "vote", "vote"]);
+
+  play();
+  a.say({ t: "again" });
+  wait(0);
+  b.say({ t: "again", on: false });
+  wait(60_000);
+  expect(a.state.phase).toBe("playing");
+  // Zurückgezogen und neu gefragt: Das alte Nein zählt nicht mehr, die Frist beginnt von vorn
+  a.say({ t: "again", on: false });
+  wait(0);
+  expect(a.state.askLeft).toBeNull();
+  a.say({ t: "again" });
+  wait(0);
+  expect(a.state.phase).toBe("playing");
+  wait(20_000);
+  expect(a.state.phase).toBe("vote");
 });
 
 test("Allein startet nichts von selbst; Nachzügler verlängern die Bedenkzeit", () => {

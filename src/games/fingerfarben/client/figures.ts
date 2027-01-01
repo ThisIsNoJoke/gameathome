@@ -10,6 +10,10 @@ import type { Drive, Trip } from "./tracks";
 export type Move = (o: Object3D, t: number, k: number, home: { x: number; y: number }, trip?: Trip) => void;
 export type Part = {
   areas: number[];
+  /** Nur dieses Stück eines Pfads aus mehreren: das erste oder alle weiteren */
+  only?: "first" | "rest";
+  /** Leuchtet selbst, wird also nicht beschienen und wirft keinen Schatten */
+  glow?: true;
   /** Dicke Formen, der Rest bleibt flach. Fehlt es, sind alle dick. */
   solid?: number[];
   ink?: number[];
@@ -37,7 +41,7 @@ export type Part = {
   wave?: number;
   move?: Move;
 };
-export type Actor = { at?: [number, number]; move: Move; /** Fährt auf einer Strecke (tracks.ts), move zählt dann nicht. Fahrzeuge hüpfen nicht. */ drive?: Drive; parts: Part[]; /** Macht immer dasselbe, wie Sonne und Wellen */ stay?: true; /** Eigene Abwechslung statt der allgemeinen */ others?: Move[]; /** Auspuff: hier steigen Wölkchen auf */ puffs?: [number, number]; /** Steht auf dem Boden: dort liegt ein Schatten (Höhe auf dem Blatt, halbe Breite) */ ground?: [number, number] };
+export type Actor = { at?: [number, number]; /** Von hier kommt das Licht (alive.ts) */ light?: true; move: Move; /** Fährt auf einer Strecke (tracks.ts), move zählt dann nicht. Fahrzeuge hüpfen nicht. */ drive?: Drive; parts: Part[]; /** Macht immer dasselbe, wie Sonne und Wellen */ stay?: true; /** Eigene Abwechslung statt der allgemeinen */ others?: Move[]; /** Auspuff: hier steigen Wölkchen auf */ puffs?: [number, number]; /** Steht auf dem Boden: dort liegt ein Schatten (Höhe auf dem Blatt, halbe Breite) */ ground?: [number, number] };
 
 const { sin, cos, abs, PI } = Math;
 /** Kürzester Weg zurück, damit beim Anhalten niemand zehn Umdrehungen aufholt */
@@ -163,7 +167,11 @@ export function moveFor(a: Actor, variant: number, index: number): Move {
   return list[(variant - 1 + index) % list.length];
 }
 
-const sun = (area: number): Actor => ({ stay: true, move: pulse, parts: [{ areas: [area], depth: 70 }] });
+/** Die Scheibe atmet und nickt freundlich, der Strahlenkranz dreht sich langsam um sie und reckt sich im Takt */
+const shine: Move = (o, t, k) => { o.scale.setScalar(1 + k * 0.05 * sin(t * 2.2)); };
+const nodding: Move = (o, t, k) => { o.rotation.set(k * 0.16 * sin(t * 1.1), k * 0.3 * sin(t * 0.8), 0); };
+const wreath: Move = (o, t, k) => { o.rotation.z = -k * wrap(t * 0.32) ; o.scale.setScalar(1 + k * 0.07 * sin(t * 2.2 - 0.9)); };
+const sun = (area: number): Actor => ({ light: true, stay: true, move: shine, parts: [{ areas: [area], only: "first", depth: 74, glow: true, move: nodding }, { areas: [area], only: "rest", depth: 20, glow: true, move: wreath }] });
 const cloud = (area: number, way: number): Actor => ({ stay: true, move: drift(way), parts: [{ areas: [area], depth: 60 }] });
 const one = (areas: number[], depth: number, move: Move, more: Partial<Part> & { pivot?: [number, number]; stay?: true } = {}): Actor => ({ at: more.pivot, stay: more.stay, move, parts: [{ areas, depth, ...more }] });
 
@@ -263,9 +271,9 @@ export const ACTORS: Partial<Record<SheetId, Actor[]>> = {
     others: [0.35, -0.5, 0.7].map((a): Move => (o, t, k) => { o.rotation.y = k * a * sin(t * 0.6); o.scale.setScalar(1 - 0.15 * k); }),
     parts: [
       { areas: [3, 4], box: true, depth: 50, ink: [0], under: [8] },
-      { areas: [5, 6, 7, 8, 9], box: true, depth: 45, at: [670, 330], ink: [1], move: (o, t, k) => { o.rotation.y = k * 0.85 * sin(t * 0.7); } },
+      { areas: [5, 6, 7, 8, 9], box: true, depth: 45, at: [670, 330], ink: [1], move: (o, t, k) => { o.rotation.y = k * (mood.jib ?? 0.85 * sin(t * 0.7)); } },
       // Last fährt am Ausleger entlang und pendelt
-      { areas: [10, 11], box: true, depth: 85, on: 1, at: [1235, 325], ink: [2, 3], move: (o, t, k, at) => { o.position.x = at.x - k * 190 * (1 - cos(t * 0.9)); o.rotation.z = k * 0.12 * sin(t * 2.3) * Math.min(1, t); } },
+      { areas: [10, 11], box: true, depth: 85, on: 1, at: [1235, 325], ink: [2, 3], move: (o, t, k, at) => { o.position.x = at.x - k * 380 * (mood.cart ?? (1 - cos(t * 0.9)) / 2); o.position.y = at.y - k * (mood.drop ?? 0); o.rotation.z = k * (mood.cart === undefined ? 0.12 : 0.05) * sin(t * 2.3) * Math.min(1, t); } },
     ],
   }],
   walze: [sun(0), cloud(1, -150), {
@@ -408,7 +416,7 @@ export const ACTORS: Partial<Record<SheetId, Actor[]>> = {
     ],
   }, one([19], 45, (o, t, k, home) => { const a = Math.max(0, t % 3 - 1) / 2; o.position.set(home.x, home.y + k * 1300 * a * (1 - a), 150 * k); o.rotation.z = k * wrap(2 * PI * ease(a)); }, { black: [2], stay: true })],
   eule: [
-    one([0], 110, pulse, { stay: true }), ...span(1, 5).map((i) => one([i], 22, twirl(0.8 + i * 0.2), { stay: true })),
+    { ...one([0], 110, pulse, { stay: true, glow: true }), light: true }, ...span(1, 5).map((i) => one([i], 22, twirl(0.8 + i * 0.2), { stay: true })),
     {
       at: [800, 660],
       move: (o, t, k, home) => { const a = t * 0.8, go = Math.min(1, t); o.position.set(home.x + k * 420 * sin(a), home.y + k * go * (90 + 60 * sin(a * 2) + 22 * sin(t * 7)), -k * 350 * (1 - cos(a))); o.rotation.set(0, k * 0.8 * sin(a), -k * 0.25 * cos(a) * go); o.scale.setScalar(1 - 0.25 * k); },
@@ -492,7 +500,7 @@ export const ACTORS: Partial<Record<SheetId, Actor[]>> = {
     one(span(15, 18), 55, lap(-1, 420, 420, 1.5, 120, 1), { ink: [3], black: [2] }),
   ],
   eis: [
-    one(span(0, 8), 50, roll(0.7), { solid: [0], pivot: [300, 300] }),
+    { light: true, stay: true, at: [300, 300], move: shine, parts: [{ areas: [0], depth: 80, glow: true, move: nodding }, { areas: span(1, 8), under: [10, 12, 15, 16], depth: 22, glow: true, move: wreath }] },
     { at: [790, 1090], move: hop(80, 3.2, 1.1), ground: [1096, 260], parts: [
       { areas: [9], depth: 26, z: -70, at: [950, 480], under: [11] },
       { areas: [10], depth: 170, at: [610, 440], under: [12, 13, 15, 16], move: scoop(0) }, { areas: [11], depth: 170, at: [970, 440], under: [12, 13, 15, 16], move: scoop(1) },

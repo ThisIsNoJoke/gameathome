@@ -4,7 +4,12 @@ import WebKit
 /// Nimmt Wünsche aus dem Malspiel entgegen: speichern, teilen, kaufen. Gegenstück: client/native.ts
 @MainActor
 final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelegate {
+    #if SHOP
     private let store = Store()
+    private var owned: [String] { store.ownedList }
+    #else
+    private let owned: [String] = []
+    #endif
     private weak var view: WKWebView?
 
     private static let artFile: URL = {
@@ -15,11 +20,15 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDeleg
 
     func start(_ view: WKWebView) {
         self.view = view
+        #if SHOP
         store.changed = { [weak self] in self?.tellOwned() }
         Task {
             await store.refresh()
             load()
         }
+        #else
+        load()
+        #endif
     }
 
     private func load() {
@@ -27,14 +36,16 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDeleg
         let art = (try? String(contentsOf: Self.artFile, encoding: .utf8)) ?? ""
         let scripts = view.configuration.userContentController
         scripts.removeAllUserScripts()
-        scripts.addUserScript(WKUserScript(source: "window.ffSaved = \(Self.json(art)); window.ffOwned = \(Self.json(store.ownedList));",
+        scripts.addUserScript(WKUserScript(source: "window.ffSaved = \(Self.json(art)); window.ffOwned = \(Self.json(owned));",
                                            injectionTime: .atDocumentStart, forMainFrameOnly: true))
         view.load(URLRequest(url: BundleFiles.start))
     }
 
+    #if SHOP
     private func tellOwned() {
-        view?.evaluateJavaScript("window.ffOwnedChanged && window.ffOwnedChanged(\(Self.json(store.ownedList)))", completionHandler: nil)
+        view?.evaluateJavaScript("window.ffOwnedChanged && window.ffOwnedChanged(\(Self.json(owned)))", completionHandler: nil)
     }
+    #endif
 
     private static func json<T: Encodable>(_ value: T) -> String {
         guard let data = try? JSONEncoder().encode(value) else { return "null" }
@@ -50,6 +61,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDeleg
             guard let text = body["text"] as? String else { return (false, nil) }
             do { try text.write(to: Self.artFile, atomically: true, encoding: .utf8) } catch { return (false, nil) }
             return (true, nil)
+        #if SHOP
         case "offers":
             return (await store.offers(), nil)
         case "buy":
@@ -57,6 +69,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDeleg
             return (await store.buy(id, in: scene), nil)
         case "restore":
             return (await store.restore(), nil)
+        #endif
         case "share":
             guard let name = body["name"] as? String, let text = body["data"] as? String, let data = Data(base64Encoded: text) else { return (false, nil) }
             return (share(data, name: name), nil)

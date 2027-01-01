@@ -1,7 +1,9 @@
 // client/native.ts — Brücke zur iPad-App (ios/). Im Browser ist app = false und nichts hiervon läuft.
 type Port = { postMessage(m: unknown): Promise<unknown> };
-type Host = Window & { webkit?: { messageHandlers?: { fingerfarben?: Port } }; ffSaved?: string; ffOwned?: string[]; ffOwnedChanged?: (ids: string[]) => void };
-const host = window as Host, port = host.webkit?.messageHandlers?.fingerfarben;
+type Host = Window & { /** Ersatz-Brücke der Datei zum Mitnehmen (offline.ts) */ ffPort?: Port; webkit?: { messageHandlers?: { fingerfarben?: Port } }; ffSaved?: string; ffKeep?: (text: string) => boolean; ffOwned?: string[]; ffOwnedChanged?: (ids: string[]) => void };
+const host = window as Host, port = host.ffPort ?? host.webkit?.messageHandlers?.fingerfarben;
+/** Eine einzelne HTML-Datei im Browser: verhält sich wie die App, hat aber deren Rahmen nicht */
+export const file = Boolean(host.ffPort);
 
 export const app = Boolean(port);
 export type Offer = { id: string; price: string };
@@ -22,7 +24,12 @@ export const buy = (id: string) => ask<Bought>({ do: "buy", id }, "failed");
 export const restore = () => ask<boolean>({ do: "restore" }, false);
 /** Gemalte Bilder liegen als Datei in der App, nicht im Browserspeicher: den darf iOS bei Platzmangel leeren */
 export const saved = () => host.ffSaved ?? "";
-export const saveArt = (text: string) => void ask({ do: "save", text }, null);
+export function saveArt(text: string): boolean {
+  // Die Datei zum Mitnehmen merkt sofort, wenn der Browserspeicher voll ist
+  if (host.ffKeep) return host.ffKeep(text);
+  void ask({ do: "save", text }, null);
+  return true;
+}
 
 /** Teilen-Menü des iPads: speichern, Nachricht, AirDrop … */
 export async function share(file: Blob, name: string): Promise<boolean> {

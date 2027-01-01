@@ -5,6 +5,7 @@ export type Mood = {
   /** Flügel: Winkel statt des üblichen Schlags */ wings?: number;
   /** Triebwerk: Länge der Flamme */ fire?: number;
   /** Eiskugeln und Kirsche: links, rechts, oben. Versatz [x, y] */ scoops?: [number, number][];
+  /** Kran: Ausleger drehen, Laufkatze (0 = außen bis 1 = am Turm), Last senken */ jib?: number; cart?: number; drop?: number;
   /** Oberwagen des Baggers dreht zusätzlich */ turn?: number;
 };
 export const mood: Mood = {};
