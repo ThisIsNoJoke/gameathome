@@ -1,12 +1,18 @@
 // src/games/breitseite/bots.ts — Computerkapitäne: hinter den eigenen Truppen kämpfen, angeschlagen heimkehren, einkaufen
 import type { Level } from "../../kit/rooms";
-import { BAY, BEACON, BEAST, CARGO, GEAR, gearPrice, hullOpen, HULLS, hullPrice, MAX_LEVEL, TICK_RATE, TOWER } from "./defs";
-import { HARBOR_ID, TOWER_ID, TROOP_ID, WILD, type Breitseite, type Hero, type Unit } from "./engine";
+import { BAY, BEACON, BEAST, CARGO, ERUPTION, FOG_SIGHT, GEAR, gearPrice, hullOpen, HULLS, hullPrice, isBig, MAX_LEVEL, TICK_RATE, TOWER } from "./defs";
+import { HARBOR_ID, RAIDERS, TOWER_ID, TROOP_ID, WILD, type Boat, type Breitseite, type Hero, type Unit } from "./engine";
 import { laneGap, laneProgress } from "./maps";
 
 export type Mind = { think: number; lane: number; wish: { gear?: number; /** Meisterstufe */ way?: number; hull?: number } | null; back: boolean; /** Bucht, zu der er gerade will */ bay: number; x: number; y: number };
 
 const gap = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
+
+/** Abstand eines Punkts q von der Strecke a bis b */
+function aside(a: { x: number; y: number }, b: { x: number; y: number }, q: { x: number; y: number }): number {
+  const dx = b.x - a.x, dy = b.y - a.y, t = Math.max(0, Math.min(1, ((q.x - a.x) * dx + (q.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+  return gap(q, { x: a.x + dx * t, y: a.y + dy * t });
+}
 
 /** Nächster Kauf: erst Plätze füllen, dann größerer Rumpf, sonst verbessern. null = alles fertig */
 function wish(g: Breitseite, h: Hero): Mind["wish"] {
@@ -49,6 +55,8 @@ export function captain(g: Breitseite, h: Hero, level: Level): void {
       m.lane = lanes[need.indexOf(Math.min(...need))];
     }
     decide(g, h, level, [...g.foes(h.team)]);
+    // Glut fliegt heran: weg von der markierten Stelle
+    if (level > 1) for (const q of g.bombs) { const d = gap(h, q); if (d < ERUPTION.r + 1.5) { m.x = h.x + ((h.x - q.x) / (d || 1)) * 4; m.y = h.y + ((h.y - q.y) / (d || 1)) * 4; break; } }
   }
   const d = gap(h, m), k = d < 0.6 ? 0 : Math.min(1, d / 2);
   h.mx = h.recall ? 0 : ((m.x - h.x) / (d || 1)) * k; h.my = h.recall ? 0 : ((m.y - h.y) / (d || 1)) * k;
@@ -68,7 +76,7 @@ function pickBay(g: Breitseite, h: Hero, level: Level): number {
 
 function decide(g: Breitseite, h: Hero, level: Level, foes: Unit[]): void {
   const m = h.mind, share = h.hp / h.max, lane = g.map.lanes[m.lane], here = g.progress(h.team, m.lane, h);
-  const close = foes.filter((f) => gap(h, f) - f.r < 9), rivals = close.filter((f) => f.id < HARBOR_ID);
+  const close = foes.filter((f) => gap(h, f) - f.r < ((f as Hero).hidden ? FOG_SIGHT : 9)), rivals = close.filter((f) => f.id < HARBOR_ID);
   if (share < [0, 0.25, 0.35, 0.4][level]) m.back = true;
   if (m.back && share > 0.92) m.back = false;
   // Nebenauftrag: bis zur Höhe der Bucht in der Rinne bleiben, dann geradewegs hinein
@@ -83,13 +91,27 @@ function decide(g: Breitseite, h: Hero, level: Level, foes: Unit[]): void {
     } else { const p = g.lanePoint(h.team, m.lane, here + Math.sign(at - here) * Math.min(5, Math.abs(at - here))); m.x = p.x; m.y = p.y; }
     return;
   }
+  // Strudelgold: wer gerade Luft hat und freie Fahrt, holt es. Einer je Team genügt
+  const prize = level > 1 && !m.back && share > 0.6 && !close.length ? g.loot.find((l) => l.kind === 2) : undefined;
+  if (prize && gap(h, prize) < 26 && !g.heroes.some((q) => q !== h && q.team === h.team && q.alive && gap(q, prize) < gap(h, prize)) && g.map.isles.every((q) => aside(h, prize, q) > q.r + 1.4)) { m.x = prize.x; m.y = prize.y; return; }
   const rich = !!m.wish && h.gold > price(h, m.wish) * 1.15;
   const reach = Math.max(...h.slots.filter((s) => GEAR[s.g].gun).map((s) => Math.min(9, g.gunRange(h, s))));
   let s: number;
+  // Gegen die See: vorderster Angreifer dieser Straße. Ist hier Ruhe und anderswo nicht, geht es über die Festung dorthin
+  const front = (k: number) => Math.min(Infinity, ...g.boats.filter((b) => b.team === RAIDERS && b.lane === k).map((b) => g.progress(h.team, k, b)));
+  if (g.tide && front(m.lane) === Infinity) {
+    const busy = g.lanesOf(h.team).filter((k) => front(k) < Infinity);
+    if (busy.length && here < 14) m.lane = busy.sort((a, b) => front(a) - front(b) || g.random() - 0.5)[h.i % busy.length];
+    else if (busy.length) { const p = g.lanePoint(h.team, m.lane, Math.max(0, here - 5)); m.x = p.x; m.y = p.y; return; }
+  }
   if (m.back || (rich && !close.length)) {
     s = 0;
     if (!close.length && !g.docked(h) && level > 1) h.home = true;
     if (m.back && rivals.length && HULLS[h.hull].ability !== "salve") h.use = true;
+  } else if (g.tide) {
+    const guard = g.guard(m.lane), near = front(m.lane);
+    s = near === Infinity ? guard : Math.max(3, Math.min(guard + 11, near - reach + 1.5));
+    if (level > 1 && (close.length > 3 || close.some((f) => f.id >= TROOP_ID && isBig((f as Boat).kind)))) h.use = HULLS[h.hull].ability !== "segel";
   } else {
     const own = g.boats.filter((b) => b.team === h.team && b.lane === m.lane).map((b) => b.s);
     const hold = Math.max(4, ...g.towers.filter((t) => t.team === h.team && t.lane === m.lane && t.hp > 0).map((t) => g.progress(h.team, m.lane, t)));

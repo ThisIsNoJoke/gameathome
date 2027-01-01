@@ -14,6 +14,8 @@ const LOOK: Record<Land, Look> = {
   kueste: { water: "#1c6390", dark: "rgba(8,44,84,.17)", light: "rgba(90,170,210,.10)", lane: "rgba(200,230,250,.13)", shallow: ["#2f7fa6", "#4f9fb9"], surf: "#eef7f7", bank: "#d8ccae", bank2: "#a99a7b", ground: "#7f9f55", ground2: "#93b163" },
   moor: { water: "#41584f", dark: "rgba(26,40,34,.22)", light: "rgba(120,140,90,.12)", lane: "rgba(205,220,180,.12)", shallow: ["#4f6750", "#5f7650"], surf: "#7d8a55", bank: "#5d4c33", bank2: "#4e4029", ground: "#5f7440", ground2: "#718549" },
   fjord: { water: "#26576f", dark: "rgba(8,30,48,.2)", light: "rgba(140,190,210,.09)", lane: "rgba(210,235,245,.12)", shallow: ["#33697f", "#487f92"], surf: "#d5e6ec", bank: "#7c858c", bank2: "#666f77", ground: "#dfe8ec", ground2: "#f3f8fa" },
+  eis: { water: "#2b7391", dark: "rgba(10,48,78,.18)", light: "rgba(190,235,245,.13)", lane: "rgba(225,245,252,.15)", shallow: ["#4b93ab", "#7fbccb"], surf: "#eefafd", bank: "#a7cfdd", bank2: "#8bb9ca", ground: "#e3f1f6", ground2: "#fafdfe" },
+  vulkan: { water: "#1f5468", dark: "rgba(10,26,36,.24)", light: "rgba(240,150,90,.07)", lane: "rgba(215,230,230,.12)", shallow: ["#35606a", "#4b6e70"], surf: "#c9d3cd", bank: "#4b4443", bank2: "#3a3333", ground: "#5b504b", ground2: "#473d3a" },
 };
 type Round = { x: number; y: number; r: number };
 /** Viele runde Stücke als eine Fläche: überlappende Teile ergeben eine durchgehende Küste */
@@ -91,9 +93,20 @@ export function sea(g: G, m: SeaMap): void {
       else if (n > 0.86) snag(g, x, y, s * 1.2); else if (n > 0.62) leafy(g, x, y, s * 0.75); else if (n < 0.3) reeds(g, x, y, 5); else if (n < 0.36) disc(g, x, y, 0.5, "#3f5a55");
       continue;
     }
-    if (d > 0 && d < 0.6 && n > 0.72) { rock(g, x, y, 0.22 + s * 0.12, m.land === "fjord" ? "#6d777f" : undefined, m.land === "fjord" ? "#eef4f6" : undefined); continue; }
+    if (m.craters.some((q) => Math.hypot(q.x - x, q.y - y) < q.r + 0.9)) continue;
+    const snowy = m.land === "fjord" || m.land === "eis";
+    if (d > 0 && d < 0.6 && n > 0.72) { rock(g, x, y, 0.22 + s * 0.12, snowy ? "#6d777f" : m.land === "vulkan" ? "#2c2626" : undefined, snowy ? "#eef4f6" : m.land === "vulkan" ? "#6b5f5a" : undefined); continue; }
     if (d < 1) continue;
     if (m.land === "insel") { if (n > 0.55) palm(g, x, y, s); }
+    else if (m.land === "eis") {
+      // Eistürme mit Schattenseite
+      if (n > 0.66) { const h = s * (0.7 + n * 0.5); g.fillStyle = "rgba(40,90,115,.25)"; g.beginPath(); g.ellipse(x + 0.25, y + 0.25, h * 0.8, h * 0.55, 0.4, 0, 7); g.fill(); g.fillStyle = "#8fc4d8"; g.beginPath(); g.moveTo(x, y - h); g.lineTo(x + h * 0.6, y + h * 0.3); g.lineTo(x, y + h * 0.5); g.fill(); g.fillStyle = "#fff"; g.beginPath(); g.moveTo(x, y - h); g.lineTo(x - h * 0.6, y + h * 0.3); g.lineTo(x, y + h * 0.5); g.fill(); }
+      else if (n < 0.1) { g.strokeStyle = "rgba(110,170,195,.6)"; g.lineWidth = 0.07; g.beginPath(); g.moveTo(x - 0.7, y); g.lineTo(x, y + 0.25); g.lineTo(x + 0.6, y - 0.1); g.stroke(); }
+    }
+    else if (m.land === "vulkan") {
+      if (n > 0.9) snag(g, x, y, s); else if (n > 0.6) rock(g, x, y, 0.3 + s * 0.25, "#332c2b", "#64574f");
+      else if (n < 0.13) { g.strokeStyle = "#7c2a12"; g.lineWidth = 0.2; g.lineCap = "round"; const a = hash(n, x) * 6.3, u = x + Math.cos(a) * 0.9, v = y + Math.sin(a) * 0.9; g.beginPath(); g.moveTo(x, y); g.lineTo((x + u) / 2 + 0.15, (y + v) / 2 - 0.1); g.lineTo(u, v); g.stroke(); g.strokeStyle = "#ff7a2a"; g.lineWidth = 0.08; g.stroke(); }
+    }
     else if (m.land === "fjord") { if (d > 2.6 && n > 0.9) { rock(g, x, y, 0.75, "#8b959c", "#fff"); } else if (n > 0.6) pine(g, x, y, s, true); }
     else if (d > 1.6 && n > 0.965) cottage(g, x, y, hash(x, 3) > 0.5 ? "#b5533c" : "#8a6a4a");
     else if (n > 0.72) pine(g, x, y, s, false); else if (n > 0.5) leafy(g, x, y, s);
@@ -255,15 +268,19 @@ const portraits: string[] = [];
 export function portrait(hull: number): string {
   return (portraits[hull] ??= layer(248, 140, (g) => { const was = fine; detail(44); g.translate(124, 70); g.scale(44, 44); hero(g, { hull, sl: [], color: "#ff8a2b", own: "#ffc94d", dir: 0, aims: [], kicks: [], speed: 0, iron: false, frozen: false, phase: 1 }, 0.4); detail(was); }).toDataURL());
 }
-/** Kutter, Mörserboot, Galeone, Pirat */
+/** Kutter, Mörserboot, Galeone, Pirat, gegen die See auch Brander, Bombenschiff, Flickboot, Goldschiff */
 export function troop(g: G, kind: number, c: string, dir: number): void {
-  const [l, w] = [[1.35, 0.6], [1.3, 0.75], [2.1, 1], [1.7, 0.75]][kind];
+  const [l, w] = [[1.35, 0.6], [1.3, 0.75], [2.1, 1], [1.7, 0.75], [1, 1], [1.35, 0.55], [2.2, 1.05], [1.6, 0.9], [2.5, 1.25]][kind];
   g.save(); g.translate(0.09, 0.13); g.rotate(dir); stamp(g, `bootsschatten ${kind}`, l + 0.2, w + 0.2, (g) => { hullPath(g, l, w); g.fillStyle = "rgba(4,34,48,.35)"; g.fill(); }); g.restore();
   g.save(); g.rotate(dir);
   stamp(g, `boot ${kind} ${c}`, l * 1.25 + 0.4, 2, (g) => {
   g.strokeStyle = "#5b3a20"; g.lineWidth = 0.07; g.lineCap = "round"; g.beginPath(); g.moveTo(l * 0.4, 0); g.lineTo(l * 0.6, 0); g.stroke();
-  body(g, l, w, "#54341d", kind === 3 ? "#3b3247" : c, "#b98a56", "#dcc08a", false);
+  body(g, l, w, "#54341d", kind === 3 ? "#3b3247" : kind === 8 ? "#d9a520" : c, kind === 7 ? "#dfe9e4" : "#b98a56", kind === 8 ? "#ffe08a" : "#dcc08a", false);
   if (kind === 1) { box(g, -l * 0.42, -w * 0.3, l * 0.27, w * 0.6, 0.05, shade(c, -0.3)); box(g, -l * 0.4, -w * 0.26, l * 0.23, w * 0.52, 0.04, c); disc(g, 0.14, 0, 0.25, "#6b4527"); disc(g, 0.14, 0, 0.21, "#2b3237"); disc(g, 0.17, 0, 0.14, "#59656c"); disc(g, 0.18, 0, 0.1, "#0f1214"); }
+  else if (kind === 5) { for (const [x, y] of [[-0.35, -0.1], [-0.3, 0.13], [0, -0.12], [0.05, 0.11]]) { disc(g, x, y, 0.13, "#3a2216"); disc(g, x, y, 0.095, "#a5331f"); } disc(g, 0.33, 0, 0.1, "#ffb52e"); }
+  else if (kind === 6) { for (const x of [-0.5, 0.28]) { disc(g, x, 0, 0.37, "#3a2413"); disc(g, x, 0, 0.32, "#2b3237"); disc(g, x + 0.04, 0, 0.22, "#6d7a80"); disc(g, x + 0.06, 0, 0.16, "#0f1214"); } for (const q of [-1, 1]) box(g, -0.75, q * 0.36 - 0.05, 1.4, 0.1, 0.02, c); }
+  else if (kind === 7) { sail(g, -0.3, 0.42, 0.26, c); disc(g, 0.28, 0, 0.27, "#2b6f45"); disc(g, 0.28, 0, 0.22, "#fff"); g.fillStyle = "#2f9e55"; g.fillRect(0.22, -0.16, 0.12, 0.32); g.fillRect(0.12, -0.06, 0.32, 0.12); }
+  else if (kind === 8) { sail(g, -0.55, 0.66, 0.36, "#c8901a"); sail(g, 0.5, 0.56, 0.32, "#c8901a"); for (const [x, y] of [[-0.1, -0.2], [0.1, 0.05], [-0.15, 0.18], [0.2, -0.22], [0.02, -0.05]]) { disc(g, x, y, 0.13, "#8a5a10"); disc(g, x, y, 0.1, "#ffd34d"); } }
   else if (kind === 0) sail(g, 0.02, 0.42, 0.32, c);
   else if (kind === 3) { sail(g, 0.05, 0.55, 0.36, "#2f2838", "#8c2f35"); disc(g, 0.32, 0, 0.12, "#f4efe4"); disc(g, 0.35, -0.045, 0.028, "#2f2838"); disc(g, 0.35, 0.045, 0.028, "#2f2838"); }
   else { for (const q of [-1, 1]) for (const k of [-0.5, -0.1, 0.3]) box(g, k, q * w * 0.42 - 0.05, 0.13, 0.1, 0.02, "#20262a"); disc(g, -l * 0.47, 0, 0.07, "#ffe08a"); sail(g, -0.32, 0.6, 0.34, c); sail(g, 0.4, 0.5, 0.32, c); }

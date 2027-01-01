@@ -3,6 +3,10 @@ import { HARBOR, HULLS, TOWER } from "./defs";
 import type { Isle, SeaMap } from "./maps";
 
 const CELL = 4;
+/** Auge eines Strudels und die Fahrt, mit der es ein Schiff hinausschleudert: trägt etwa 30 Einheiten weit, auf dem Mahlstrom fast bis zur Festung */
+export const EYE = 1.9, FLING = 24;
+/** Tempo der Gezeitenströmung, knapp unter dem der langsamsten Schiffe: Dagegen kommt man nur mühsam an */
+const STREAM = 3.8;
 export type Body = { x: number; y: number; r: number };
 export type Sailing = Body & { dir: number; speed: number };
 
@@ -10,17 +14,38 @@ export type Sailing = Body & { dir: number; speed: number };
 export class Sea {
   /** Inseln nach Feldern von CELL Einheiten sortiert */
   private readonly grid = new Map<number, Isle[]>();
+  /** Eisschollen, die gerade stehen. Wer rechnet (Server oder Handy), hält das aktuell */
+  solid: boolean[];
+  /** Strömung: 1 = Flut, -1 = Ebbe, 0 = Stillwasser */
+  tide = 0;
   constructor(readonly map: SeaMap) {
+    this.solid = map.ice.map(() => true);
     for (const q of map.isles) for (let u = Math.floor((q.x - q.r - 2) / CELL); u <= (q.x + q.r + 2) / CELL; u++) for (let v = Math.floor((q.y - q.r - 2) / CELL); v <= (q.y + q.r + 2) / CELL; v++) {
       const key = v * 1000 + u, list = this.grid.get(key);
       if (list) list.push(q); else this.grid.set(key, [q]);
     }
   }
   muddy(u: Body): boolean { return this.map.mud.some((q) => Math.hypot(q.x - u.x, q.y - u.y) < q.r); }
+  foggy(u: Body): boolean { return this.map.fog.some((q) => Math.hypot(q.x - u.x, q.y - u.y) < q.r); }
+  /** Strudel und Strömung tragen ein Heldenschiff mit */
+  drift(h: Sailing, dt: number): void {
+    for (const q of this.map.swirls) {
+      const dx = h.x - q.x, dy = h.y - q.y, d = Math.hypot(dx, dy);
+      if (d >= q.r) continue;
+      if (d < EYE) { h.speed = Math.max(h.speed, FLING); continue; }
+      const k = 1 - d / q.r, round = 4.6 * Math.sqrt(k), pull = Math.min(1.5, 4 * k); // zusammen etwa so schnell wie das langsamste Schiff, sonst käme es nie heraus
+      h.x += ((-dy * round - dx * pull) / d) * dt; h.y += ((dx * round - dy * pull) / d) * dt;
+    }
+    if (this.tide) for (const q of this.map.streams) {
+      const rim = Math.min(q.w / 2 - Math.abs(h.x - q.x), q.h / 2 - Math.abs(h.y - q.y));
+      if (rim > 0) h.x += STREAM * q.dir * this.tide * Math.min(1, rim) * dt;
+    }
+  }
   /** Aus Inseln, stehenden Türmen und Festungen herausschieben, im Meer bleiben */
   clear(u: Body, stands: (tower: number) => boolean): void {
     const out = (x: number, y: number, r: number) => { const dx = u.x - x, dy = u.y - y, d = Math.hypot(dx, dy) || 0.01, need = r + u.r * 0.7; if (d < need) { u.x = x + (dx / d) * need; u.y = y + (dy / d) * need; } };
     for (const q of this.grid.get(Math.floor(u.y / CELL) * 1000 + Math.floor(u.x / CELL)) ?? []) out(q.x, q.y, q.r);
+    this.map.ice.forEach((q, k) => { if (this.solid[k]) out(q.x, q.y, q.r); });
     this.map.towers.forEach((q, k) => { if (stands(k)) out(q.x, q.y, TOWER.r); });
     for (const q of this.map.harbors) out(q.x, q.y, HARBOR.r);
     u.x = Math.max(u.r, Math.min(this.map.w - u.r, u.x)); u.y = Math.max(u.r, Math.min(this.map.h - u.r, u.y));

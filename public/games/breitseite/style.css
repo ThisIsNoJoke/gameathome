@@ -105,3 +105,8 @@ body:not(.playing) #shopBtn, body:not(.playing) #shop { display: none; }
 @media (prefers-reduced-motion: reduce) { #shopBtn.hint { animation: none; } }
 .ship .buy img { display: block; margin: 0 0 2px -4px; }
 #shop .info header img { margin: 4px 0 0; }
+
+/* ---------- Gemeinsam gegen die See ---------- */
+/* Die Stärke der See gibt es nur dort, und mit einem einzigen Team gibt es nichts zu tauschen */
+.opts:has([data-key=mode][data-v=teams][aria-pressed=true]) fieldset:has([data-key=sea]) { display: none; }
+.lobby:has([data-key=mode][data-v=see][aria-pressed=true]) [data-do=move] { display: none; }
