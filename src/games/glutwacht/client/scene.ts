@@ -4,38 +4,57 @@ import * as THREE from "three";
 import { COLORS } from "../defs";
 import { noise } from "../map";
 import type { Assets } from "./assets";
+import { FIRE_MAX, liteBlob, groundTones, liteGround, liteModel, liteParts, type LiteUniforms } from "./lite";
+import { hideTexture } from "./sculpt";
 import { beaconModel, BEAST_MODELS, chestModel, fireModel } from "./models";
 
 const PARTS = /* glsl */ `
-attribute vec2 aMat;
-attribute vec4 aPart;
+attribute vec2 aMat; // Struktur der Haut, Leuchten
+attribute vec4 aPart; // Drehpunkt (z: Kniehöhe oder Seite), Körperteil + Anteil
 attribute vec3 iTeam;
-attribute vec4 iAnim; // Schrittphase, Gehstärke, Zubeißen, Aufblitzen bei Treffern
+attribute vec4 iAnim; // Schrittphase, Gehstärke (Drache: Flug), Zubeißen, Aufblitzen bei Treffern
 varying vec2 vMat;
+varying vec3 vHide;
 varying float vBuild;
 varying vec3 vWorld;
-uniform float uBuilding;
-float partAngle(float k) {
-  float s = sin(iAnim.x), w = iAnim.y;
-  if (k == 1.) return s * .7 * w;
-  if (k == 2.) return -s * .7 * w;
-  if (k == 3.) return iAnim.z > 0. ? .55 * sin(iAnim.z * 6.) + .1 : sin(iAnim.x * .5) * .06;
-  if (k == 4.) return sin(iAnim.x * .7) * .15;
-  return 0.;
-}
 vec2 rot2(vec2 v, float a) { float c = cos(a), s = sin(a); return vec2(c * v.x - s * v.y, s * v.x + c * v.y); }
+void animate(inout vec3 p, inout vec3 n) {
+  float k = floor(aPart.w + .001), wt = min(1., (aPart.w - k) / .98), ph = iAnim.x, w = iAnim.y;
+  vec3 q = p, m = n;
+  if (k < .5) return;
+  if (k < 2.5) { // Läufe: Schwung aus der Schulter, beim Vorsetzen knickt das Knie
+    float t = ph + (k > 1.5 ? 3.1416 : 0.), knee = smoothstep(aPart.z * 1.25, aPart.z * .8, p.y), b = -max(0., cos(t)) * .95 * w * knee, a = sin(t) * .55 * w;
+    q.xy = vec2(aPart.x, aPart.z) + rot2(q.xy - vec2(aPart.x, aPart.z), b);
+    q.xy = aPart.xy + rot2(q.xy - aPart.xy, a); m.xy = rot2(m.xy, a + b);
+  } else if (k < 3.5) {
+    float a = iAnim.z > 0. ? .42 * sin(iAnim.z * 6.) + .06 : sin(ph * .5) * .05;
+    q.xy = aPart.xy + rot2(q.xy - aPart.xy, a); m.xy = rot2(m.xy, a);
+  } else if (k < 4.5) {
+    float far = aPart.x - p.x, a = sin(ph * .7 - far * 1.1) * .16;
+    q.xz = aPart.xz + rot2(q.xz - aPart.xz, a * min(1.6, .4 + far)); m.xz = rot2(m.xz, a);
+  } else if (k < 6.5) { // Flügel: biegen sich nach außen durch, am Boden halb angelegt
+    float sd = k < 5.5 ? 1. : -1., far = abs(p.z - aPart.z), a = mix(1.0 + sin(ph * .4) * .04 - far * .09, sin(ph) * .5 + sin(ph - 1.1) * .13 * far + .1, w);
+    vec2 r = vec2((p.z - aPart.z) * sd * mix(.72, 1., w), p.y - aPart.y);
+    r = rot2(r, a); q.z = aPart.z + r.x * sd; q.y = aPart.y + r.y; q.x -= (1. - w) * far * .36;
+    vec2 e = rot2(vec2(m.z * sd, m.y), a); m.z = e.x * sd; m.y = e.y;
+  } else if (k > 7.5 && k < 8.5) { // Drachenhals: im Flug gestreckt, zum Beißen und Speien gesenkt
+    float a = -.55 * w - .8 * sin(min(iAnim.z, 1.) * 3.1416) * step(0., iAnim.z) * (1. - .6 * w) + sin(ph * .5) * .04;
+    q.xy = aPart.xy + rot2(q.xy - aPart.xy, a); m.xy = rot2(m.xy, a);
+  } else if (k > 8.5) { // Drachenschwanz: am Boden im Bogen, im Flug hebt und streckt er sich
+    float far = max(0., aPart.x - p.x), a = sin(ph * .8 - far * .9) * .09 * min(1.5, far);
+    q.z *= mix(1., .3, w); q.y += w * far * .32; q.xz = aPart.xz + rot2(q.xz - aPart.xz, a); m.xz = rot2(m.xz, a);
+  } else {
+    float a = -.85 * w + sin(ph + aPart.x * 2. + sign(p.z) * 1.57) * .22 * (1. - w);
+    q.xy = aPart.xy + rot2(q.xy - aPart.xy, a); m.xy = rot2(m.xy, a);
+  }
+  p = mix(p, q, wt); n = normalize(mix(n, m, wt));
+}
+vec3 hideUv() { return vec3(position.x * 1.15, (position.y + position.z) * 1.9, aMat.x); }
 `;
-const PART_NORMAL = /* glsl */ `
-if (uBuilding < .5) objectNormal.xy = rot2(objectNormal.xy, partAngle(floor(aPart.w + .5)));
-`;
-const PART_POS = /* glsl */ `
-vBuild = 1.;
-if (uBuilding < .5) {
-  float k = floor(aPart.w + .5);
-  transformed.xy = aPart.xy + rot2(transformed.xy - aPart.xy, partAngle(k));
-  transformed.y += abs(sin(iAnim.x)) * .05 * iAnim.y;
-} else if (iAnim.x < 1.) vBuild = iAnim.x * iAnim.y - transformed.y + .15;
-`;
+const PART_NORMAL = "{ vec3 pp = position; animate(pp, objectNormal); }";
+const PART_POS = "vBuild = 1.; { vec3 nn = vec3(0., 1., 0.); animate(transformed, nn); } vHide = hideUv();";
+/** Fell oder Schuppen aus der gemeinsamen Struktur-Textur */
+const HIDE = "{ vec4 hd = texture2D(uHide, vHide.xy); diffuseColor.rgb *= vHide.z >= 0. ? mix(1., .45 + hd.r * 1.1, min(1., vHide.z)) : .5 + hd.g * .85; }";
 
 /** Für alle Oberflächen gleich: ziehende Wolkenschatten, Dunst in der Ferne, Nebel des Krieges */
 const MOOD = /* glsl */ `
@@ -133,6 +152,7 @@ export class ModelBatch {
   private mat4: THREE.InstancedBufferAttribute;
   private team: THREE.InstancedBufferAttribute;
   private anim: THREE.InstancedBufferAttribute;
+  private looks: { full: THREE.Material; lite: THREE.Material }[] = [];
   constructor(a: Assets, public name: string, private cap: number, u: Uniforms, o: ModelOpt) {
     this.team = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
     this.anim = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4);
@@ -141,13 +161,16 @@ export class ModelBatch {
       const g = part.g.clone();
       g.setAttribute("iTeam", this.team);
       g.setAttribute("iAnim", this.anim);
-      const im = new THREE.InstancedMesh(g, modelMaterial(a, name, part.arr, u, o, false), 1);
+      const look = { full: modelMaterial(a, name, part.arr, u, o, false), lite: liteModel(a, name, part.arr, u, o) };
+      this.looks.push(look);
+      const im = new THREE.InstancedMesh(g, look.full, 1);
       im.instanceMatrix = this.mat4;
       im.customDepthMaterial = modelMaterial(a, name, part.arr, u, o, true);
       im.frustumCulled = false; im.castShadow = im.receiveShadow = true; im.count = 0;
       this.meshes.push(im);
     }
   }
+  setLite(on: boolean): void { this.meshes.forEach((m, i) => { m.material = this.looks[i][on ? "lite" : "full"]; }); }
   begin(): void { this.n = 0; }
   add(x: number, y: number, z: number, ry: number, s: number, team: THREE.Color, a0 = 1, a1 = 1, a2 = 0, a3 = 0, sy = s, sx = s): void {
     if (this.n >= this.cap) return;
@@ -171,11 +194,12 @@ export class ModelBatch {
   }
 }
 
-export type Uniforms = { uFog: { value: THREE.Texture | null }; uSize: { value: number }; uFogOn: { value: number }; uTime: { value: number }; uHaze: { value: THREE.Vector4 } };
+export type Uniforms = LiteUniforms;
 
-function patch(mat: THREE.Material, u: Uniforms, o: { building?: boolean; plain?: boolean }): void {
+const hide = hideTexture();
+function patch(mat: THREE.Material, u: Uniforms, o: { plain?: boolean }): void {
   mat.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, u, { uBuilding: { value: o.building ? 1 : 0 } });
+    Object.assign(s.uniforms, u, { uHide: { value: hide } });
     const isDepth = s.vertexShader.includes("vHighPrecisionZW");
     if (o.plain) {
       s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vWorld;")
@@ -184,11 +208,11 @@ function patch(mat: THREE.Material, u: Uniforms, o: { building?: boolean; plain?
       s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\n" + PARTS)
         .replace("#include <beginnormal_vertex>", "#include <beginnormal_vertex>\n" + (isDepth ? "" : PART_NORMAL))
         .replace("#include <begin_vertex>", "#include <begin_vertex>\n" + PART_POS)
-        .replace("#include <color_vertex>", "vColor.rgb = mix(mix(color, iTeam * (.35 + .65 * dot(color, vec3(.333))), aMat.x), vec3(1.), max(iAnim.w, 0.));\nvMat = aMat;")
+        .replace("#include <color_vertex>", "vColor.rgb = mix(color * iTeam, vec3(1.), max(iAnim.w, 0.));\nvMat = aMat;")
         .replace("#include <project_vertex>", "#include <project_vertex>\nvWorld = (modelMatrix * instanceMatrix * vec4(transformed, 1.)).xyz;");
     }
     s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>
-      varying vec3 vWorld; ${o.plain ? "" : "varying vec2 vMat; varying float vBuild;"}
+      varying vec3 vWorld; ${o.plain ? "" : "varying vec2 vMat; varying float vBuild; varying vec3 vHide; uniform sampler2D uHide;"}
       uniform sampler2D uFog; uniform float uSize, uFogOn, uTime; uniform vec4 uHaze;`);
     if (isDepth) {
       if (!o.plain) s.fragmentShader = s.fragmentShader.replace("#include <clipping_planes_fragment>", "if (vBuild < 0.) discard;");
@@ -196,6 +220,7 @@ function patch(mat: THREE.Material, u: Uniforms, o: { building?: boolean; plain?
     }
     if (!o.plain) {
       s.fragmentShader = s.fragmentShader.replace("#include <clipping_planes_fragment>", "if (vBuild < 0.) discard;")
+        .replace("#include <color_fragment>", "#include <color_fragment>\n" + HIDE)
         .replace("#include <emissivemap_fragment>", "totalEmissiveRadiance += vColor.rgb * vMat.y;");
     }
     s.fragmentShader = s.fragmentShader.replace("#include <opaque_fragment>", "#include <opaque_fragment>\n" + MOOD);
@@ -258,7 +283,8 @@ export class Scene {
   renderer: THREE.WebGLRenderer;
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(32, 1, 1, 220);
-  u: Uniforms = { uFog: { value: null }, uSize: { value: 64 }, uFogOn: { value: 1 }, uTime: { value: 0 }, uHaze: { value: new THREE.Vector4(0.36, 0.43, 0.55, 0) } };
+  u: Uniforms = { uFog: { value: null }, uSize: { value: 64 }, uFogOn: { value: 1 }, uTime: { value: 0 }, uHaze: { value: new THREE.Vector4(0.36, 0.43, 0.55, 0) }, uSunC: { value: new THREE.Color() }, uSkyC: { value: new THREE.Color() }, uGndC: { value: new THREE.Color() }, uFire: { value: FIRE_MAX }, uGlow: { value: new THREE.Vector3() }, uBig: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) } };
+  private bigN = 0;
   private a!: Assets;
   private models: Record<string, ModelBatch> = {};
   private things: Record<string, Batch> = {};
@@ -274,7 +300,13 @@ export class Scene {
   private sky: THREE.HemisphereLight;
   private lamps: THREE.PointLight[] = [];
   private glow: THREE.PointLight;
-  private uMat: THREE.Material; private uDepth: THREE.Material;
+  private uMat: THREE.Material; private uDepth: THREE.Material; private liteMat: THREE.Material;
+  private grounds: THREE.Mesh[] = []; private groundLook: { full: THREE.Material; lite: THREE.Material } | null = null; private tones: THREE.Color[] = [];
+  private shade = new Float32Array(1); private mapDirty = false; private litAt = -1; private near: { x: number; z: number; y: number; power: number }[] = [];
+  private blobs: THREE.InstancedMesh; private blobN = 0;
+  /** Zeilen im Bild, wenn sparsam gezeichnet wird. Der Browser vergrößert auf den ganzen Schirm. */
+  rows = 720;
+  get lite(): boolean { return this.quality === 0; }
   private wear = new Uint8Array(1); private wearTex: THREE.DataTexture | null = null; private uWear = { value: null as THREE.Texture | null };
   private stones: { x: number; y: number; r: number; k: number }[] = [];
   private h = new Float32Array(1);
@@ -291,12 +323,12 @@ export class Scene {
   private snow: THREE.Points;
   private rings: THREE.InstancedMesh; private ringN = 0;
   private bars: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>;
-  private discs: THREE.InstancedMesh;
+  private discs: THREE.InstancedMesh; private warns: THREE.InstancedMesh; private warnN = 0;
   private yaw = Math.PI / 4;
   shake = 0;
 
-  constructor(public canvas: HTMLCanvasElement) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" });
+  constructor(public canvas: HTMLCanvasElement, light = false) {
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !light, alpha: false, powerPreference: "high-performance" });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.02;
@@ -317,8 +349,9 @@ export class Scene {
     this.uMat = new THREE.MeshLambertMaterial({ vertexColors: true });
     this.uDepth = new THREE.MeshDepthMaterial();
     patch(this.uMat, this.u, {}); patch(this.uDepth, this.u, {});
+    this.liteMat = liteParts(this.u, hide, PARTS, PART_POS, PART_NORMAL);
 
-    for (const [k, m] of Object.entries(BEAST_MODELS)) this.things[k] = this.batch(m().build(), 60);
+    for (const [k, m] of Object.entries(BEAST_MODELS)) this.things[k] = this.batch(m().build(), k === "dragon" ? 2 : 60);
     this.things.fire = this.batch(fireModel().build(), 40);
     this.things.beacon = this.batch(beaconModel().build(), 8);
     this.things.chest = this.batch(chestModel(false).build(), 30);
@@ -357,7 +390,11 @@ export class Scene {
       return im;
     };
     this.rings = flat(new THREE.RingGeometry(0.86, 1, 28).rotateX(-Math.PI / 2), 0.95, 200);
-    this.discs = flat(new THREE.CircleGeometry(1, 40).rotateX(-Math.PI / 2), 0.3, 8);
+    this.discs = flat(new THREE.CircleGeometry(1, 40).rotateX(-Math.PI / 2), 0.3, 24);
+    this.warns = flat(new THREE.RingGeometry(0.93, 1, 44).rotateX(-Math.PI / 2), 0.95, 24);
+    // Warnflächen müssen immer ganz zu sehen sein, auch wo das Gelände höher liegt
+    for (const m of [this.discs, this.warns]) (m.material as THREE.Material).depthTest = false;
+    this.blobs = flat(new THREE.CircleGeometry(1, 14).rotateX(-Math.PI / 2), 0.34, 160); this.blobs.material = liteBlob(); this.blobs.renderOrder = 0;
 
     // Lebensbalken
     const bg = new THREE.InstancedBufferGeometry();
@@ -376,6 +413,7 @@ export class Scene {
 
   setAssets(a: Assets): void {
     this.a = a;
+    this.tones = groundTones(a);
     const add = (n: string, cap: number, o: ModelOpt) => { const b = new ModelBatch(a, n, cap, this.u, o); this.models[n] = b; for (const m of b.meshes) this.scene.add(m); };
     const man: ModelOpt = { skin: true, snow: 0, relief: 0, shine: 0.16 };
     for (const n of FOLK) add(n, 8, man);
@@ -426,7 +464,8 @@ export class Scene {
     // Acht Bodenarten, gemischt nach Lage. Die Grenzen entstehen im Shader aus der Struktur der Texturen.
     const forest = new Float32Array(size * size);
     for (const [, t, x, y] of nodes) if (t === 0) for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) if (x + a >= 0 && y + b >= 0 && x + a < size && y + b < size) forest[(y + b) * size + x + a] += 0.16 / (1 + Math.hypot(a, b));
-    const pos = new Float32Array(n * n * 3), wa = new Float32Array(n * n * 4), wb = new Float32Array(n * n * 4), idx: number[] = [];
+    const pos = new Float32Array(n * n * 3), wa = new Float32Array(n * n * 4), wb = new Float32Array(n * n * 4), other = new Float32Array(n * n * 4);
+    const lum = this.tones.map((c) => 0.35 + (c.r + c.g + c.b) / 3);
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
       const x = i - pad, y = j - pad, p = j * n + i;
       pos[p * 3] = x; pos[p * 3 + 1] = this.h[p]; pos[p * 3 + 2] = y;
@@ -442,13 +481,18 @@ export class Scene {
       if (inside) w[4] = Math.min(1.1, Math.max(0, forest[y * size + x] - 0.42) * 1.5);
       if (lake === 4) { w[0] = 0.12; w[1] = w[4] = 0; w[5] = 1.6; } else if (lake) { w[5] = 0.55; w[6] = 0.35; }
       wa.set(w.slice(0, 4), p * 4); wb.set(w.slice(4), p * 4);
-      if (i < n - 1 && j < n - 1) idx.push(p, p + n, p + 1, p + 1, p + n, p + n + 1);
+      const k = lum.map((q, l) => Math.pow(w[l] * q, 3.5)), sum = k.reduce((q, v) => q + v, 0) - k[0] || 1e-9;
+      for (let l = 1; l < k.length; l++) { const c = this.tones[l]; other[p * 4] += (c.r * k[l]) / sum; other[p * 4 + 1] += (c.g * k[l]) / sum; other[p * 4 + 2] += (c.b * k[l]) / sum; }
+      other[p * 4 + 3] = sum / (sum + k[0]);
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
     g.setAttribute("wA", new THREE.BufferAttribute(wa, 4));
     g.setAttribute("wB", new THREE.BufferAttribute(wb, 4));
-    g.setIndex(idx);
+    g.setAttribute("aOther", new THREE.BufferAttribute(other, 4));
+    const all: number[] = [];
+    for (let j = 0; j < n - 1; j++) for (let i = 0; i < n - 1; i++) { const p = j * n + i; all.push(p, p + n, p + 1, p + 1, p + n, p + n + 1); }
+    g.setIndex(all);
     g.computeVertexNormals();
     this.wear = new Uint8Array(size * size);
     for (const st of starts) this.tread(st.x, st.y, 3.6, 200);
@@ -456,9 +500,23 @@ export class Scene {
     this.wearTex = new THREE.DataTexture(this.wear, size, size, THREE.RedFormat);
     this.wearTex.magFilter = this.wearTex.minFilter = THREE.LinearFilter; this.wearTex.unpackAlignment = 1; this.wearTex.needsUpdate = true;
     this.uWear.value = this.wearTex;
-    const mesh = new THREE.Mesh(g, this.groundMaterial());
-    mesh.receiveShadow = true;
-    this.root.add(mesh);
+    this.groundLook?.full.dispose(); this.groundLook?.lite.dispose();
+    this.groundLook = { full: this.groundMaterial(), lite: liteGround(this.a, this.u, this.tones) };
+    // In Kacheln, damit nur gezeichnet wird, was im Bild liegt
+    this.grounds = [];
+    for (let v = 0; v < n - 1; v += 18) for (let u = 0; u < n - 1; u += 18) {
+      const idx: number[] = [], i1 = Math.min(n - 1, u + 18), j1 = Math.min(n - 1, v + 18);
+      let top = 0;
+      for (let j = v; j < j1; j++) for (let i = u; i < i1; i++) { const p = j * n + i; idx.push(p, p + n, p + 1, p + 1, p + n, p + n + 1); top = Math.max(top, this.h[p], this.h[p + n + 1]); }
+      const part = new THREE.BufferGeometry();
+      for (const k in g.attributes) part.setAttribute(k, g.attributes[k]);
+      part.setIndex(idx);
+      part.boundingSphere = new THREE.Sphere(new THREE.Vector3((u + i1) / 2 - pad, top / 2, (v + j1) / 2 - pad), Math.hypot(i1 - u, j1 - v, top) / 2 + 0.5);
+      const mesh = new THREE.Mesh(part, this.lite ? this.groundLook.lite : this.groundLook.full);
+      // Zuletzt, weil Bäume und Häuser viel davon verdecken
+      mesh.receiveShadow = true; mesh.renderOrder = 0.5;
+      this.grounds.push(mesh); this.root.add(mesh);
+    }
 
     // Einzelne Felsen als Schmuck, nur wo nichts im Weg steht
     this.stones = [];
@@ -471,12 +529,14 @@ export class Scene {
     }
 
     this.nodes.clear();
-    for (const [id, t, x, y] of nodes) this.nodes.set(id, { t, x, y });
+    this.shade = new Float32Array(size * size);
+    for (const [id, t, x, y] of nodes) { this.nodes.set(id, { t, x, y }); if (t === 0) this.cast(x, y, 1); }
     this.nodesDirty = true;
     this.fogCur = new Float32Array(size * size);
     this.fogTex?.dispose();
-    this.fogTex = new THREE.DataTexture(new Uint8Array(size * size), size, size, THREE.RedFormat);
+    this.fogTex = new THREE.DataTexture(new Uint8Array(size * size * 4), size, size, THREE.RGBAFormat);
     for (let i = 0; i < explored.length; i++) if (explored[i] === "1") this.fogCur[i] = 0.5;
+    this.mapDirty = true; this.litAt = -1;
     this.fogTex.magFilter = this.fogTex.minFilter = THREE.LinearFilter;
     this.fogTex.unpackAlignment = 1;
     this.fogTex.needsUpdate = true;
@@ -491,7 +551,32 @@ export class Scene {
       if (d < 1) { const k = j * s + i; this.wear[k] = Math.min(230, Math.max(this.wear[k], r > 1 ? amount * (1 - d * d) : 0) + (r > 1 ? 0 : amount)); }
     }
   }
-  wearChanged(): void { if (this.wearTex) this.wearTex.needsUpdate = true; }
+  /** Weicher Schatten eines Baums, von der Sonne weg. Nur in der sparsamen Darstellung zu sehen. */
+  private cast(x: number, y: number, sign: number): void {
+    const s = this.size;
+    for (const [a, b, k] of [[0, 0, 0.34], [1, -1, 0.3], [0, -1, 0.24], [1, 0, 0.14], [1, -2, 0.14]]) if (x + a >= 0 && y + b >= 0 && x + a < s && y + b < s) this.shade[(y + b) * s + x + a] += k * sign;
+    this.mapDirty = true;
+  }
+  /** Feuerschein, Pfade und Schatten in die Kartentextur schreiben, zehnmal pro Sekunde */
+  private bakeMap(): void {
+    if (this.time - this.litAt < 0.1 && this.litAt >= 0) return;
+    this.litAt = this.time;
+    const d = this.fogTex!.image.data as Uint8Array, s = this.size;
+    for (let i = 0, o = 1; i < s * s; i++, o += 4) d[o] = 0;
+    if (this.mapDirty) { for (let i = 0; i < s * s; i++) d[i * 4 + 3] = Math.min(0.8, this.shade[i]) * 255; this.mapDirty = false; }
+    for (let i = 0; i < s * s; i++) d[i * 4 + 2] = this.wear[i];
+    for (const f of this.near.slice(0, 10)) {
+      const r = 10, p = f.power * (3 + this.dark * 13);
+      for (let y = Math.max(0, Math.floor(f.z - r)); y <= Math.min(s - 1, f.z + r); y++) for (let x = Math.max(0, Math.floor(f.x - r)); x <= Math.min(s - 1, f.x + r); x++) {
+        const q = Math.hypot(x + 0.5 - f.x, y + 0.5 - f.z), l = Math.hypot(q, 1.3);
+        if (q > r) continue;
+        const o = (y * s + x) * 4 + 1, was = d[o] / 255, v = (p * Math.pow(l, -1.5) * (0.1 + 0.9 * (1.3 / l)) * (1 - (q / r) ** 2)) / Math.PI;
+        d[o] = Math.min(1, Math.sqrt(was * was + v / FIRE_MAX)) * 255;
+      }
+    }
+    this.fogTex!.needsUpdate = true;
+  }
+  wearChanged(): void { if (this.wearTex && !this.lite) this.wearTex.needsUpdate = true; }
 
   private groundMaterial(): THREE.Material {
     const mat = new THREE.MeshPhongMaterial({ specular: new THREE.Color(0.1, 0.11, 0.13), shininess: 26 });
@@ -545,6 +630,7 @@ export class Scene {
     const n = this.nodes.get(id);
     if (!n) return null;
     this.nodes.delete(id);
+    if (n.t === 0) this.cast(n.x, n.y, -1);
     this.nodesDirty = true;
     return n;
   }
@@ -560,7 +646,7 @@ export class Scene {
         c[i] += (t - was) * k;
         if (Math.abs(t - c[i]) < 0.01) c[i] = t;
         if (was < 0.02 && c[i] >= 0.02) grew = true;
-        d[i] = c[i] * 255;
+        d[i * 4] = c[i] * 255;
       }
     }
     this.fogTex!.needsUpdate = true;
@@ -599,7 +685,7 @@ export class Scene {
   beginFrame(): void {
     for (const k in this.models) if (!STILL.test(k)) this.models[k].begin();
     for (const k in this.things) this.things[k].begin();
-    this.ringN = 0; this.discN = 0; this.barN = 0;
+    this.ringN = 0; this.blobN = 0; this.bigN = 0; for (const b of this.u.uBig.value) b.w = 0; this.discN = 0; this.warnN = 0; this.barN = 0;
   }
   private discN = 0; private barN = 0;
   private mat4 = new THREE.Matrix4();
@@ -613,21 +699,35 @@ export class Scene {
   person(id: number, x: number, z: number, dir: number, color: number, clip: string, p: number, lie: boolean): void {
     const name = FOLK[id % FOLK.length], c = this.a.models[name].clips!, [start, n] = c[clip] ?? c.idle, f = (((p % 1) + 1) % 1) * n, i = Math.floor(f);
     const y = this.height(x, z);
+    this.blob(x, z, 0.42);
     if (!lie) { this.models[name].add(x, y, z, -dir, 1.3, this.teams[color], start + i, start + ((i + 1) % n), f - i, 0); return; }
     this.qt.setFromEuler(this.eu.set(0, -dir, Math.PI / 2, "YXZ"));
     this.models[name].addMatrix(this.mat4.compose(this.v3.set(x + Math.cos(dir) * 0.6, y + 0.22, z + Math.sin(dir) * 0.6), this.qt, this.big), this.teams[color], start, start);
   }
-  beast(kind: string, x: number, z: number, dir: number, phase: number, walk: number, bite: number, flash: number, s = 1): void { this.things[kind].add(x, this.height(x, z), z, -dir, s, this.white, phase, walk, bite, flash); }
+  beast(kind: string, x: number, z: number, dir: number, phase: number, walk: number, bite: number, flash: number, s = 1, lift = 0): void { 
+    const r = (kind === "hare" ? 0.3 : kind === "bear" || kind === "boss" ? 0.95 : kind === "dragon" ? 2.2 : 0.6) * s;
+    // Große Tiere: Schatten im Boden selbst, sonst schneidet das Gelände ihn an. In der Luft wandert er von der Sonne weg.
+    if (r > 0.9 && this.bigN < 4) this.u.uBig.value[this.bigN++].set(x + lift * 0.6, z - lift * 0.9, r * 1.1, 0.55 / (1 + lift * 0.12)); else this.blob(x, z, r);
+     this.things[kind].add(x, this.height(x, z) + lift, z, -dir, s, this.white, phase, walk, bite, flash); }
   thing(kind: string, x: number, z: number, ry: number, s = 1): void { this.things[kind].add(x, this.height(x, z), z, ry, s, this.white, 0, 0, 0, 0); }
-  model(name: string, x: number, z: number, ry: number, s = 1, len = s): void { this.models[name].add(x, this.height(x, z) - 0.06, z, ry, s, this.white, 1, 9, 0, 0, s, len); }
+  model(name: string, x: number, z: number, ry: number, s = 1, len = s): void { if (name !== "w1_wall") this.blob(x + 0.2, z - 0.2, name === "w1_post" ? 0.5 : name === "tower" ? 1.2 : 1.9); this.models[name].add(x, this.height(x, z) - 0.06, z, ry, s, this.white, 1, 9, 0, 0, s, len); }
+  private blob(x: number, z: number, r: number): void { 
+    if (!this.lite || this.blobN >= this.blobs.instanceMatrix.count) return;
+    // An den Hang gelegt, damit das Gelände ihn nicht anschneidet
+    const e = this.mat4.makeScale(r * 1.25, 1, r * 1.25).setPosition(x, this.height(x, z) + 0.1, z).elements;
+    e[1] = (this.height(x + r, z) - this.height(x - r, z)) * 0.625; e[9] = (this.height(x, z + r) - this.height(x, z - r)) * 0.625;
+    this.blobs.setMatrixAt(this.blobN++, this.mat4);
+  }
   ring(x: number, z: number, r: number, color: string): void { this.flat(this.rings, this.ringN++, x, this.height(x, z) + 0.07, z, r, r, color); }
+  warn(x: number, z: number, r: number, fill: number): void { const c = "#ff3b20"; this.disc(x, z, r * fill, c); this.flat(this.warns, this.warnN++, x, this.height(x, z) + 0.12, z, r, r, c); }
   disc(x: number, z: number, r: number, color: string): void { this.flat(this.discs, this.discN++, x, this.height(x, z) + 0.12, z, r, r, color); }
   private flat(im: THREE.InstancedMesh, i: number, x: number, y: number, z: number, sx: number, sz: number, color: string): void {
     if (i >= im.instanceMatrix.count) return;
     this.mat4.makeScale(sx, 1, sz).setPosition(x, y, z);
     im.setMatrixAt(i, this.mat4);
-    im.setColorAt(i, new THREE.Color(color));
+    im.setColorAt(i, this.paint.set(color));
   }
+  private paint = new THREE.Color();
   bar(x: number, y: number, z: number, w: number, frac: number, kind: number): void {
     if (this.barN >= 300) return;
     const g = this.bars.geometry;
@@ -716,7 +816,7 @@ export class Scene {
   resize(): void {
     const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
     if (!w || !h) return;
-    const ratio = Math.min(devicePixelRatio || 1, [1, 1.4, 2][this.quality]);
+    const ratio = this.lite ? Math.min(devicePixelRatio || 1, this.rows / h) : Math.min(devicePixelRatio || 1, this.quality > 1 ? 2 : 1.4);
     this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
@@ -730,6 +830,10 @@ export class Scene {
   setQuality(q: number): void {
     this.quality = q;
     const on = q > 0;
+    for (const k in this.models) this.models[k].setLite(!on);
+    for (const k in this.things) this.things[k].mesh.material = on ? this.uMat : this.liteMat;
+    if (this.groundLook) for (const m of this.grounds) m.material = on ? this.groundLook.full : this.groundLook.lite;
+    this.mapDirty = true; this.litAt = -1;
     if (this.sun.castShadow !== on) this.sun.castShadow = on;
     const s = q > 1 ? 2048 : 1024;
     if (this.sun.shadow.mapSize.x !== s) { this.sun.shadow.mapSize.set(s, s); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; }
@@ -746,14 +850,18 @@ export class Scene {
     const h = this.u.uHaze.value;
     h.set(mix(0.36, 0.06, dark), mix(0.43, 0.09, dark), mix(0.55, 0.17, dark), storm * mix(0.34, 0.22, dark));
     (this.snow.material as THREE.ShaderMaterial).uniforms.uW.value = storm > 0.5 ? 1 : 0;
-    this.snow.geometry.setDrawRange(0, Math.round(mix(700, 2600, storm)));
+    this.snow.geometry.setDrawRange(0, Math.round(mix(700, 2600, storm) * (this.lite ? 0.4 : 1)));
     this.glow.intensity = dark * 9;
     this.dark = dark;
+    const u = this.u, k = 1 / Math.PI;
+    u.uSunC.value.copy(this.sun.color).multiplyScalar(this.sun.intensity * k); u.uSkyC.value.copy(this.sky.color).multiplyScalar(this.sky.intensity * k); u.uGndC.value.copy(this.sky.groundColor).multiplyScalar(this.sky.intensity * k);
   }
   private dark = 0; private tint = new THREE.Color();
   /** Die nächsten Feuer bekommen echtes Licht */
   fires(list: { x: number; z: number; y: number; power: number }[]): void {
     const t = this.target, near = list.filter((f) => f.power > 0).sort((a, b) => Math.hypot(a.x - t.x, a.z - t.z) - Math.hypot(b.x - t.x, b.z - t.z));
+    this.near = near;
+    if (this.lite) { this.u.uFire.value = FIRE_MAX * (0.92 + Math.sin(this.time * 11) * 0.05 + Math.sin(this.time * 17.3) * 0.04); return; }
     this.lamps.forEach((l, i) => {
       const f = near[i];
       if (!f) { l.intensity = 0; return; }
@@ -767,10 +875,12 @@ export class Scene {
     this.u.uTime.value = this.time;
     this.shake = Math.max(0, this.shake - dt * 0.5);
     this.glow.position.set(this.target.x, this.height(this.target.x, this.target.z) + 4.5, this.target.z);
+    this.u.uGlow.value.set(this.target.x, this.target.z, this.glow.intensity);
+    if (this.lite && this.fogTex) this.bakeMap();
     this.fillNodes();
     for (const k in this.models) if (!STILL.test(k)) this.models[k].end();
     for (const k in this.things) this.things[k].end();
-    for (const [im, n] of [[this.rings, this.ringN], [this.discs, this.discN]] as [THREE.InstancedMesh, number][]) {
+    for (const [im, n] of [[this.rings, this.ringN], [this.discs, this.discN], [this.warns, this.warnN], [this.blobs, this.blobN]] as [THREE.InstancedMesh, number][]) {
       im.count = Math.min(n, im.instanceMatrix.count); im.visible = n > 0;
       if (n) { im.instanceMatrix.needsUpdate = true; im.instanceColor!.needsUpdate = true; }
     }

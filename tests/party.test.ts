@@ -115,11 +115,11 @@ test("Nur die laufende Partie ist erreichbar; wer lange weg war, fängt bei der 
   const tv = connect("tv-1", "", true), a = connect("anna"), b = connect("ben");
   for (const p of [a, b]) p.say({ t: "vote", game: "winterreich" });
   a.say({ t: "go" });
-  expect(s.running("winterreich", "")).toBe(false);
+  expect(s.round("winterreich")).toBeNull();
   wait(3_500);
   const room = a.state.room;
-  expect(s.running("winterreich", room.toLowerCase())).toBe(true);
-  for (const [id, r] of [["winterreich", "ZZZZ"], ["winterreich", null], ["turbo-kartel", room]] as const) expect(s.running(id, r)).toBe(false);
+  expect(s.round("winterreich")).toBe(room);
+  expect(s.round("turbo-kartel")).toBeNull();
 
   s.leave(b.conn);
   wait(9 * 60_000);
@@ -134,7 +134,7 @@ test("Nur die laufende Partie ist erreichbar; wer lange weg war, fängt bei der 
   s.leave(a.conn); // alle weg, nur der Fernseher läuft noch
   wait(11 * 60_000);
   expect(tv.state).toMatchObject({ phase: "vote", members: [] });
-  expect(s.running("winterreich", room)).toBe(false);
+  expect(s.round("winterreich")).toBeNull();
 });
 
 test("Adressen: Hotspot vor WLAN, kein Mobilfunk, ADVERTISE_HOST mit und ohne Port", () => {

@@ -135,6 +135,11 @@ test("Antippen schaltet alle Stärken durch, neue Computer sind leicht", () => {
 
 /** Partie mit zwei Menschen und Fernseher; zwei Trupps stehen sich auf freiem Feld gegenüber */
 function duel(gap: number) {
+  // Karten sind zufällig, etwa jede zwölfte hat kein genügend großes freies Feld
+  for (let i = 0; i < 8; i++) { const d = duelOnRandomMap(gap); if (d) return d; }
+  throw new Error("Keine Karte mit freiem Feld gefunden");
+}
+function duelOnRandomMap(gap: number) {
   const h = new GameHost("TEST"), tv: TvMsg[] = [], fp: FightMsg[] = [], a: string[] = [];
   h.join("a", "A", false, (s) => { a.push((JSON.parse(s) as { t: string }).t); }); h.join("b", "B", false, () => {});
   h.join("tv", "", true, (s) => { const m = JSON.parse(s) as TvMsg | FightMsg; if (m.t === "tv") tv.push(m); if (m.t === "fp") fp.push(m); });
@@ -145,7 +150,7 @@ function duel(gap: number) {
   const S = g.map.size, open = (x: number, y: number) => { for (let j = -2; j <= 4; j++) for (let i = -8; i <= 8; i++) if (g.block[(y + j) * S + x + i]) return false; return true; };
   let spot = { x: 0, y: 0 };
   for (let y = 6; y < S - 6 && !spot.x; y++) for (let x = 10; x < S - 10; x++) if (open(x, y) && g.map.starts.every((s) => Math.hypot(s.x - x, s.y - y) > 14)) { spot = { x, y }; break; }
-  expect(spot.x).toBeGreaterThan(0);
+  if (!spot.x) return null;
   const men = [0, 1].map((o) => [0, 1, 2].map((i) => { const u = g.addUnit("spear", o, spot.x + (o ? gap : -gap) / 2, spot.y + i); u.hp = u.mhp = 400; return u; }));
   const go = () => men.forEach((l, o) => g.command(o, { c: "target", ids: l.map((u) => u.id), id: men[1 - o][0].id }));
   return { h, g, tv, fp, a, men, go, run, spot };

@@ -94,6 +94,10 @@ export function play(s: string): void {
     case "roar": tone(110, t, 1.3, 0.5, "sawtooth", 46); tone(83, t, 1.4, 0.4, "square", 38); hiss(t, 1.3, 0.5, 320, 0.7); break;
     case "charge": tone(150, t, 0.4, 0.2, "sawtooth", 230); break;
     case "warn": tone(196, t, 0.9, 0.2, "sawtooth", 392); break;
+    case "frost": hiss(t, 0.45, 0.45, 2600, 1.2); tone(1250, t, 0.3, 0.12, "triangle", 420); tone(90, t, 0.35, 0.4, "sine", 40); break;
+    case "spit": hiss(t, 0.6, 0.35, 900, 0.8); break;
+    case "inhale": hiss(t, 1.1, 0.4, 500, 0.6); tone(120, t, 1.1, 0.25, "sawtooth", 260); break;
+    case "flyby": hiss(t, 2.4, 0.55, 260, 0.5); tone(95, t + 0.6, 1.8, 0.45, "sawtooth", 52); break;
     case "stomp": tone(70, t, 0.6, 0.8, "sine", 28); hiss(t, 0.5, 0.7, 240, 0.7); break;
     case "won": chord(t, [392, 494, 587, 784, 587, 784, 988], 0.17, 0.2, 1.2); break;
     case "lost": chord(t, [330, 294, 247, 196], 0.35, 0.2, 0.9); break;

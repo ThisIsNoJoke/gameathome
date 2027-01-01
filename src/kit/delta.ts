@@ -2,6 +2,14 @@
 // Regeln: Ein Feld mit null ist weggefallen (Stände enthalten selbst kein null). Listen aus Objekten oder Listen mit gleicher
 // Länge werden je Eintrag verglichen und kommen als {Index: Änderung}, alle anderen Listen werden im Ganzen ersetzt.
 type Json = unknown;
+/** So überträgt ein Spiel seine Stände binär: patch(a, diff(a, b)) ergibt wieder b, a bleibt unverändert */
+export type Wire<S> = { diff(a: S, b: S): Uint8Array; patch(a: S, d: Uint8Array): S };
+/** Binärer Stand auf der Leitung: vier Byte Taktnummer, dann die Änderung */
+export function frame(n: number, body: Uint8Array): Uint8Array { const out = new Uint8Array(body.length + 4); new DataView(out.buffer).setUint32(0, n); out.set(body, 4); return out; }
+export function unframe(data: ArrayBuffer | Uint8Array): { n: number; d: Uint8Array } {
+  const b = data instanceof Uint8Array ? data : new Uint8Array(data);
+  return { n: new DataView(b.buffer, b.byteOffset).getUint32(0), d: b.subarray(4) };
+}
 type Dict = Record<string, Json>;
 const nested = (v: Json): v is object => typeof v === "object" && v !== null;
 const rows = (v: Json): v is Json[] => Array.isArray(v) && v.length > 0 && v.every(nested);

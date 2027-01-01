@@ -1,8 +1,9 @@
 // tests/kit-netz.test.ts — GEMEINSAM: Übertragen und Abspielen der Stände
 import { expect, test } from "bun:test";
-import { diff, patch } from "../src/kit/delta";
+import { diff, patch, unframe } from "../src/kit/delta";
 import { Playback } from "../src/kit/playback";
 import type { Conn, GameModule } from "../src/games/types";
+import { wire } from "../src/games/breitseite/pack";
 import breitseite from "../src/games/breitseite/server";
 import kistenkracher from "../src/games/kistenkracher/server";
 import querschlaeger from "../src/games/querschlaeger/server";
@@ -24,7 +25,7 @@ test("Wer später einsteigt, sieht nach dem Zusammensetzen genau dasselbe wie di
   for (const g of [breitseite, kistenkracher, querschlaeger] as GameModule[]) {
     const phone = (pid: string) => {
       const p = { state: null as unknown, parts: 0, c: null as unknown as Conn };
-      p.c = { pid, room: "NETZ", name: pid, watch: false, send: (d) => { const m = JSON.parse(d as string); if (m.t === "s") p.state = m.s; if (m.t === "d") { p.parts++; p.state = patch(p.state, m.d); } } };
+      p.c = { pid, room: "NETZ", name: pid, watch: false, send: (d) => { if (typeof d !== "string") { p.parts++; p.state = wire.patch(p.state as never, unframe(d).d); return; } const m = JSON.parse(d); if (m.t === "s") p.state = m.s; if (m.t === "d") { p.parts++; p.state = patch(p.state, m.d); } } };
       g.open(p.c);
       return p;
     };
@@ -33,12 +34,15 @@ test("Wer später einsteigt, sieht nach dem Zusammensetzen genau dasselbe wie di
     for (let i = 0; i < 300; i++) g.tick();
     const b = phone("bert");
     expect(b.state).toBeNull();
-    for (let i = 0; i < 600; i++) { g.tick(); expect(b.state).toEqual(a.state); }
+    for (let i = 0; i < 600; i++) { g.tick(); expect(order(b.state)).toEqual(order(a.state)); }
     expect(a.parts).toBe(899);
     expect(b.parts).toBe(599);
     g.close(a.c); g.close(b.c);
   }
 });
+
+/** Breitseite schickt Schüsse vor den übrigen Ereignissen, die Reihenfolge untereinander zählt nicht */
+function order(s: unknown): unknown { const q = s as { ev?: unknown[][] }; return q?.ev ? { ...q, ev: [...q.ev].sort((x, y) => Number(y[0] === "s") - Number(x[0] === "s")) } : s; }
 
 /** Zeigt 60 Bilder je Sekunde und misst die Schritte des Abspielkopfs in ms */
 function watch(late: (n: number) => number, seconds = 40): { still: number; delay: number; back: number; seen: number[] } {

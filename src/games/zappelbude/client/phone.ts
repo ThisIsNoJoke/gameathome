@@ -18,20 +18,19 @@ export function phone(): void {
   const ui = $("#ui"), dance = $("#dance");
   const own = query.get("pid") ?? query.get("partyPid") ?? store.get("zb-pid") ?? random(14, "abcdefghijkmnpqrstuvwxyz23456789");
   if (!query.has("pid") && !query.has("partyPid")) store.set("zb-pid", own);
-  let name = (query.get("name") ?? store.get("zb-name") ?? "").trim().slice(0, 14), room = (query.get("room") ?? "").toUpperCase();
+  let name = (query.get("name") ?? store.get("zb-name") ?? "").trim().slice(0, 14);
   let net: Net | null = null, st: State | null = null;
 
   const askVideo = videoDialog((m) => net?.send(m));
 
-  // ---------- Eingang ohne Raum oder Namen ----------
+  // ---------- Eingang ohne Namen ----------
   function door(): void {
     ui.innerHTML = `<form id="door"><h1>Zappelbude</h1><label>Dein Name<input name="n" maxlength="14" autocomplete="nickname" required value="${esc(name)}"></label>
-      <label>Raumcode vom Bildschirm<input name="c" maxlength="4" pattern="[A-Za-z0-9]{4}" autocapitalize="characters" autocomplete="off" required value="${esc(room)}"></label>
       <button class="go">Mittanzen</button><a href="?watch=1">Dieses Gerät ist der Bildschirm</a></form>`;
     $<HTMLFormElement>("#door").onsubmit = (e) => {
       e.preventDefault();
       const f = new FormData(e.target as HTMLFormElement);
-      name = String(f.get("n")).trim().slice(0, 14); room = String(f.get("c")).toUpperCase();
+      name = String(f.get("n")).trim().slice(0, 14);
       store.set("zb-name", name); enter();
     };
   }
@@ -76,7 +75,7 @@ export function phone(): void {
     if (port === null) { sensor = "geht nicht"; return draw(); }
     const u = new URL(location.href);
     u.protocol = "https:"; u.port = String(port);
-    u.searchParams.set("room", room); u.searchParams.set("name", name); u.searchParams.set("back", location.port || "80");
+    u.searchParams.set("name", name); u.searchParams.set("back", location.port || "80");
     if (!u.searchParams.has("partyPid")) u.searchParams.set("pid", own);
     httpsUrl = u.toString(); sensor = "port"; draw();
   }
@@ -154,8 +153,8 @@ export function phone(): void {
   function enter(): void {
     ui.innerHTML = `<p class="lead">Verbinde …</p>`;
     const u = new URL(location.href);
-    u.searchParams.set("room", room); u.searchParams.set("name", name); history.replaceState(null, "", u);
-    net = connect(room, own, name, {
+    u.searchParams.set("name", name); history.replaceState(null, "", u);
+    net = connect(own, name, {
       open: () => { $("#net").hidden = true; if (sensor === "an") net!.send({ t: "mode", v: "motion" }); },
       lost: (tries) => {
         $("#net").hidden = false;
@@ -183,7 +182,7 @@ export function phone(): void {
     else if (isSecureContext && matchMedia("(pointer: coarse)").matches) void sensorOn();
     loop();
   }
-  if (/^[A-Z0-9]{4}$/.test(room) && name) enter(); else door();
+  if (name) enter(); else door();
   const awake = () => { void navigator.wakeLock?.request("screen").catch(() => {}); };
   addEventListener("pointerdown", awake); document.addEventListener("visibilitychange", () => { if (!document.hidden) awake(); });
 }

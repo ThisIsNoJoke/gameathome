@@ -1,9 +1,20 @@
 // src/games/asphaltfieber/client/drive.ts — Vorausrechnen am Handy: Eingaben wirken sofort, der Server korrigiert sanft.
 // Jeder Stand vom Server wird übernommen und mit den noch unbestätigten Eingaben neu durchgerechnet, mit allen Autos und Berührungen.
+import { patch } from "../../../kit/delta";
 import { type Car, DT, type Input, makeCar, stepCars } from "../physics";
 import { COUNTDOWN, type Snap } from "../race";
 import { type Track, wrap } from "../track";
 
+/** Setzt Stände vom Server zusammen: erst einer im Ganzen ("s"), danach nur Änderungen ("d"), siehe src/kit/delta.ts */
+export class Feed {
+  private last: Snap | null = null;
+  reset(): void { this.last = null; }
+  /** null: Nachricht ist kein Stand oder der Anfang fehlt */
+  take(m: { t?: string; s?: unknown; d?: unknown }): Snap | null {
+    if (m.t === "s") return (this.last = m.s as Snap);
+    return m.t === "d" && this.last ? (this.last = patch(this.last, m.d)) : null;
+  }
+}
 export type Pose = { x: number; z: number; h: number };
 export function readCar(t: Track, a: number[], c: Car): void {
   [c.x, c.z, c.h, c.u, c.v, c.r, c.st, c.i] = a as [number, number, number, number, number, number, number, number];

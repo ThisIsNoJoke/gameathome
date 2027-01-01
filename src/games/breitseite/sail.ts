@@ -27,10 +27,10 @@ export class Sea {
   }
 }
 
-export const hullRadius = (hull: number): number => HULLS[hull].len * 0.36;
+export const hullRadius = (hull: number): number => HULLS[hull].r ?? HULLS[hull].len * 0.36;
 /** bonus: Zuschlag durch Großsegel */
 export function topSpeed(hull: number, bonus: number, active: boolean, slow: boolean, mud: boolean): number {
-  return HULLS[hull].speed * (1 + bonus) * (active && HULLS[hull].ability === "segel" ? 1.75 : 1) * (slow ? 0.6 : 1) * (mud ? 0.6 : 1);
+  return HULLS[hull].speed * (1 + bonus) * (active && (HULLS[hull].ability === "segel" || HULLS[hull].ability === "ramme") ? 1.75 : 1) * (slow ? 0.6 : 1) * (mud ? 0.6 : 1);
 }
 /** Lenken und fahren, noch ohne Zusammenstöße. mx, my: Daumen */
 export function steer(h: Sailing, hull: number, top: number, mx: number, my: number, dt: number): void {

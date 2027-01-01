@@ -1,6 +1,6 @@
 // src/games/host.ts — GEMEINSAM (Branch "basis"). Verbindet HTTP und WebSockets mit den Spielen.
 import type { Server, ServerWebSocket } from "bun";
-import { backHome, handlePartyRequest, page, party } from "../party/server";
+import { backHome, handlePartyRequest, page, party, roundOf } from "../party/server";
 import { GAMES } from "./registry";
 import type { Conn, GameModule } from "./types";
 
@@ -39,8 +39,10 @@ export async function handleGameRequest<T>(req: Request, url: URL, srv: Server<T
     const game = ws[1] === party.id ? party : GAMES.find((g) => g.id === ws[1]);
     if (!game) return new Response("Unbekanntes Spiel", { status: 404 });
     const q = url.searchParams;
-    const room = (q.get("room") ?? "").toUpperCase(), pid = q.get("pid") ?? "";
-    if (!/^[A-Z0-9]{4}$/.test(room) || !/^[a-zA-Z0-9_-]{4,24}$/.test(pid)) return new Response("room oder pid fehlt", { status: 400 });
+    // Den Raum bestimmt der Server: Alle spielen in derselben Runde, egal welchen Link sie benutzt haben
+    const room = game === party ? "HAUS" : roundOf(game.id), pid = q.get("pid") ?? "";
+    if (room === null) return new Response("Dieses Spiel läuft gerade nicht", { status: 409 });
+    if (!/^[a-zA-Z0-9_-]{4,24}$/.test(pid)) return new Response("pid fehlt", { status: 400 });
     const data: GameSocketData = { game, room, pid, name: (q.get("name") ?? "").trim().slice(0, 14), watch: q.get("watch") === "1" };
     return srv.upgrade(req, { data: data as T } as never) ? undefined : new Response("WebSocket fehlgeschlagen", { status: 400 });
   }
@@ -56,6 +58,10 @@ export async function handleGameRequest<T>(req: Request, url: URL, srv: Server<T
   return null;
 }
 
+const live = new Set<ServerWebSocket<unknown>>();
+/** Verbindungen aus einer beendeten Runde trennen, sonst spielt dort jemand allein weiter */
+function sweep(): void { for (const ws of live) { const d = ws.data as GameSocketData; if (d.game !== party && roundOf(d.game.id) !== d.room) ws.close(4001, "Runde beendet"); } }
+
 const isGame = (d: unknown): d is GameSocketData => !!d && typeof d === "object" && "game" in d;
 
 /** Fehler in einem Spiel dürfen weder den Server noch das andere Spiel mitreißen */
@@ -70,6 +76,7 @@ export function openGameSocket(ws: ServerWebSocket<unknown>): boolean {
     pid: d.pid, room: d.room, name: d.name, watch: d.watch,
     send: (data) => { if (ws.readyState === 1) ws.send(data); },
   };
+  live.add(ws);
   guard(d.game, () => d.game.open(d.conn!));
   return true;
 }
@@ -84,11 +91,13 @@ export function messageGameSocket(ws: ServerWebSocket<unknown>, raw: string | Ui
 export function closeGameSocket(ws: ServerWebSocket<unknown>): boolean {
   const d = ws.data;
   if (!isGame(d)) return false;
+  live.delete(ws);
   guard(d.game, () => d.game.close(d.conn!));
   return true;
 }
 
 export function startGames(): void {
+  setInterval(sweep, 1000);
   for (const g of [...GAMES, party]) steady(g.tickMs, () => guard(g, () => g.tick()));
 }
 

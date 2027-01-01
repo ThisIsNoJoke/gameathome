@@ -1,10 +1,10 @@
 // src/games/breitseite/bots.ts — Computerkapitäne: hinter den eigenen Truppen kämpfen, angeschlagen heimkehren, einkaufen
 import type { Level } from "../../kit/rooms";
-import { BAY, BEACON, BEAST, CARGO, GEAR, gearPrice, HULLS, hullPrice, MAX_LEVEL, TICK_RATE, TOWER } from "./defs";
+import { BAY, BEACON, BEAST, CARGO, GEAR, gearPrice, hullOpen, HULLS, hullPrice, MAX_LEVEL, TICK_RATE, TOWER } from "./defs";
 import { HARBOR_ID, TOWER_ID, TROOP_ID, WILD, type Breitseite, type Hero, type Unit } from "./engine";
 import { laneGap, laneProgress } from "./maps";
 
-export type Mind = { think: number; lane: number; wish: { gear?: number; hull?: number } | null; back: boolean; /** Bucht, zu der er gerade will */ bay: number; x: number; y: number };
+export type Mind = { think: number; lane: number; wish: { gear?: number; /** Meisterstufe */ way?: number; hull?: number } | null; back: boolean; /** Bucht, zu der er gerade will */ bay: number; x: number; y: number };
 
 const gap = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
 
@@ -16,18 +16,18 @@ function wish(g: Breitseite, h: Hero): Mind["wish"] {
     const list = GEAR.map((_, k) => k).filter((k) => !h.slots.some((s) => s.g === k) && !!GEAR[k].gun === wantGun);
     if (list.length) return { gear: pick(list) };
   }
-  const bigger = HULLS.map((_, k) => k).filter((k) => HULLS[k].slots > HULLS[h.hull].slots), up = h.slots.filter((s) => s.level < MAX_LEVEL);
-  if (bigger.length && (!up.length || g.random() < 0.6)) return { hull: bigger[Math.floor(g.random() * Math.min(2, bigger.length))] };
-  return up.length ? { gear: pick(up).g } : null;
+  const bigger = HULLS.map((_, k) => k).filter((k) => hullOpen(h.hull, k) && HULLS[k].from === h.hull), up = h.slots.filter((s) => s.level <= MAX_LEVEL);
+  if (bigger.length && (!up.length || g.random() < 0.6)) return { hull: pick(bigger) };
+  return up.length ? { gear: pick(up).g, way: Math.floor(g.random() * 2) } : null;
 }
 function price(h: Hero, w: NonNullable<Mind["wish"]>): number {
-  return w.hull !== undefined ? hullPrice(h.hull, w.hull) : gearPrice(w.gear!, Math.min(MAX_LEVEL, (h.slots.find((s) => s.g === w.gear)?.level ?? 0) + 1));
+  return w.hull !== undefined ? hullPrice(h.hull, w.hull) : gearPrice(w.gear!, Math.min(MAX_LEVEL + 1, (h.slots.find((s) => s.g === w.gear)?.level ?? 0) + 1));
 }
 function shop(g: Breitseite, h: Hero): void {
   for (let n = 0; n < 8; n++) {
     const w = (h.mind.wish ??= wish(g, h));
     if (!w || h.gold < price(h, w)) return;
-    if (w.hull !== undefined) g.buyHull(h, w.hull); else g.buyGear(h, w.gear!);
+    if (w.hull !== undefined) g.buyHull(h, w.hull); else g.buyGear(h, w.gear!, w.way);
     h.mind.wish = null;
   }
 }
@@ -84,7 +84,7 @@ function decide(g: Breitseite, h: Hero, level: Level, foes: Unit[]): void {
     return;
   }
   const rich = !!m.wish && h.gold > price(h, m.wish) * 1.15;
-  const reach = Math.max(...h.slots.filter((s) => GEAR[s.g].gun).map((s) => Math.min(9, g.gunRange(h, s.g))));
+  const reach = Math.max(...h.slots.filter((s) => GEAR[s.g].gun).map((s) => Math.min(9, g.gunRange(h, s))));
   let s: number;
   if (m.back || (rich && !close.length)) {
     s = 0;
@@ -102,8 +102,9 @@ function decide(g: Breitseite, h: Hero, level: Level, foes: Unit[]): void {
       s = Math.min(s, at - (cover >= 2 && share > 0.5 ? Math.max(3, reach - 1) : TOWER.range + 3));
     }
     if (level > 1) for (const f of close) if (gap(h, f) - f.r < reach * 0.5) { s = Math.min(s, here - 3); break; }
-    if (rivals.length && level > 1 && (HULLS[h.hull].ability === "salve" || HULLS[h.hull].ability === "eisen" || (HULLS[h.hull].ability === "welle" && gap(h, rivals[0]) < 6))) h.use = true;
+    if (rivals.length && level > 1 && (HULLS[h.hull].ability === "salve" || HULLS[h.hull].ability === "eisen" || HULLS[h.hull].ability === "ramme" || HULLS[h.hull].ability === "befehl" || (HULLS[h.hull].ability === "welle" && gap(h, rivals[0]) < 6))) h.use = true;
   }
+  if (HULLS[h.hull].ability === "heilung" && close.length && (share < 0.75 || g.heroes.some((q) => q !== h && q.team === h.team && q.alive && q.hp < q.max * 0.6 && gap(q, h) < 8))) h.use = true;
   s = Math.max(0, Math.min(lane.length, s));
   // Von weit her erst zurück in die Fahrrinne, dann ihr folgen
   if (laneGap(lane, h.x, h.y) > 5) { const p = g.lanePoint(h.team, m.lane, here); m.x = p.x; m.y = p.y; return; }
