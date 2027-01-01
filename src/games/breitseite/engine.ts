@@ -347,7 +347,7 @@ export class Breitseite implements Match {
     if (!this.alive(t)) return;
     const mobile = t.id < HARBOR_ID || (t.id >= TROOP_ID && !isBig((t as Boat).kind));
     if (gun?.slow && mobile) t.slow = gun.slow;
-    if (gun?.pull && mobile && s.hero >= 0) { const h = this.heroes[s.hero], d = dist(h, t); if (h.alive && d > 3) { t.x += ((h.x - t.x) / d) * gun.pull; t.y += ((h.y - t.y) / d) * gun.pull; } }
+    if (gun?.pull && mobile && s.hero >= 0) { const h = this.heroes[s.hero], d = dist(h, t); if (h.alive && d > 3) { t.x += ((h.x - t.x) / d) * gun.pull; t.y += ((h.y - t.y) / d) * gun.pull; this.clear(t); } }
     this.hurt(t, power(t), s.team, s.hero);
     if (gun?.chain) {
       const hit = new Set<Unit>([t]);

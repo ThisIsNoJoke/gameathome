@@ -5,7 +5,7 @@ import { BOMBER, BRANDER, DIVED, EDDY, ERUPTION, GHOST, INCOME, LEVIATHAN, MENDE
 import { Breitseite, RAIDERS, type Boat, type Snap } from "../src/games/breitseite/engine";
 import { laneAt, MAPS, siege, siegeStart } from "../src/games/breitseite/maps";
 import { wire } from "../src/games/breitseite/pack";
-import { EDDY_FLING, EYE, FLING, Sea, steer, topSpeed } from "../src/games/breitseite/sail";
+import { EDDY_FLING, EYE, FLING, hullRadius, Sea, steer, topSpeed } from "../src/games/breitseite/sail";
 import game from "../src/games/breitseite/server";
 import { Tide, waveCount } from "../src/games/breitseite/siege";
 import type { Conn } from "../src/games/types";
@@ -82,6 +82,24 @@ test("Türme ausbauen: nur im Hafen, nur eigene, stehende, gegen Gold, bis Stufe
 test("Türme ausbauen: Stufe drei trifft weiter und härter", () => {
   const shot = (level: number, off: number) => { const g = duel("strassen"), h = lead(g), t = g.towers.find((q) => q.team === 1)!; t.level = level; for (const q of g.towers) if (q !== t) q.hp = 0; h.slots = []; h.hp = h.max = 1e5; for (let i = 0; i < 3 * TICK_RATE; i++) { g.boats = []; Object.assign(h, { x: t.x - t.r - off, y: t.y }); g.step(); } return 1e5 - h.hp; };
   expect(shot(1, TOWER.range + 0.5)).toBe(0); expect(shot(3, TOWER.range + 0.5)).toBeGreaterThan(0); expect(shot(3, 5)).toBeGreaterThan(shot(1, 5) * 1.4);
+});
+
+test("Alle Karten: Auch in Kerben zwischen Inseln und am Rand wird niemand auf eine Insel geschoben", () => {
+  for (const m of MAPS) {
+    const sea = new Sea(m), r = hullRadius(0), deep = (x: number, y: number) => Math.max(-9, ...m.isles.map((q) => q.r - Math.hypot(q.x - x, q.y - y)));
+    for (let x = r; x < m.w - r; x += 0.6) for (let y = r; y < m.h - r; y += 0.6) {
+      const d = deep(x, y); if (d > -r * 0.7 || d < -r * 0.7 - 0.5) continue;
+      for (let a = 0; a < 6.28; a += 0.7) { const u = { x: x + Math.cos(a) * 0.4, y: y + Math.sin(a) * 0.4, r }; sea.clear(u, () => true); if (deep(u.x, u.y) > 0) throw new Error(`${m.id}: ${u.x.toFixed(1)}, ${u.y.toFixed(1)}`); }
+    }
+  }
+});
+
+test("Harpune: zieht ein Schiff nie auf eine Insel", () => {
+  const g = duel("strassen"), h = lead(g), t = g.heroes[1]; t.slots = [];
+  for (const level of [1, 4]) for (const q of g.map.isles) {
+    h.slots = [{ g: 1, level, wait: 0 }]; Object.assign(t, { x: q.x + q.r + t.r * 0.7, y: q.y, speed: 0, hp: 9e4, max: 9e4 }); Object.assign(h, { x: q.x - q.r - 1, y: q.y, speed: 0, hp: 9e4, max: 9e4 });
+    for (let i = 0; i < 2 * TICK_RATE; i++) { g.boats = []; g.step(); for (const o of g.map.isles) expect(Math.hypot(t.x - o.x, t.y - o.y)).toBeGreaterThan(o.r); }
+  }
 });
 
 test("Packeis: Schollen versperren den Weg, brechen unter Beschuss und frieren nie über einem Schiff zu", () => {
