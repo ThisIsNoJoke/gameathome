@@ -1,6 +1,6 @@
 // src/games/asphaltfieber/client/world.ts — Straße, Gelände, Leitplanken, Bäume und Bauten einer Strecke, alles aus track.ts abgeleitet
 import * as THREE from "three";
-import { at, clamp, CURB, lerp, place, type Track } from "../track";
+import { PIT, at, clamp, CURB, lerp, place, type Track } from "../track";
 import { FINISH, image, type Light, PARS, texture } from "./look";
 
 type Detail = 0 | 1 | 2 | 3;
@@ -211,7 +211,7 @@ export async function makeWorld(t: Track, light: Light, detail: Detail): Promise
     const s = -95 + q * 34; for (let r = 0; r < 6; r++) { const e = at(t.left, t, s) + 5 + r * 1.7, p = place(t, s, stand * e); boxAt([p.x, t.y[0] + 0.7 + r * 0.95, p.z], [15.5, 0.75, 0.85], p.h + Math.PI / 2, [0.33, 0.33, 0.34], 0.1, [0, 1 - (768 - r * 64) / 1024, 1, 1 - (768 - r * 64 - 60) / 1024]); }
     const p = place(t, s, stand * (at(t.left, t, s) + 11)); boxAt([p.x, t.y[0] + 10.6, p.z], [16, 0.14, 7], p.h + Math.PI / 2, [0.55, 0.56, 0.58], 0.5); for (const o of [-14, 0, 14]) { const b = place(t, s + o, stand * (at(t.left, t, s) + 16)); boxAt([b.x, t.y[0] + 5, b.z], [0.15, 5.6, 0.15], p.h, [0.25, 0.25, 0.27], 0.4); }
   }
-  { const e = at(t.right, t, -62), p = place(t, -62, e + 14); boxAt([p.x, t.y[0] + 3, p.z], [52, 3.4, 5], p.h + Math.PI * 1.5, [0.5, 0.5, 0.49], 0.3); boxAt([p.x, t.y[0] + 6.8, p.z], [53, 0.35, 6.4], p.h + Math.PI * 1.5, [0.12, 0.13, 0.15], 0.5); for (let i = -5; i <= 5; i++) { const b = place(t, -62 + i * 9, e + 8.9); boxAt([b.x, t.y[0] + 1.7, b.z], [3.3, 1.6, 0.12], p.h + Math.PI * 1.5, [0.03, 0.035, 0.04], 1); boxAt([b.x, t.y[0] + 5.1, b.z], [3.6, 0.8, 0.12], p.h + Math.PI * 1.5, [0.05, 0.08, 0.11], 1); } }
+  { const e = at(t.right, t, PIT.s), p = place(t, PIT.s, e + PIT.off); boxAt([p.x, t.y[0] + 3, p.z], [52, 3.4, 5], p.h + Math.PI * 1.5, [0.5, 0.5, 0.49], 0.3); boxAt([p.x, t.y[0] + 6.8, p.z], [PIT.long, 0.35, PIT.deep], p.h + Math.PI * 1.5, [0.12, 0.13, 0.15], 0.5); for (let i = -5; i <= 5; i++) { const b = place(t, PIT.s + i * 9, e + PIT.off - 5.1); boxAt([b.x, t.y[0] + 1.7, b.z], [3.3, 1.6, 0.12], p.h + Math.PI * 1.5, [0.03, 0.035, 0.04], 1); boxAt([b.x, t.y[0] + 5.1, b.z], [3.6, 0.8, 0.12], p.h + Math.PI * 1.5, [0.05, 0.08, 0.11], 1); } }
   flush();
   const tex = keep(new THREE.CanvasTexture(sheet)); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
   const solidMat = mat({ side: THREE.DoubleSide, uniforms: { uMap: { value: tex } }, vertexShader: `${PARS}${VERT} attribute vec3 aCol, aS; varying vec3 vC, vS; void main(){ vW = position; vN = normal; vC = aCol; vS = aS; air(vW); gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }`,
@@ -229,7 +229,7 @@ export async function makeWorld(t: Track, light: Light, detail: Detail): Promise
   type T3 = { x: number; y: number; z: number; c: number; h: number; f: number; w: number; wide?: number };
   const trees: T3[] = [], tall = [11, 11, 19, 12, 21, 22, 17, 2.6], crown = [0.3, 0.45, 0.5, 0.45, 0.16, 0.18, 0.22, 0.2];
   const tryTree = (x: number, z: number, c: number, scale = 1) => {
-    const q = near(x, z), bush = c === 7; if (q.dist < q.edge + (bush ? 1.6 : 2 + tall[c] * crown[c]) || (Math.abs(q.d) < 60 && (q.i * t.step > t.length - 150 || q.i * t.step < 40) && q.dist < q.edge + 26)) return;
+    const q = near(x, z), bush = c === 7; if (q.dist < q.edge + (bush ? 1.6 : 2 + tall[c] * crown[c]) || (Math.abs(q.d) < 60 && (q.i * t.step > t.length - 150 || q.i * t.step < (q.d > 0 ? PIT.s + PIT.long + 10 : 40)) && q.dist < q.edge + 26)) return;
     const y = q.dist < q.edge + 7 ? t.y[q.i] - 0.1 : landY(x, z); if (look.sea && (y < -5.5 || (x > 62 + 18 * wave(z, x) && q.d < 0 === Math.abs(t.h[q.i]) < 1.6 && !bush && R() < 0.94))) return; // freier Blick aufs Meer
     trees.push({ x, y: y - 0.25, z, c, h: tall[c] * (0.72 + R() * 0.55) * scale, f: R() < 0.5 ? -1 : 1, w: R() });
   };

@@ -39,11 +39,14 @@ export class Stage {
   readonly group = new Group();
   private readonly grow: Group[] = [];
   private readonly fade: Material[] = [];
+  private readonly bare: boolean;
 
-  constructor(private readonly track: Track, surface: Surface, picture: HTMLCanvasElement, lawn: Rect) {
+  constructor(private readonly track: Track, surface: Surface, picture: HTMLCanvasElement, lawn: Rect, /** Nur Wiese und Bäume, ohne Fahrbahn */ bare = false) {
     this.group.position.y = FLOOR;
     this.ground(picture, lawn);
+    this.bare = bare;
     const wide = surface === "rail" ? track.width * 0.68 : track.width, cuts = Math.max(1, Math.round(track.len / wide));
+    if (bare) { this.trees(wide); this.group.traverse((o) => { o.frustumCulled = false; }); return; }
     const map = texture(256, 256, SURFACES[surface]);
     map.wrapS = map.wrapT = RepeatWrapping;
     this.layer(new Mesh(this.ribbon(wide, cuts), new MeshPhongMaterial({ map, side: DoubleSide, specular: 0x080808 })), 2);
@@ -58,7 +61,7 @@ export class Stage {
   private layer(m: Mesh, order: number): void {
     const mat = m.material as Material;
     mat.transparent = true;
-    m.renderOrder = order - 10;
+    m.renderOrder = order - 10; m.receiveShadow = true;
     this.fade.push(mat);
     this.group.add(m);
   }
@@ -128,6 +131,7 @@ export class Stage {
       // Nicht dort, wo unten jemand durchfährt
       if (points.some((q) => q.h < 20 && Math.hypot(q.x - p.x, q.z - p.z) < wide * 0.78)) continue;
       const g = new Group(), m = new Mesh(new BoxGeometry(34, p.h - 30, wide * 0.6), new MeshPhongMaterial({ color: 0xa3a9b5 }));
+      m.castShadow = m.receiveShadow = true;
       m.position.y = (p.h - 30) / 2; g.add(m); g.position.set(p.x, 0, p.z);
       const n = this.track.pose(points.indexOf(p) / (points.length - 1) * this.track.len, 40); g.rotation.y = n.yaw;
       this.grow.push(g); this.group.add(g);
@@ -139,8 +143,8 @@ export class Stage {
     const greens = [0x2f9a4c, 0x57b13f, 0x1f8258].map((color) => new MeshPhongMaterial({ color, specular: 0 }));
     for (let i = 0; i < 46; i++) {
       const x = (i * 0.618034 % 1 - 0.5) * 3900, z = -230 - (i * 0.754878 % 1) * 1700, tall = 130 + i * 37 % 90;
-      if (this.track.points.some((p) => Math.hypot(p.x - x, p.z - z) < wide / 2 + 95 || (p.z < z && z - p.z < 230 && Math.abs(p.x - x) < 60))) continue;
-      const g = new Group(), add = (geo: BufferGeometry, mat: Material, r: number, h: number, y: number) => { const m = new Mesh(geo, mat); m.scale.set(r, h, r); m.position.y = y; g.add(m); };
+      if (this.bare ? z > -760 : this.track.points.some((p) => Math.hypot(p.x - x, p.z - z) < wide / 2 + 95 || (p.z < z && z - p.z < 230 && Math.abs(p.x - x) < 60))) continue;
+      const g = new Group(), add = (geo: BufferGeometry, mat: Material, r: number, h: number, y: number) => { const m = new Mesh(geo, mat); m.scale.set(r, h, r); m.position.y = y; m.castShadow = true; g.add(m); };
       add(stem, bark, tall * 0.08, tall * 0.4, tall * 0.2);
       add(cone, greens[i % 3], tall * 0.36, tall * 0.65, tall * 0.6);
       add(cone, greens[i % 3], tall * 0.26, tall * 0.5, tall * 0.92);

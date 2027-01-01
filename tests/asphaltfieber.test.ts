@@ -6,7 +6,7 @@ import { assist, botInput } from "../src/games/asphaltfieber/bots";
 import { Drive, Feed } from "../src/games/asphaltfieber/client/drive";
 import { makeCar, putOn, stepCars } from "../src/games/asphaltfieber/physics";
 import { COUNTDOWN, Race, type Snap } from "../src/games/asphaltfieber/race";
-import { CURB, getTrack, place, project, TRACKS } from "../src/games/asphaltfieber/track";
+import { at, CURB, getTrack, PIT, place, project, TRACKS } from "../src/games/asphaltfieber/track";
 import type { Seat } from "../src/kit/rooms";
 
 const bot = (i: number, level: 1 | 2 | 3 = 2): Seat => ({ pid: null, name: `Bot ${i}`, color: i, team: 0, bot: level, on: true, offAt: 0 });
@@ -24,6 +24,16 @@ test("Strecken sind geschlossen, breit genug und kreuzen sich nicht", () => {
       expect(Math.abs(t.line[i])).toBeLessThan(t.half);
       expect(Math.hypot(t.x[(i + 1) % t.n] - t.x[i], t.z[(i + 1) % t.n] - t.z[i])).toBeLessThan(t.step * 1.2);
       for (let j = i + 40; j < t.n; j++) if (t.n - j + i > 40) expect(Math.hypot(t.x[i] - t.x[j], t.z[i] - t.z[j])).toBeGreaterThan(50);
+    }
+  }
+});
+
+test("Das Boxengebäude steht auf keiner Strecke im Weg", () => {
+  for (const { id } of TRACKS) {
+    const t = getTrack(id), c = place(t, PIT.s, at(t.right, t, PIT.s) + PIT.off), o = { i: 0, s: 0, d: 0 };
+    for (let a = -PIT.long; a <= PIT.long; a++) for (const b of [-PIT.deep, 0, PIT.deep]) {
+      project(t, c.x + Math.sin(c.h) * a - Math.cos(c.h) * b, c.z + Math.cos(c.h) * a + Math.sin(c.h) * b, -1, o);
+      expect(o.d - t.right[o.i]).toBeGreaterThan(4);
     }
   }
 });

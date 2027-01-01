@@ -1,0 +1,75 @@
+{
+  "identifier": "FF000001",
+  "nonRenewingSubscriptions": [],
+  "products": [
+    {
+      "displayPrice": "2.99",
+      "familyShareable": true,
+      "internalID": "60000000",
+      "localizations": [
+        {
+          "description": "Mehr Ausmalbilder",
+          "displayName": "Baustelle und Kraftpakete",
+          "locale": "de"
+        }
+      ],
+      "productID": "fingerfarben.baustelle",
+      "referenceName": "Baustelle und Kraftpakete",
+      "type": "NonConsumable"
+    },
+    {
+      "displayPrice": "2.99",
+      "familyShareable": true,
+      "internalID": "60000001",
+      "localizations": [
+        {
+          "description": "Mehr Ausmalbilder",
+          "displayName": "Unterwegs",
+          "locale": "de"
+        }
+      ],
+      "productID": "fingerfarben.unterwegs",
+      "referenceName": "Unterwegs",
+      "type": "NonConsumable"
+    },
+    {
+      "displayPrice": "2.99",
+      "familyShareable": true,
+      "internalID": "60000002",
+      "localizations": [
+        {
+          "description": "Mehr Ausmalbilder",
+          "displayName": "Tiere und mehr",
+          "locale": "de"
+        }
+      ],
+      "productID": "fingerfarben.tiere",
+      "referenceName": "Tiere und mehr",
+      "type": "NonConsumable"
+    },
+    {
+      "displayPrice": "9.99",
+      "familyShareable": true,
+      "internalID": "60000003",
+      "localizations": [
+        {
+          "description": "Mehr Ausmalbilder",
+          "displayName": "Alles",
+          "locale": "de"
+        }
+      ],
+      "productID": "fingerfarben.alles",
+      "referenceName": "Alles",
+      "type": "NonConsumable"
+    }
+  ],
+  "settings": {
+    "_storefront": "DEU",
+    "_locale": "de"
+  },
+  "subscriptionGroups": [],
+  "version": {
+    "major": 3,
+    "minor": 0
+  }
+}

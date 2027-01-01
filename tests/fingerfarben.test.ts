@@ -1,8 +1,10 @@
+import { Album, strokesOf } from "../src/games/fingerfarben/client/album";
 import { expect, test } from "bun:test";
 import { ACTORS } from "../src/games/fingerfarben/client/figures";
 import { PICTURES } from "../src/games/fingerfarben/client/pictures";
 import { Room } from "../src/games/fingerfarben/room";
-import { FREE, MAX_REGION, SHEETS, UNDO_WINDOW, VARIANTS, type ServerMsg, type Stroke } from "../src/games/fingerfarben/shared";
+import { ACTS } from "../src/games/fingerfarben/client/acts";
+import { FREE, MAX_REGION, SHEETS, SHOWS, UNDO_WINDOW, VARIANTS, type ServerMsg, type Stroke } from "../src/games/fingerfarben/shared";
 import type { Conn } from "../src/games/types";
 
 function table(max?: number) {
@@ -53,6 +55,39 @@ test("Zurück nimmt nur den eigenen letzten fertigen Strich, und nur einen frisc
   for (let i = 0; i < UNDO_WINDOW; i++) paint(a, `aaaa-${i + 10}`);
   b.send({ t: "undo" });
   expect(b.of("undo")).toHaveLength(1);
+});
+
+test("Vor holt Zurückgenommenes in derselben Reihenfolge wieder, bis neu gemalt wird, und jedes Tablet nur seins", () => {
+  const { tablet } = table(), a = tablet("anna"), b = tablet("bennu");
+  const paint = (t: typeof a, id: string) => { t.send({ t: "begin", stroke: stroke(id) }); t.send({ t: "end", id }); };
+  const ids = () => tablet("cleo").sheet().strokes.map((s) => s.id);
+  paint(a, "aaaa-1"); paint(a, "aaaa-2"); paint(a, "aaaa-3");
+  expect(a.of("steps")).toEqual([{ t: "steps", back: true, forth: false }]);
+  a.send({ t: "undo" }); a.send({ t: "undo" });
+  b.send({ t: "redo" });
+  expect(ids()).toEqual(["aaaa-1"]);
+  expect(a.of("steps").at(-1)).toEqual({ t: "steps", back: true, forth: true });
+  a.send({ t: "redo" }); a.send({ t: "redo" }); a.send({ t: "redo" });
+  expect(ids()).toEqual(["aaaa-1", "aaaa-2", "aaaa-3"]);
+  expect(b.of("begin").slice(-2)).toMatchObject([{ stroke: { id: "aaaa-2", done: true } }, { stroke: { id: "aaaa-3", done: true } }]);
+  a.send({ t: "undo" });
+  paint(b, "bbbb-1"); // andere dürfen weitermalen
+  a.send({ t: "redo" });
+  expect(ids()).toEqual(["aaaa-1", "aaaa-2", "bbbb-1", "aaaa-3"]);
+  a.send({ t: "undo" }); paint(a, "aaaa-4"); a.send({ t: "redo" });
+  expect(ids()).toEqual(["aaaa-1", "aaaa-2", "bbbb-1", "aaaa-4"]);
+  a.send({ t: "undo" }); a.send({ t: "clear" }); a.send({ t: "redo" });
+  expect(ids()).toEqual([]);
+});
+
+test("Zurück reicht nie weiter, als der Browser noch einzelne Striche kennt", () => {
+  const { tablet } = table(), a = tablet("anna");
+  for (let i = 0; i < 100; i++) { a.send({ t: "begin", stroke: stroke(`aaaa-${i}`) }); a.send({ t: "end", id: `aaaa-${i}` }); }
+  for (let i = 0; i < 99; i++) a.send({ t: "undo" });
+  expect(a.of("undo")).toHaveLength(UNDO_WINDOW);
+  expect(a.of("steps").at(-1)).toEqual({ t: "steps", back: false, forth: true });
+  for (let i = 0; i < 99; i++) a.send({ t: "redo" });
+  expect(tablet("bennu").sheet().strokes.map((s) => s.id)).toEqual(Array.from({ length: 100 }, (_, i) => `aaaa-${i}`));
 });
 
 test("Nach einem Funkloch wird ein Strich ersetzt, nicht verdoppelt", () => {
@@ -116,16 +151,29 @@ test("Lebendig machen gilt für alle auf dem Blatt, auch Nachzügler; Zurück h�
   expect(room.conns.size).toBe(4);
 });
 
-test("Allein: Bilder überstehen Speichern und Laden, Kaputtes wird übergangen", () => {
-  const a = table(), x = a.tablet("anna", "fisch");
-  for (const id of ["aaaa-1", "aaaa-2"]) { x.send({ t: "begin", stroke: stroke(id) }); x.send({ t: "end", id }); }
-  const text = a.room.save(), b = table(), c: Conn = { pid: "anna", room: "TEST", name: "", watch: false, send: () => {} };
-  for (const bad of ["", "{", "null", "[[\"quatsch\",[]]]", "[[\"fisch\",[null,{\"id\":1}]]]"]) b.room.restore(c, bad);
-  b.room.restore(c, text);
-  const y = b.tablet("anna", "fisch");
-  expect(y.sheet().strokes).toMatchObject([{ id: "aaaa-1", done: true }, { id: "aaaa-2", done: true }]);
-  y.send({ t: "undo" });
-  expect(y.of("undo")).toEqual([{ t: "undo", id: "aaaa-2" }]);
+test("Album: Bilder überstehen Speichern und Laden, Neues lässt Altes liegen, Kaputtes wird übergangen", () => {
+  let text = "", n = 0;
+  const make = () => new Album((t) => { text = t; return true; }, () => `x${n++}`), a = make();
+  a.put("eins", "fisch", [{ ...stroke("aaaa-1"), pts: [-100, -100, 1700, 1300, 5, 7] }, stroke("aaaa-2")], "", 1);
+  a.put("zwei", "fisch", [stroke("aaaa-3")], "", 2);
+  a.put("leer", "dino", [], "", 3);
+  a.last = "eins"; a.save();
+  const b = make(); b.load(text);
+  expect([b.last, b.list.map((x) => x.id)]).toEqual(["eins", ["zwei", "eins"]]);
+  expect(strokesOf(b.arts.get("eins")!)).toEqual([{ ...stroke("aaaa-1"), pts: [-100, -100, 1700, 1300, 5, 7], done: true }, { ...stroke("aaaa-2"), done: true }]);
+  for (const bad of ["", "{", "null", "[[\"quatsch\",[]]]", "{\"arts\":[null,{\"id\":1}]}"]) { const c = make(); c.load(bad); expect(c.list).toEqual([]); }
+  // Früheres Format: ein Bild je Blatt
+  const old = make(); old.load(JSON.stringify([["fisch", [stroke("aaaa-1")]]]));
+  expect(old.list.map((x) => x.sheet)).toEqual(["fisch"]);
+  // Aufgehobenes auf den Tisch legen, weitermalen, zurücknehmen
+  const { room, tablet } = table(), x = tablet("anna");
+  room.lay(x.c, "fisch", [null, { id: 1 }, ...strokesOf(b.arts.get("eins")!)]);
+  x.send({ t: "open", sheet: "fisch" });
+  expect(x.sheet().strokes).toMatchObject([{ id: "aaaa-1", done: true }, { id: "aaaa-2", done: true }]);
+  x.send({ t: "undo" });
+  expect(room.take("fisch").map((s) => s.id)).toEqual(["aaaa-1"]);
+  room.lay(x.c, "fisch", []);
+  expect(room.take("fisch")).toEqual([]);
 });
 
 test("Jede Figur verweist auf Formen, die es gibt, und jedes Ausmalbild wird lebendig", () => {
@@ -152,7 +200,10 @@ test("Zauberstab: erst die typische Bewegung, dann gewürfelt, nie zweimal gleic
   for (let i = 0; i < 200; i++) { a.send({ t: "play", on: true }); a.send({ t: "play", on: false }); }
   const seen = b.of("play").filter((m) => m.on).map((m) => m.variant);
   expect(seen[0]).toBe(0);
-  expect(new Set(seen).size).toBe(VARIANTS);
+  const n = SHOWS.bagger!;
+  // Wie aus einem Beutel: in den ersten Runden kommt alles einmal dran, bevor sich etwas wiederholt
+  expect(new Set(seen.slice(0, n)).size).toBe(n);
+  expect(new Set(seen).size).toBe(n);
   expect(seen.every((v, i) => !i || v !== seen[i - 1])).toBe(true);
   expect(a.of("play")).toEqual(b.of("play"));
 });
@@ -180,4 +231,15 @@ test("Allein: Der Fernseher zeigt das Tablet, das zuletzt gezaubert hat, Gemeins
   expect(a.of("mirror").at(-1)).toEqual({ t: "mirror", on: false });
   c.send({ t: "solo", wand: false }); // Cleo malt jetzt auch allein, Anna hat zuletzt gezaubert
   expect(a.of("mirror").at(-1)).toEqual({ t: "mirror", on: true });
+});
+
+test("Jedes Bild mit eigenen Nummern hat mindestens drei, und der Raum kennt die richtige Anzahl", () => {
+  for (const [id, n] of Object.entries(SHOWS)) {
+    const list = ACTS[id as keyof typeof ACTS]!;
+    expect(list).toHaveLength(n);
+    expect(n).toBeGreaterThanOrEqual(3);
+    expect(n).toBeLessThanOrEqual(VARIANTS);
+    expect(new Set(list.map((s) => s.name)).size).toBe(n);
+  }
+  expect(Object.keys(ACTS).toSorted()).toEqual(Object.keys(SHOWS).toSorted());
 });

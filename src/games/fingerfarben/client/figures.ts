@@ -2,6 +2,7 @@
 // Nummern sind die Stellen in areas, ink und black des Bilds (pictures.ts).
 import { Vector3, type Object3D } from "three";
 import type { SheetId } from "../shared";
+import { mood } from "./mood";
 import type { Rect } from "./stage";
 import type { Drive, Trip } from "./tracks";
 
@@ -9,6 +10,10 @@ import type { Drive, Trip } from "./tracks";
 export type Move = (o: Object3D, t: number, k: number, home: { x: number; y: number }, trip?: Trip) => void;
 export type Part = {
   areas: number[];
+  /** Nur dieses Stück eines Pfads aus mehreren: das erste oder alle weiteren */
+  only?: "first" | "rest";
+  /** Leuchtet selbst, wird also nicht beschienen und wirft keinen Schatten */
+  glow?: true;
   /** Dicke Formen, der Rest bleibt flach. Fehlt es, sind alle dick. */
   solid?: number[];
   ink?: number[];
@@ -36,7 +41,7 @@ export type Part = {
   wave?: number;
   move?: Move;
 };
-export type Actor = { at?: [number, number]; move: Move; /** Fährt auf einer Strecke (tracks.ts), move zählt dann nicht. Fahrzeuge hüpfen nicht. */ drive?: Drive; parts: Part[]; /** Macht immer dasselbe, wie Sonne und Wellen */ stay?: true; /** Eigene Abwechslung statt der allgemeinen */ others?: Move[]; /** Auspuff: hier steigen Wölkchen auf */ puffs?: [number, number] };
+export type Actor = { at?: [number, number]; /** Von hier kommt das Licht (alive.ts) */ light?: true; move: Move; /** Fährt auf einer Strecke (tracks.ts), move zählt dann nicht. Fahrzeuge hüpfen nicht. */ drive?: Drive; parts: Part[]; /** Macht immer dasselbe, wie Sonne und Wellen */ stay?: true; /** Eigene Abwechslung statt der allgemeinen */ others?: Move[]; /** Auspuff: hier steigen Wölkchen auf */ puffs?: [number, number]; /** Steht auf dem Boden: dort liegt ein Schatten (Höhe auf dem Blatt, halbe Breite) */ ground?: [number, number] };
 
 const { sin, cos, abs, PI } = Math;
 /** Kürzester Weg zurück, damit beim Anhalten niemand zehn Umdrehungen aufholt */
@@ -64,12 +69,14 @@ const hop = (height: number, speed: number, yaw: number): Move => (o, t, k, home
 const sway = (angle: number, speed: number, late = 0): Move => (o, t, k) => { o.rotation.z = k * angle * sin(t * speed - late) * Math.min(1, t); };
 const twirl = (speed: number): Move => (o, t, k) => { o.rotation.y = k * wrap(t * speed); };
 const roll = (speed: number): Move => (o, t, k) => { o.rotation.z = k * wrap(t * speed); };
-const nod: Move = (o, t, k) => { o.rotation.z = k * 0.1 * sin(t * 2); o.rotation.y = k * 0.45 * sin(t * 1.1); };
+const nod: Move = (o, t, k) => { o.rotation.z = k * (mood.nod ?? 0.1 * sin(t * 2)); o.rotation.y = k * (mood.look ?? 0.45 * sin(t * 1.1)); };
 const drift = (way: number): Move => (o, t, k, home) => { o.position.x = home.x + k * way * sin(t * 0.5); };
 const pulse: Move = (o, t, k) => { o.scale.setScalar(1 + k * 0.09 * sin(t * 2.2)); };
-const flap = (side: 1 | -1): Move => (o, t, k) => { o.rotation.y = k * side * (0.5 + 0.75 * sin(t * 7)) * Math.min(1, t); };
-const leg = (phase: number): Move => (o, t, k) => { o.rotation.z = k * 0.35 * sin(t * 6 + phase) * Math.min(1, t); };
+const flap = (side: 1 | -1, late = 0): Move => (o, t, k) => { o.rotation.y = k * side * (mood.wings ?? 0.5 + 0.75 * sin(t * 7 - late)) * Math.min(1, t); };
+const leg = (phase: number): Move => (o, t, k) => { o.rotation.z = k * 0.35 * sin(t * 6 + phase) * Math.min(1, t) * (mood.walk ?? 1); };
 
+/** Eiskugel: bleibt im Becher, bis die Nummer sie hochwirft */
+const scoop = (i: number): Move => (o, t, k) => { const p = mood.scoops?.[i]; if (p) { o.position.x += k * p[0]; o.position.y += k * p[1]; } };
 const ease = (v: number) => { const q = Math.max(0, Math.min(1, v)); return q * q * (3 - 2 * q); };
 
 // ---------- Fahrzeuge: fahren auf Strecken, wer arbeitet, hält dafür nach jeder Runde vorn an ----------
@@ -160,7 +167,11 @@ export function moveFor(a: Actor, variant: number, index: number): Move {
   return list[(variant - 1 + index) % list.length];
 }
 
-const sun = (area: number): Actor => ({ stay: true, move: pulse, parts: [{ areas: [area], depth: 70 }] });
+/** Die Scheibe atmet und nickt freundlich, der Strahlenkranz dreht sich langsam um sie und reckt sich im Takt */
+const shine: Move = (o, t, k) => { o.scale.setScalar(1 + k * 0.05 * sin(t * 2.2)); };
+const nodding: Move = (o, t, k) => { o.rotation.set(k * 0.16 * sin(t * 1.1), k * 0.3 * sin(t * 0.8), 0); };
+const wreath: Move = (o, t, k) => { o.rotation.z = -k * wrap(t * 0.32) ; o.scale.setScalar(1 + k * 0.07 * sin(t * 2.2 - 0.9)); };
+const sun = (area: number): Actor => ({ light: true, stay: true, move: shine, parts: [{ areas: [area], only: "first", depth: 74, glow: true, move: nodding }, { areas: [area], only: "rest", depth: 20, glow: true, move: wreath }] });
 const cloud = (area: number, way: number): Actor => ({ stay: true, move: drift(way), parts: [{ areas: [area], depth: 60 }] });
 const one = (areas: number[], depth: number, move: Move, more: Partial<Part> & { pivot?: [number, number]; stay?: true } = {}): Actor => ({ at: more.pivot, stay: more.stay, move, parts: [{ areas, depth, ...more }] });
 
@@ -170,32 +181,37 @@ export const LAWNS: Partial<Record<SheetId, Rect>> = { auto: [10, 800, 200, 90],
 
 export const ACTORS: Partial<Record<SheetId, Actor[]>> = {
   fisch: [
-    one(span(3, 11), 170, lap(-1, 330, 450, 0.9, 45), { solid: span(6, 11), ink: [0], black: [0], wave: 95 }),
+    { move: lap(-1, 330, 450, 0.9, 45), parts: [
+      { areas: [4, 5, 6, 7, 8, 9, 11], solid: [6, 7, 8, 9, 11], depth: 185, ink: [0], black: [0], wave: 30 },
+      { areas: [3], depth: 26, at: [1130, 600], under: [6, 8], wave: 60, move: (o, t, k) => { o.rotation.y = k * 0.65 * sin(t * 7) * Math.min(1, t); } },
+      // Seitenflossen rudern, vorn und hinten eine
+      { areas: [10], depth: 16, pair: true, z: 168, at: [600, 605], move: (o, t, k) => { o.rotation.y = -k * (o.userData.side as number) * (0.55 + 0.4 * sin(t * 5)) * Math.min(1, t); } },
+    ] },
     ...span(12, 16).map((i) => one([i], 30, rise(90 + i * 37 % 70, 60), { stay: true })),
   ],
   schmetterling: [{
     at: [800, 640],
     move: (o, t, k, home) => { o.position.set(home.x + k * 260 * sin(t * 0.8), home.y + k * (110 * sin(t * 1.6) + 18 * sin(t * 7)), -k * 250 * (1 - cos(t * 0.8))); o.rotation.set(-k * 0.45, k * 0.6 * sin(t * 0.8), -k * 0.2 * sin(t * 0.8)); o.scale.setScalar(1 - 0.25 * k); },
     parts: [
-      { areas: [0, 2, 4, 6, 8, 10], depth: 14, at: [795, 600], move: flap(1) },
-      { areas: [1, 3, 5, 7, 9, 11], depth: 14, at: [805, 600], move: flap(-1) },
-      { areas: [12, 13, 14, 15], depth: 60, ink: [0, 1, 2], black: [0, 1, 2, 3] },
+      { areas: [2, 8, 10], depth: 18, z: -6, at: [795, 640], move: flap(1, 0.7) }, { areas: [3, 9, 11], depth: 18, z: -6, at: [805, 640], move: flap(-1, 0.7) },
+      { areas: [0, 4, 6], depth: 20, z: 6, at: [795, 560], under: [2], move: flap(1) }, { areas: [1, 5, 7], depth: 20, z: 6, at: [805, 560], under: [3], move: flap(-1) },
+      { areas: [12, 13, 14, 15], depth: 78, ink: [0, 1, 2], black: [0, 1, 2, 3] },
     ],
   }],
   katze: [{
-    at: [800, 1090], move: hop(70, 3, 0.7),
+    at: [800, 1090], move: hop(70, 3, 0.7), ground: [1128, 270],
     parts: [
-      { areas: [1], depth: 40, at: [1060, 890], move: sway(0.35, 4) },
-      { areas: [2, 3, 13, 14], depth: 130, ink: [2] },
-      { areas: span(4, 12), solid: span(8, 12), depth: 150, z: 40, at: [800, 700], ink: [0, 1], black: [0, 1], move: nod },
+      { areas: [1], depth: 52, at: [1060, 890], move: sway(0.35, 4) },
+      { areas: [2, 3], depth: 175, under: [13, 14] }, { areas: [13], depth: 75, z: 110, at: [660, 1080] }, { areas: [14], depth: 75, z: 110, at: [940, 1080] },
+      { areas: span(4, 12), solid: span(8, 12), depth: 215, z: 40, at: [800, 700], ink: [0, 1], black: [0, 1], move: nod },
     ],
   }, one([15, 16], 115, (o, t, k, home) => { const x = 560 * (1 - cos(t * 0.8)); o.position.set(home.x + k * x, home.y, k * 330 * Math.min(1, t)); o.rotation.z = k * wrap(-x / 120); })],
   dino: [sun(0), {
-    move: lap(-1, 260, 420, 0.7, 14, 0.8),
+    at: [780, 1080], move: lap(-1, 260, 420, 0.7, 14, 0.8), ground: [1085, 400],
     parts: [
-      { areas: [2, 3, 4, 5, 6, 9, 10, 13, 14, 15, 16], solid: [9, 10, 13, 14, 15, 16], depth: 160, cut: [11, 12], ink: [0], black: [0, 1] },
-      { areas: [11], depth: 50, z: 85, at: [565, 850], ink: [2], move: leg(0) }, { areas: [12], depth: 50, z: 85, at: [925, 860], ink: [3], move: leg(PI) },
-      { areas: [7], depth: 50, z: -85, at: [680, 840], move: leg(PI) }, { areas: [8], depth: 50, z: -85, at: [1040, 840], move: leg(0) },
+      { areas: [2, 3, 4, 5, 6, 9, 10, 13, 14, 15, 16], solid: [9, 10, 13, 14, 15, 16], depth: 185, under: [11, 12], ink: [0], black: [0, 1] },
+      { areas: [11], depth: 62, z: 105, at: [565, 850], ink: [2], move: leg(0) }, { areas: [12], depth: 62, z: 105, at: [925, 860], ink: [3], move: leg(PI) },
+      { areas: [7], depth: 62, z: -105, at: [680, 840], under: [11], move: leg(PI) }, { areas: [8], depth: 62, z: -105, at: [1040, 840], under: [12], move: leg(0) },
     ],
   }, one([17], 25, sway(0.15, 2), { ink: [1], pivot: [210, 1130] })],
   haus: [
@@ -207,7 +223,8 @@ export const ACTORS: Partial<Record<SheetId, Actor[]>> = {
   auto: [sun(0), cloud(1, -170), {
     at: [815, 1020], move: still, drive: { speed: 720, base: 630 }, puffs: [225, 860],
     parts: [
-      { areas: [8, 9, 10, 11, 12, 13, 14, 19], box: true, depth: 125, cut: [15, 16], ink: [0, 1] },
+      { areas: [11, 12, 13, 14, 19], box: true, depth: 132, cut: [15, 16], ink: [0, 1] },
+      { areas: [8, 9, 10], box: true, depth: 100, on: 0, at: [815, 640], under: [11] },
       tyre(15, 17, [500, 890], 130), tyre(16, 18, [1130, 890], 130),
     ],
   }],
@@ -215,7 +232,7 @@ export const ACTORS: Partial<Record<SheetId, Actor[]>> = {
     at: [540, 1030], move: still, drive: { speed: 430, base: 420, work: DIG, surface: "dirt", lane: 0 }, puffs: [294, 520],
     parts: [
       { areas: [3, 4, 5, 6], box: true, pair: true, depth: 42, z: 88 },
-      { areas: [7, 8, 9, 10, 11, 12], box: true, depth: 105, at: [540, 860], cut: [13, 16], ink: [0], move: (o, t, k, home, trip) => { o.rotation.y = k * dig(trip).turn; } },
+      { areas: [7, 8, 9, 10, 11, 12], box: true, depth: 105, at: [540, 860], cut: [13, 16], ink: [0], move: (o, t, k, home, trip) => { o.rotation.y = k * wrap(dig(trip).turn + (mood.turn ?? 0)); } },
       { areas: [13, 16, 17], box: true, depth: 32, on: 1, at: [812, 802], under: [14], move: (o, t, k, home, trip) => { o.rotation.z = k * dig(trip).boom; } },
       { areas: [14, 18], box: true, depth: 26, on: 2, at: [1043, 346], under: [17], move: (o, t, k, home, trip) => { o.rotation.z = k * dig(trip).stick; } },
       { areas: [15], box: true, depth: 70, on: 3, at: [1184, 756], ink: [1], under: [14, 18], move: (o, t, k, home, trip) => { o.rotation.z = k * dig(trip).bucket; } },
@@ -254,9 +271,9 @@ export const ACTORS: Partial<Record<SheetId, Actor[]>> = {
     others: [0.35, -0.5, 0.7].map((a): Move => (o, t, k) => { o.rotation.y = k * a * sin(t * 0.6); o.scale.setScalar(1 - 0.15 * k); }),
     parts: [
       { areas: [3, 4], box: true, depth: 50, ink: [0], under: [8] },
-      { areas: [5, 6, 7, 8, 9], box: true, depth: 45, at: [670, 330], ink: [1], move: (o, t, k) => { o.rotation.y = k * 0.85 * sin(t * 0.7); } },
+      { areas: [5, 6, 7, 8, 9], box: true, depth: 45, at: [670, 330], ink: [1], move: (o, t, k) => { o.rotation.y = k * (mood.jib ?? 0.85 * sin(t * 0.7)); } },
       // Last fährt am Ausleger entlang und pendelt
-      { areas: [10, 11], box: true, depth: 85, on: 1, at: [1235, 325], ink: [2, 3], move: (o, t, k, at) => { o.position.x = at.x - k * 190 * (1 - cos(t * 0.9)); o.rotation.z = k * 0.12 * sin(t * 2.3) * Math.min(1, t); } },
+      { areas: [10, 11], box: true, depth: 85, on: 1, at: [1235, 325], ink: [2, 3], move: (o, t, k, at) => { o.position.x = at.x - k * 380 * (mood.cart ?? (1 - cos(t * 0.9)) / 2); o.position.y = at.y - k * (mood.drop ?? 0); o.rotation.z = k * (mood.cart === undefined ? 0.12 : 0.05) * sin(t * 2.3) * Math.min(1, t); } },
     ],
   }],
   walze: [sun(0), cloud(1, -150), {
@@ -307,8 +324,10 @@ export const ACTORS: Partial<Record<SheetId, Actor[]>> = {
     ],
   }],
   rennwagen: [sun(0), cloud(1, -160), vehicle([740, 1005], 1050, 795, [
-    { areas: [5, 6, 7, 8, 9, 10], box: true, depth: 78, cut: [11, 12], ink: [0] },
-    { areas: [3, 4], box: true, depth: 48, on: 0, at: [740, 690], under: [5, 10] },
+    { areas: [5, 8, 9, 10], box: true, depth: 82, cut: [11, 12], ink: [0], under: [6] },
+    { areas: [3, 4], depth: 78, on: 0, at: [740, 690], under: [5, 10] },
+    // Flügel vorn und hinten so breit wie der ganze Wagen
+    { areas: [6], box: true, depth: 138, on: 0, at: [250, 640], under: [5] }, { areas: [7], box: true, depth: 142, on: 0, at: [1400, 905] },
     tyre(11, 13, [335, 865], 140, 122), tyre(12, 14, [1130, 865], 140, 122),
   ], { surface: "race", chase: 0 })],
   // Drei Wagen auf drei Spuren überholen sich gegenseitig
@@ -397,7 +416,7 @@ export const ACTORS: Partial<Record<SheetId, Actor[]>> = {
     ],
   }, one([19], 45, (o, t, k, home) => { const a = Math.max(0, t % 3 - 1) / 2; o.position.set(home.x, home.y + k * 1300 * a * (1 - a), 150 * k); o.rotation.z = k * wrap(2 * PI * ease(a)); }, { black: [2], stay: true })],
   eule: [
-    one([0], 110, pulse, { stay: true }), ...span(1, 5).map((i) => one([i], 22, twirl(0.8 + i * 0.2), { stay: true })),
+    { ...one([0], 110, pulse, { stay: true, glow: true }), light: true }, ...span(1, 5).map((i) => one([i], 22, twirl(0.8 + i * 0.2), { stay: true })),
     {
       at: [800, 660],
       move: (o, t, k, home) => { const a = t * 0.8, go = Math.min(1, t); o.position.set(home.x + k * 420 * sin(a), home.y + k * go * (90 + 60 * sin(a * 2) + 22 * sin(t * 7)), -k * 350 * (1 - cos(a))); o.rotation.set(0, k * 0.8 * sin(a), -k * 0.25 * cos(a) * go); o.scale.setScalar(1 - 0.25 * k); },
@@ -452,8 +471,10 @@ export const ACTORS: Partial<Record<SheetId, Actor[]>> = {
         (o, t, k, home) => { const all = 3400, d = (all / 2 + 700 * t * t / (t + 1.5)) % all - all / 2; o.position.set(home.x + k * d * 0.6, home.y + k * d * 0.8, -k * 300); o.rotation.z = -k * 0.6435; o.scale.setScalar(1 - 0.3 * k); },
       ],
       parts: [
-        { areas: [12, 13], depth: 50, at: [800, 935], move: (o, t, k) => { o.scale.y = 1 + k * (0.18 * sin(t * 23) + 0.12 * sin(t * 37)); } },
-        { areas: span(14, 20), solid: span(16, 20), depth: 150, ink: [0] },
+        { areas: [12, 13], depth: 110, at: [800, 935], move: (o, t, k) => { o.scale.y = 1 + k * ((mood.fire ?? 0) + 0.18 * sin(t * 23) + 0.12 * sin(t * 37)); } },
+        { areas: [14, 15], depth: 26, z: -4 },
+        { areas: [14], depth: 26, pair: true, at: [800, 800], move: (o, t, k) => { o.rotation.y = k * (o.userData.side as number) * PI / 2; } },
+        { areas: span(16, 20), depth: 185, ink: [0] },
       ],
     },
   ],
@@ -479,9 +500,14 @@ export const ACTORS: Partial<Record<SheetId, Actor[]>> = {
     one(span(15, 18), 55, lap(-1, 420, 420, 1.5, 120, 1), { ink: [3], black: [2] }),
   ],
   eis: [
-    one(span(0, 8), 50, roll(0.7), { solid: [0], pivot: [300, 300] }),
-    { at: [790, 1090], move: hop(80, 3.2, 1.1), parts: [{ areas: [...span(9, 21)], depth: 150, ink: [0] }] },
-    { at: [1370, 1090], move: hop(120, 4.1, 0.9), parts: [{ areas: [23, 24, 25], depth: 85 }] },
+    { light: true, stay: true, at: [300, 300], move: shine, parts: [{ areas: [0], depth: 80, glow: true, move: nodding }, { areas: span(1, 8), under: [10, 12, 15, 16], depth: 22, glow: true, move: wreath }] },
+    { at: [790, 1090], move: hop(80, 3.2, 1.1), ground: [1096, 260], parts: [
+      { areas: [9], depth: 26, z: -70, at: [950, 480], under: [11] },
+      { areas: [10], depth: 170, at: [610, 440], under: [12, 13, 15, 16], move: scoop(0) }, { areas: [11], depth: 170, at: [970, 440], under: [12, 13, 15, 16], move: scoop(1) },
+      { areas: [12, 13], depth: 185, z: 26, at: [790, 300], under: [14, 15, 16], move: scoop(2) }, { areas: [14], depth: 58, z: 26, at: [790, 85], ink: [0], move: scoop(3) },
+      { areas: [15, 19, 20, 21], depth: 290 }, { areas: [16], depth: 300, z: 0 }, { areas: [17], depth: 40 }, { areas: [18], depth: 200 },
+    ] },
+    { at: [1370, 1090], move: hop(120, 4.1, 0.9), ground: [1096, 130], parts: [{ areas: [23, 24, 25], depth: 128 }] },
   ],
   schneemann: [
     { at: [1325, 1050], move: twirl(1), parts: [{ areas: span(1, 5), depth: 90 }] },

@@ -1,5 +1,6 @@
 // client/paper.ts — Das Blatt: malt Striche, hält sie in den Linien und kann sie zurücknehmen
 import { ERASER, FREE, H, RAINBOW, SIZES, UNDO_WINDOW, W, type SheetId, type Stroke } from "../shared";
+import { app } from "./native";
 import { PICTURES } from "./pictures";
 import { fillFor, PAPER, RAINBOW_STEPS } from "./textures";
 
@@ -26,9 +27,11 @@ export function outline(g: G, sheet: SheetId): void {
   for (const d of p.black ?? []) g.fill(new Path2D(d));
 }
 
+/** Linien in der App doppelt so fein: Ein iPad zeigt mehr Bildpunkte, als das gedachte Blatt hat */
+const FINE = app ? 2 : 1;
 export class Paper {
   private readonly paint = canvas();
-  private readonly lines = canvas();
+  private readonly lines = canvas(W * FINE, H * FINE);
   private readonly base = canvas();
   private readonly scratch = canvas();
   private masks = new Map<number, Mask>();
@@ -39,7 +42,7 @@ export class Paper {
   readonly layers = [this.paint.canvas, this.lines.canvas];
   sheet: SheetId = "leer";
 
-  constructor() { this.open("leer", []); }
+  constructor() { this.lines.scale(FINE, FINE); this.open("leer", []); }
 
   open(sheet: SheetId, strokes: Stroke[]): void {
     this.sheet = sheet;
@@ -73,7 +76,7 @@ export class Paper {
 
   /** Oberste Form unter dem Finger, -1 = Hintergrund */
   region(x: number, y: number): number {
-    return this.areas.findLastIndex((p) => this.lines.isPointInPath(p, x, y));
+    return this.areas.findLastIndex((p) => this.base.isPointInPath(p, x, y));
   }
 
   private redraw(): void {
@@ -159,7 +162,7 @@ export class Paper {
 
   picture(): HTMLCanvasElement {
     const g = canvas();
-    for (const l of this.layers) g.drawImage(l, 0, 0);
+    for (const l of this.layers) g.drawImage(l, 0, 0, W, H);
     return g.canvas;
   }
 }

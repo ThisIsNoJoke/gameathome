@@ -1,0 +1,55 @@
+// client/shop.ts — Bilderpakete kaufen. Nur aus dem Bereich für Erwachsene erreichbar, also immer hinter der Rechenaufgabe.
+import { H, W, type SheetId } from "../shared";
+import { ALL, PACKS } from "../packs";
+import { buy, offers, onOwned, ownedPacks, restore, type Offer } from "./native";
+import { closeDialog, dialog } from "./parents";
+import { outline } from "./paper";
+import { say } from "./words";
+
+function thumb(id: SheetId): HTMLCanvasElement {
+  const c = document.createElement("canvas"), g = c.getContext("2d")!;
+  c.width = W / 10; c.height = H / 10; g.scale(0.1, 0.1); outline(g, id);
+  return c;
+}
+
+export async function shop(): Promise<void> {
+  const total = PACKS.reduce((n, p) => n + p.sheets.length, 0);
+  const d = dialog(`<h2>${say("Mehr Bilder", "More pictures")}</h2><p>${say("Einmal zahlen, für immer behalten. Kein Abo.", "Pay once, keep them forever. No subscription.")}</p>
+    ${PACKS.map((p) => `<article data-pack="${p.id}"><div class="thumbs"></div><b>${say(p.name, p.en)}</b><small>${p.sheets.length} ${say("Bilder", "pictures")}</small><button data-buy="${p.id}" disabled>…</button></article>`).join("")}
+    <article data-pack="${ALL}"><b>${say("Alles", "Everything")}</b><small>${say(`Alle ${total} Bilder und alle künftigen Pakete`, `All ${total} pictures and every future pack`)}</small><button data-buy="${ALL}" disabled>…</button></article>
+    <p class="state" role="status"></p>
+    <button data-restore>${say("Käufe wiederherstellen", "Restore purchases")}</button><button class="main" data-close>${say("Zurück zum Malen", "Back to painting")}</button>`, 180);
+  d.firstElementChild!.classList.add("shop");
+  for (const p of PACKS) d.querySelector(`[data-pack="${p.id}"] .thumbs`)!.append(...p.sheets.map(thumb));
+  const state = d.querySelector(".state")!;
+  let list: Offer[] = [], working = false;
+  const draw = () => {
+    const have = ownedPacks();
+    for (const b of d.querySelectorAll<HTMLButtonElement>("[data-buy]")) {
+      const id = b.dataset.buy!, mine = have.includes(id) || have.includes(ALL);
+      const price = list.find((o) => o.id === id)?.price;
+      b.textContent = mine ? say("Gekauft", "Purchased") : price ?? "–";
+      b.disabled = mine || !price || working;
+    }
+  };
+  const off = onOwned(() => { if (d.isConnected) draw(); else off(); });
+  d.onclick = async (e) => {
+    const b = (e.target as Element).closest("button");
+    if (!b || working) return;
+    if ("close" in b.dataset) { off(); return closeDialog(); }
+    working = true; draw();
+    if ("restore" in b.dataset) {
+      state.textContent = say("Käufe werden gesucht …", "Looking for purchases …");
+      state.textContent = !await restore() ? say("Das hat nicht geklappt. Bitte später noch einmal versuchen.", "That didn’t work. Please try again later.") : ownedPacks().length ? say("Käufe sind wieder da.", "Your purchases are back.") : say("Mit diesem Apple-Konto wurde noch nichts gekauft.", "Nothing has been purchased with this Apple Account yet.");
+    } else {
+      state.textContent = "";
+      const r = await buy(b.dataset.buy!);
+      state.textContent = { ok: say("Danke! Die neuen Bilder liegen im Bilderbuch.", "Thank you! The new pictures are in the picture book."), pending: say("Der Kauf wartet noch auf Freigabe in der Familie.", "This purchase is waiting for approval from your family."), cancelled: "", failed: say("Der Kauf hat nicht geklappt. Es wurde nichts freigeschaltet.", "The purchase didn’t go through. Nothing was unlocked.") }[r];
+    }
+    working = false; draw();
+  };
+  draw();
+  list = await offers();
+  if (!list.length) state.textContent = say("Der App Store ist gerade nicht erreichbar. Zum Kaufen braucht das iPad Internet.", "The App Store can’t be reached right now. The iPad needs internet to buy pictures.");
+  draw();
+}
