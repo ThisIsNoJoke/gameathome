@@ -174,7 +174,7 @@ nav { transition: opacity .35s .3s; }
 /* Verschlossene Bilder, nur in der iPad-App: alle unter den freien, auf getöntem Papier mit kleinem Schloss */
 .closed { margin-top: 22px; }
 .closed header { position: sticky; top: calc(-1 * max(16px, env(safe-area-inset-top))); z-index: 1; display: flex; align-items: center; gap: 14px; margin: 0 -20px; padding: 8px 92px 8px 20px; background: #33454d; }
-#picker .closed h2 { margin: 0; flex: 1; }
+#picker .closed h2 { margin: 0; }
 .closed header button { background: #5d717a; color: #fff; min-height: 52px; border-radius: 16px; padding: 0 20px; font-size: 18px; font-weight: 600; }
 .closed > div { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(210px, 28vw), 1fr)); gap: 16px; padding-top: 8px; }
 .closed > div button { background: #cfc8b6; border-radius: 16px; position: relative; aspect-ratio: 4 / 3; overflow: hidden; }
