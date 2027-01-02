@@ -29,7 +29,36 @@ export function dressWand(b: HTMLElement): void {
   stick.className = "stick"; stick.append(rod, tip);
   art.append(sky, stick);
   art.insertAdjacentHTML("beforeend", SPARK.repeat(4));
-  b.prepend(art);
+  // Solange noch zu wenig gemalt ist: dahinter dasselbe Bild in Grau, davor steigt die Farbe wie Wasser. Beides bewegt nur die Grafikkarte.
+  const dull = document.createElement("span"), tank = document.createElement("span"), pool = document.createElement("span"), still = document.createElement("span"), copy = (c: HTMLCanvasElement) => { const q = document.createElement("canvas"); q.width = c.width; q.height = c.height; q.className = c.className; q.getContext("2d")!.drawImage(c, 0, 0); return q; };
+  dull.className = "wand dull"; still.className = "stick"; tank.className = "tank"; pool.className = "pool";
+  still.append(copy(rod), copy(tip)); dull.append(copy(sky), still);
+  pool.append(art); pool.insertAdjacentHTML("beforeend", `<svg class="foam" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M0 5Q12.5 0 25 5T50 5T75 5T100 5"/></svg>`);
+  tank.append(pool);
+  b.prepend(dull, tank);
+}
+const again = (b: HTMLElement, name: string, ms: number) => { b.classList.remove(name); void b.offsetWidth; b.classList.add(name); setTimeout(() => b.classList.remove(name), ms); };
+/** Genug gemalt: Der Zauberknopf erwacht, hüpft und sprüht Sterne */
+export function burst(b: HTMLElement): void {
+  const box = document.createElement("span");
+  box.className = "burst";
+  box.innerHTML = Array.from({ length: 12 }, (_, i) => `<i style="--a:${i * 30 + (i % 2 ? 9 : -6)}deg;--far:${i % 2 ? 1 : 0.72};--c:${["#eabf4b", "#fff3c4", "#db8b9e", "#4f9d98"][i % 4]}">${SPARK}</i>`).join("");
+  b.append(box); again(b, "woke", 1700); setTimeout(() => box.remove(), 1700);
+}
+let busy = false;
+/** Zu früh getippt: Ein Farbklecks malt auf dem Blatt ein Stück vor und hüpft dann in den Knopf. So ist ohne Worte zu sehen, was noch fehlt. */
+export function hint(b: HTMLElement, sheet: HTMLElement, [x, y]: [number, number], color: string): void {
+  again(b, "nope", 700);
+  if (busy || !b.animate) return;
+  busy = true;
+  const s = sheet.getBoundingClientRect(), t = b.getBoundingClientRect(), dot = document.createElement("i"), u = s.width / 16;
+  const x0 = Math.max(s.left + u * 1.5, Math.min(s.right - u * 1.5, s.left + x / 1600 * s.width)), y0 = Math.max(s.top + u * 1.5, Math.min(s.bottom - u * 1.5, s.top + y / 1200 * s.height)), x1 = t.left + t.width / 2, y1 = t.top + t.height / 2;
+  dot.className = "dab"; dot.style.width = dot.style.height = `${u}px`; dot.style.background = color;
+  const at = (px: number, py: number, k: number, offset: number, opacity = 1) => ({ transform: `translate(${px - u / 2}px,${py - u / 2}px) scale(${k})`, offset, opacity });
+  document.body.append(dot);
+  const move = dot.animate([at(x0 - u, y0, 0.2, 0, 0), at(x0 - u, y0, 1, 0.1), at(x0 + u, y0 - u * 0.5, 1, 0.22), at(x0 - u, y0 + u * 0.1, 1, 0.34), at(x0 + u, y0 + u * 0.3, 1, 0.46), at(x0, y0 + u * 0.7, 1.15, 0.56), at((x0 + x1) / 2, Math.min(y0, y1) - u, 1, 0.76), at(x1, y1, 0.5, 0.97), at(x1, y1, 0.1, 1, 0)], { duration: 1900, easing: "ease-in-out" });
+  const done = () => { dot.remove(); busy = false; };
+  move.onfinish = () => { done(); again(b, "gulp", 500); }; move.oncancel = done;
 }
 
 /** Zwei Blätter, das vordere mit Sonne und Hügel, daneben ein Plus: Hier gibt es neue Bilder */
