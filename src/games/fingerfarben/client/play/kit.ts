@@ -93,4 +93,37 @@ export function vehicle(st: Theater, name: string, tires: string[], radius: numb
 }
 /** Atmen und leises Wiegen am Himmel */
 export const bob = (st: Theater, t: Thing, home: Spot, n: number): void => { if (!t.grip && t.mode === "rest") t.y = home.y + sin(st.t * 1.3 + n) * 7; };
+/** Sonne und Wolken an ihren Plätzen: Wer sie verschiebt, gibt ihnen einen neuen, auf dem Boden bleiben sie nicht liegen. */
+export class Sky {
+  readonly list: { t: Thing; home: Spot; first: Spot; n: number; low: number }[] = [];
+  /** away: Gerade bestimmt die Geschichte, wo es ist */
+  constructor(private readonly st: Theater, private readonly away: (t: Thing) => boolean = () => false, /** Tiefe in der Hand */ private readonly front?: number) {}
+  /** low: So hoch über dem Boden bleibt es mindestens */
+  add(t: Thing, home: Spot, low = 330): Spot { this.list.push({ t, home, first: { ...home }, n: this.list.length * 2, low }); return home; }
+  /** Dahin gehört es */
+  home(t: Thing): Spot { return this.list.find((q) => q.t === t)!.home; }
+  has(t: Thing): boolean { return this.list.some((q) => q.t === t); }
+  /** Zurück an den allerersten Platz */
+  reset(t: Thing): Spot { const q = this.list.find((u) => u.t === t)!; return Object.assign(q.home, q.first); }
+  update(dt: number): void {
+    for (const { t, home, n, low } of this.list) {
+      if (this.away(t)) continue;
+      heldNear(this.st, t, home, this.front);
+      if (t.grip) { home.x = t.x; home.y = t.y; t.upright = true; continue; }
+      const k = min(1, dt * 4);
+      t.z += (home.z - t.z) * k; t.s += (home.s - t.s) * k; t.x += (home.x - t.x) * k;
+      if (home.y < GROUND + low) home.y += (GROUND + low + 10 - home.y) * min(1, dt * 3);
+      t.y += (home.y + sin(this.st.t * 1.3 + n) * 7 - t.y) * k;
+    }
+  }
+}
+/** Merkt sich, wen die Geschichte gerade führt. Bricht sie ab, vergisst es das von selbst wieder. */
+export class Leash {
+  private readonly seen = new Map<Thing, number>();
+  constructor(private readonly st: Theater) {}
+  has(t: Thing): boolean { return this.st.t - (this.seen.get(t) ?? -9) < 0.12; }
+  *on(t: Thing, a: Act): Act { while (!a.next().done) { this.seen.set(t, this.st.t); yield; } this.seen.delete(t); }
+}
+/** Einmal eine Vierteldrehung mit den Strahlen */
+export const twirl = (st: Theater, jobs: Jobs, rays: Thing): void => { const a = rays.r; jobs.add(st.tween(0.9, (k) => { rays.r = a + k * PI / 2; })); };
 export { ease, GROUND, lim, mix };
