@@ -32,6 +32,8 @@ export interface GameModule {
   message(conn: Conn, data: string | Uint8Array): void;
   close(conn: Conn): void;
   tick(): void;
+  /** Gerät antwortet nicht oder ist im Hintergrund (on), dann wieder da. Die Verbindung bleibt dabei offen; erst wer länger stumm ist, wird mit close() getrennt (src/pulse.ts) */
+  away?(conn: Conn, on: boolean): void;
   /** Offene Räume, zum Nachsehen unter /api/games. Es gibt höchstens einen, dazu kurz den der Runde davor */
   rooms(): OpenRoom[];
 }

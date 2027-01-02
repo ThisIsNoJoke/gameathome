@@ -2,8 +2,8 @@
 import type { ServerWebSocket } from "bun";
 import { ARENA, PULSE_COOLDOWN_TICKS, TICK_RATE, timeLeftSeconds } from "./game/engine";
 import { RoomManager, type ClientData } from "./game/rooms";
-import { closeGameSocket, handleGameRequest, messageGameSocket, openGameSocket, startGames, type GameSocketData } from "./games/host";
-import { addresses, PORT } from "./net";
+import { closeGameSocket, handleGameRequest, messageGameSocket, oops, openGameSocket, pulse, startGames, type GameSocketData } from "./games/host";
+import { PORT } from "./net";
 import { backHome, page, roundOf } from "./party/server";
 import {
   encodeServerMessage,
@@ -26,10 +26,6 @@ const MIME_TYPES: Record<string, string> = {
   ".ico": "image/x-icon",
   ".json": "application/json; charset=utf-8",
 };
-
-function locationHost(req: Request): string {
-  return new URL(req.url).host;
-}
 
 function serveStatic(urlPath: string): Response {
   const match = /^\/(tv|pad)(?:\/(.*))?$/.exec(urlPath);
@@ -123,18 +119,6 @@ const server = Bun.serve<ClientData | GameSocketData>({
       return Response.json({ ok: true });
     }
 
-    if (url.pathname === "/diag") {
-      const ips = addresses().map((a) => a.ip);
-      return new Response(
-        `<!doctype html><meta charset="utf-8"><title>Spieleabend: Diagnose</title>` +
-        `<body style="font-family:system-ui;background:#070b14;color:#e5eefb;padding:24px">` +
-        `<h1 style="color:#a3e635">✅ Server erreichbar!</h1>` +
-        `<p>Host: ${locationHost(req)} · LAN-/Hotspot-IP: ${ips.join(", ") || "unbekannt"} · Port: ${PORT}</p>` +
-        `<p><a style="color:#22d3ee" href="/">Zur Spielauswahl</a></p></body>`,
-        { headers: { "Content-Type": "text/html; charset=utf-8" } }
-      );
-    }
-
     if (url.pathname === "/tv" || url.pathname === "/pad" || url.pathname.startsWith("/tv/") || url.pathname.startsWith("/pad/")) {
       return /^\/(tv|pad)(\/(index\.html)?)?$/.test(url.pathname) ? backHome(req, url, ORB) ?? page(`./public/${url.pathname.split("/")[1]}/index.html`) : serveStatic(url.pathname);
     }
@@ -143,11 +127,14 @@ const server = Bun.serve<ClientData | GameSocketData>({
   },
 
   websocket: {
+    // Auffangnetz für Seiten ohne live.js, alle anderen überwacht src/pulse.ts viel enger. Standard wären 120 s
+    idleTimeout: 30,
     open(socket) {
       if (openGameSocket(socket)) return;
       const ws = socket as ServerWebSocket<ClientData>;
       const { id, roomCode, role, playerName } = ws.data;
       orbSockets.add(ws);
+      pulse.open(socket, { game: ORB, pid: id, name: playerName ?? "", watch: role === "screen" });
 
       if (role === "screen") {
         const room = roomManager.joinScreen(roomCode, ws);
@@ -168,6 +155,7 @@ const server = Bun.serve<ClientData | GameSocketData>({
     },
 
     message(socket, raw) {
+      if (pulse.message(socket, raw)) return;
       if (messageGameSocket(socket, raw)) return;
       const ws = socket as ServerWebSocket<ClientData>;
       const { id, roomCode, role } = ws.data;
@@ -189,6 +177,7 @@ const server = Bun.serve<ClientData | GameSocketData>({
     },
 
     close(socket) {
+      pulse.close(socket);
       if (closeGameSocket(socket)) return;
       orbSockets.delete(socket as ServerWebSocket<ClientData>);
       roomManager.leave(socket as ServerWebSocket<ClientData>);
@@ -197,4 +186,7 @@ const server = Bun.serve<ClientData | GameSocketData>({
 });
 
 startGames();
+// Ein einzelner Fehler soll nicht den ganzen Abend beenden. Er steht danach unter /diag. Erst hier: Ist der Port belegt, soll der Start scheitern
+process.on("uncaughtException", (err) => oops("Server", err));
+process.on("unhandledRejection", (err) => oops("Server", err));
 console.log(`Party Game Server läuft auf http://0.0.0.0:${server.port} (Spiele: /, Orb Rush: /tv und /pad)`);

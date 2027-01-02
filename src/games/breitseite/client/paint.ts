@@ -12,15 +12,15 @@ const stamps = new Map<string, CanvasImageSource & { width: number; height: numb
 export let fine = 32;
 /** Bildpunkte je Einheit, in groben Stufen, damit Zoomen nicht ständig neu malt */
 export function detail(px: number): void { fine = Math.min(108, Math.ceil(14 * 1.5 ** Math.max(0, Math.ceil(Math.log(px / 14) / Math.log(1.5))))); }
-/** Als ImageBitmap zeichnet der Browser schneller. Ältere iPhones können das nicht, dort bleibt es ein Canvas */
+/** Als ImageBitmap zeichnet der Browser schneller. Das Canvas gibt seinen Speicher sofort frei: Das iPhone hat dafür eine feste Obergrenze, danach bliebe das Bild stehen. Ältere iPhones können das nicht, dort bleibt es ein Canvas */
 function frozen(c: HTMLCanvasElement) {
-  try { const o = new OffscreenCanvas(c.width, c.height); o.getContext("2d")!.drawImage(c, 0, 0); return o.transferToImageBitmap(); } catch { return c; }
+  try { const o = new OffscreenCanvas(c.width, c.height); o.getContext("2d")!.drawImage(c, 0, 0); const b = o.transferToImageBitmap(); c.width = c.height = 0; return b; } catch { return c; }
 }
 /** Bild von w mal h Einheiten, Mitte im Ursprung */
 export function stamp(g: G, key: string, w: number, h: number, paint: (g: G) => void): void {
   const name = `${key} ${fine}`;
   let c = stamps.get(name);
-  if (!c) { if (stamps.size > 300) stamps.clear(); stamps.set(name, (c = frozen(layer(Math.ceil(w * fine), Math.ceil(h * fine), (q) => { q.scale(fine, fine); q.translate(w / 2, h / 2); paint(q); })))); }
+  if (!c) { if (stamps.size > 300) { for (const s of stamps.values()) (s as Partial<ImageBitmap>).close?.(); stamps.clear(); } stamps.set(name, (c = frozen(layer(Math.ceil(w * fine), Math.ceil(h * fine), (q) => { q.scale(fine, fine); q.translate(w / 2, h / 2); paint(q); })))); }
   g.drawImage(c, -w / 2, -h / 2, c.width / fine, c.height / fine);
 }
 

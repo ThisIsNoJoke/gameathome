@@ -95,10 +95,12 @@ bun run start          # http://<handy-ip>:3000/
 
 - Direkt, nur mit `bun run dev`: TV `/tv`
 - Controller: `/pad`
-- API: `/api/games`, `/health`
+- API: `/api/games`, `/health`, `/api/diag`
 - Build + Typecheck: `bun x tsc --noEmit && bun build ./src/server.ts --compile --outfile ./dist/party-server`
 
 Hinweis fürs eigene Handy: `127.0.0.1` funktioniert nur lokal auf dem Host-Gerät. Die LAN-IP wird über `/api/info` automatisch in den QR-Code eingetragen; mit `/diag` lässt sich die Erreichbarkeit vom zweiten Gerät prüfen.
+
+**Jemand fliegt raus oder das Bild steht?** `/diag` zeigt jedes Gerät (da, im Hintergrund, antwortet nicht, weg), Antwortzeit, Bildrate und ein Protokoll mit Aussetzern und Fehlern von allen Handys. „Bericht kopieren“ liefert den Text zum Weitergeben. Das Protokoll liegt nur im Arbeitsspeicher und ist nach einem Neustart des Servers leer. Ein Gerät gilt nach 5 s Stille als weg, nach 15 s wird getrennt, verbunden wird von selbst neu.
 
 **Beste Low-Latency-Option für mehrere Handys: Mobile Hotspot vom Host-Handy**
 - Auf dem Host-Handy „Mobiler Hotspot" aktivieren (nicht ein fremdes/gäste-WLAN nutzen).
