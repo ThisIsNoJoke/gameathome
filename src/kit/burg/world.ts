@@ -21,9 +21,17 @@ export type Shot = {
   chain?: number;
   /** Trifft fliegende Gegner nicht */
   ground?: boolean;
+  /** Betäubt so viele Sekunden. Danach ist der Gegner eine Weile unempfindlich */
+  stun?: number;
+  /** Schießt auf so viele Ziele zugleich */
+  multi?: number;
+  /** Trifft alles in Reichweite auf einmal, ohne Geschoss */
+  pulse?: boolean;
 };
 export type BuildDef = {
   id: string; name: string; text: string; size: 1 | 2;
+  /** Wozu es gut ist, in zwei, drei Wörtern fürs Baumenü */
+  short?: string;
   /** Je Stufe. cost[0] = Bau, cost[1] = Ausbau auf Stufe 2 … */
   hp: number[]; cost: Goods[]; secs: number;
   shot?: Shot[];
@@ -31,6 +39,14 @@ export type BuildDef = {
   make?: Goods[];
   /** Muss auf einer Goldader stehen */
   vein?: boolean;
+  /** Die Ader wird nie leer */
+  deep?: boolean;
+  /** Ausbaupfade: Auf der letzten Stufe wird das Gebäude zu einem von diesen. cost[0] dort ist der Preis dafür */
+  into?: string[];
+  /** Entsteht nur als Ausbaupfad aus diesem Gebäude, steht nicht im Baumenü */
+  from?: string;
+  /** Stärkt Türme im Umkreis, Zuschlag je Stufe (0.1 = 10 %). Von mehreren zählt die beste */
+  aura?: { reach: number; dmg?: number[]; rate?: number[]; range?: number[] };
   /** Muss auf einem festen Bauplatz stehen */
   socket?: boolean;
   /** Holt Rohstoffe aus Kacheln dieser Art im Umkreis, bis sie leer sind */
@@ -41,6 +57,8 @@ export type BuildDef = {
   lure?: number;
   /** Schaden für jeden, der dagegen läuft */
   thorns?: number[];
+  /** So viel schneller schießen die Türme des Besitzers, je Stufe */
+  drill?: number[];
   /** Erst möglich, wenn man dieses Gebäude hat */
   need?: string;
   most?: number;
@@ -60,8 +78,8 @@ export type MobDef = {
 export type Tech = { id: string; name: string; text: string; cost: Goods[] };
 export type Defs = { goods: string[]; start: Goods; builds: BuildDef[]; mobs: MobDef[]; techs: Tech[]; /** Vorrat je Baum, Ader, Schutthaufen */ store: Partial<Record<number, number>> };
 
-export type Build = { id: number; k: number; x: number; y: number; lv: number; hp: number; max: number; who: number; /** Restzeit von Bau oder Ausbau */ left: number; ready: boolean; cd: number; spent: Goods; /** Vorrat der Ader */ stock: number };
-export type Mob = { id: number; k: number; x: number; y: number; a: number; hp: number; max: number; power: number; speed: number; slow: number; slowFor: number; burn: number; burnFor: number; burnBy: number; stun: number; cd: number; goal: number; /** Anlauf: Restzeit und Richtung */ dash: number; dashCd: number; seen: number; act: number };
+export type Build = { id: number; k: number; x: number; y: number; lv: number; hp: number; max: number; who: number; /** Restzeit von Bau oder Ausbau */ left: number; ready: boolean; cd: number; spent: Goods; /** Ausbaupfad, der gerade entsteht, -1 = keiner */ next: number; /** Vorrat der Ader */ stock: number };
+export type Mob = { id: number; k: number; x: number; y: number; a: number; hp: number; max: number; power: number; speed: number; slow: number; slowFor: number; burn: number; burnFor: number; burnBy: number; stun: number; cd: number; /** So lange nicht zu betäuben */ numb: number; goal: number; /** Anlauf: Restzeit und Richtung */ dash: number; dashCd: number; seen: number; act: number };
 export type Order = [k: number, x: number, y: number];
 export type Hero = {
   x: number; y: number; a: number; ix: number; iy: number;
@@ -114,7 +132,7 @@ export abstract class World implements Match {
   private gone: Record<string, number> = {};
   private readonly stock = new Map<number, number>();
   private flying: Flying[] = [];
-  private ids = 1;
+  private ids = 1; private drums: Build[] = [];
   private stale = true; private freshFor = 0;
   /** So viel Umweg (Zehntel-Kacheln) ist ein Punkt Haltbarkeit wert */
   protected grit = 1.1;
@@ -154,11 +172,11 @@ export abstract class World implements Match {
   kind(id: string): number { return this.defs.builds.findIndex((b) => b.id === id); }
   def(b: Build): BuildDef { return this.defs.builds[b.k]; }
   mid(b: Build): [number, number] { const s = this.def(b).size / 2; return [b.x + s, b.y + s]; }
-  /** Gebäude dieses Spielers, auf Wunsch nur einer Art */
-  own(i: number, id?: string): Build[] { const k = id === undefined ? -1 : this.kind(id), out: Build[] = []; for (const b of this.builds.values()) if (b.who === i && (k < 0 || b.k === k)) out.push(b); return out; }
+  /** Gebäude dieses Spielers, auf Wunsch nur einer Art samt ihren Ausbaupfaden */
+  own(i: number, id?: string): Build[] { const k = id === undefined ? -1 : this.kind(id), out: Build[] = []; for (const b of this.builds.values()) if (b.who === i && (k < 0 || b.k === k || this.def(b).from === id)) out.push(b); return out; }
   taken = (c: number): boolean => this.at[c] !== 0;
   fits(k: number, x: number, y: number): boolean { return fits(this.land, this.taken, this.defs.builds[k], x, y); }
-  earn(i: number, good: number, n: number): void { const h = this.heroes[i]; if (!h) return; h.goods[good] = Math.min(99999, h.goods[good] + n); if (good === 0) h.earned += n; }
+  earn(i: number, good: number, n: number): void { const h = this.heroes[i]; if (!h) return; h.goods[good] = Math.min(999999, h.goods[good] + n); if (good === 0) h.earned += n; }
   protected tell(...e: (string | number)[]): void { this.ev.push(e); }
 
   // ---------- Wege ----------
@@ -197,6 +215,7 @@ export abstract class World implements Match {
       if (level) { h.think -= this.dt; if (h.think <= 0) { h.think = [0, 1.3, 0.8, 0.45][level]; this.play(h, i, level); } }
       this.stepHero(h, i);
     });
+    this.drums = [...this.builds.values()].filter((b) => b.ready && this.def(b).aura);
     for (const b of [...this.builds.values()]) this.stepBuild(b);
     this.land_shots();
     this.stepMobs();
@@ -282,11 +301,11 @@ export abstract class World implements Match {
   }
   allowed(h: Hero, i: number, k: number, x: number, y: number): boolean {
     const d = this.defs.builds[k];
-    if (d.hidden || (d.need && !this.own(i, d.need).some((b) => b.ready)) || (d.most && this.own(i, d.id).length >= d.most)) return false;
+    if (d.hidden || d.from || (d.need && !this.own(i, d.need).some((b) => b.ready)) || (d.most && this.own(i, d.id).length >= d.most)) return false;
     return this.mayBuild(h, k, x, y);
   }
   put(k: number, x: number, y: number, who: number, spent: Goods = [], ready = false): Build {
-    const d = this.defs.builds[k], max = Math.round(d.hp[0] * this.tough(who, k)), id = this.ids++, b: Build = { id, k, x, y, lv: 0, hp: ready ? max : max * 0.35, max, who, left: ready ? 0 : d.secs, ready, cd: 0, spent: [...spent], stock: d.vein ? this.defs.store[T.Vein] ?? Infinity : 0 };
+    const d = this.defs.builds[k], max = Math.round(d.hp[0] * this.tough(who, k)), id = this.ids++, b: Build = { id, k, x, y, lv: 0, hp: ready ? max : max * 0.35, max, who, left: ready ? 0 : d.secs, ready, cd: 0, spent: [...spent], next: -1, stock: d.vein ? this.defs.store[T.Vein] ?? Infinity : 0 };
     this.builds.set(id, b);
     for (let i = 0; i < d.size * d.size; i++) this.at[(y + Math.floor(i / d.size)) * this.land.w + x + (i % d.size)] = id;
     this.dirty(); this.stroll = null;
@@ -299,13 +318,19 @@ export abstract class World implements Match {
     for (let i = 0; i < d.size * d.size; i++) this.at[(b.y + Math.floor(i / d.size)) * this.land.w + b.x + (i % d.size)] = 0;
     this.dirty(); this.stroll = null;
   }
-  upgrade(h: Hero, b: Build): boolean {
-    const d = this.def(b), cost = price(d, b.lv + 1, this.priceFactor(h, b.k, b.x, b.y));
+  /** Nächste Stufe. Auf der letzten geht es nur mit einem Ausbaupfad weiter: into ist die Nummer des Gebäudes, das daraus wird */
+  upgrade(h: Hero, b: Build, into = -1): boolean {
+    const d = this.def(b), to = this.defs.builds[into], path = !!to && to.from === d.id && !d.cost[b.lv + 1]; if (into >= 0 && !path) return false;
+    const cost = path ? price(to, 0, this.priceFactor(h, into, b.x, b.y)) : price(d, b.lv + 1, this.priceFactor(h, b.k, b.x, b.y));
     if (!cost || !b.ready || b.left > 0 || !canPay(h.goods, cost)) return false;
     cost.forEach((v, g) => { h.goods[g] -= v; b.spent[g] = (b.spent[g] ?? 0) + v; });
-    b.left = d.secs * (1 + b.lv * 0.35);
+    if (path) b.next = into;
+    b.left = this.span(b);
     return true;
   }
+
+  /** So lange dauert, was hier gerade gebaut wird */
+  private span(b: Build): number { const d = this.def(b); return !b.ready ? d.secs : b.next >= 0 ? this.defs.builds[b.next].secs * 1.6 : d.secs * (1 + b.lv * 0.35); }
 
   /** Steht der Siedler still, tut er, was in Reichweite nötig ist: flicken, dann sammeln */
   private labour(h: Hero, i: number): void {
@@ -346,13 +371,14 @@ export abstract class World implements Match {
       if (!b.ready) b.hp = Math.min(b.max, b.hp + (b.max * 0.65 * dt) / d.secs);
       if (b.left <= 0) {
         b.left = 0;
-        if (b.ready) { b.lv++; const max = Math.round(d.hp[b.lv] * this.tough(b.who, b.k)); b.hp += max - b.max; b.max = max; this.tell("up", x, y, b.k, b.lv); this.dirty(); }
+        if (b.ready) { if (b.next >= 0) { b.k = b.next; b.lv = 0; b.next = -1; if (d.vein) b.stock = Math.max(0, b.stock) + (this.defs.store[T.Vein] ?? 0); } else b.lv++; const max = Math.round(this.def(b).hp[b.lv] * this.tough(b.who, b.k)); b.hp += max - b.max; b.max = max; this.tell("up", x, y, b.k, b.lv); this.dirty(); }
         b.ready = true;
         this.done(b);
+        return;
       }
       if (!b.ready) return;
     }
-    if (d.make) { const more = this.yieldOf(b); d.make[b.lv].forEach((v, g) => { if (v) { const thin = d.vein ? (b.stock > 0 ? 1 : 0.35) : 1; if (d.vein) b.stock -= v * more * dt; this.earn(b.who, g, v * more * thin * dt); } }); }
+    if (d.make) { const more = this.yieldOf(b); d.make[b.lv].forEach((v, g) => { if (v) { const thin = d.vein && !d.deep ? (b.stock > 0 ? 1 : 0.35) : 1; if (d.vein && !d.deep) b.stock -= v * more * dt; this.earn(b.who, g, v * more * thin * dt); } }); }
     b.cd -= dt;
     if (d.take && b.cd <= 0) {
       b.cd = 1;
@@ -369,21 +395,30 @@ export abstract class World implements Match {
     if (d.mend) for (const o of this.builds.values()) { if (!o.ready || o.hp >= o.max) continue; const [ox, oy] = this.mid(o); if (Math.hypot(ox - x, oy - y) <= d.mend.reach) o.hp = Math.min(o.max, o.hp + o.max * d.mend.share[b.lv] * dt); }
     const shot = d.shot?.[b.lv];
     if (!shot || b.cd > 0) return;
-    const up = this.boost(b), range = shot.range * up.range;
-    let aim: Mob | null = null, low = Infinity;
+    const up = this.boost(b), help = this.cheer(x, y), range = shot.range * up.range * help.range, dmg = up.dmg * help.dmg, near: { m: Mob; rank: number }[] = [];
     for (const m of this.mobs.values()) {
       const md = this.defs.mobs[m.k];
       if (shot.ground && md.fly) continue;
       const q = Math.hypot(m.x - x, m.y - y) - md.size;
       // Verlangsamer und Gift suchen sich immer wieder neue Ziele
       const rank = q + ((shot.slow && m.slowFor > 0.5) || (shot.burn && m.burnFor > 1) ? 50 : 0);
-      if (q <= range && rank < low) { low = rank; aim = m; }
+      if (q <= range) near.push({ m, rank });
     }
-    if (!aim) { b.cd = 0.15; return; }
-    b.cd = shot.every / up.rate;
-    const left = shot.speed ? Math.hypot(aim.x - x, aim.y - y) / shot.speed : 0;
-    this.flying.push({ left, id: aim.id, x: aim.x, y: aim.y, shot, who: b.who, mult: up.dmg });
-    this.tell("shot", b.id, r2(aim.x), r2(aim.y), Math.round(left * 1000), aim.id);
+    if (!near.length) { b.cd = 0.15; return; }
+    b.cd = shot.every / (up.rate * help.rate);
+    if (shot.pulse) { for (const q of near) this.hit(q.m, shot, b.who, dmg); this.tell("pulse", b.id, r2(range)); return; }
+    near.sort((p, q) => p.rank - q.rank);
+    for (const { m: aim } of near.slice(0, shot.multi ?? 1)) {
+      const left = shot.speed ? Math.hypot(aim.x - x, aim.y - y) / shot.speed : 0;
+      this.flying.push({ left, id: aim.id, x: aim.x, y: aim.y, shot, who: b.who, mult: dmg });
+      this.tell("shot", b.id, r2(aim.x), r2(aim.y), Math.round(left * 1000), aim.id);
+    }
+  }
+  /** Zuschlag durch Trommeln in der Nähe */
+  private cheer(x: number, y: number): { dmg: number; rate: number; range: number } {
+    const o = { dmg: 1, rate: 1, range: 1 };
+    for (const b of this.drums) { const a = this.def(b).aura!, [bx, by] = this.mid(b); if (Math.hypot(bx - x, by - y) > a.reach) continue; for (const k of ["dmg", "rate", "range"] as const) o[k] = Math.max(o[k], 1 + (a[k]?.[b.lv] ?? 0)); }
+    return o;
   }
   private land_shots(): void {
     const still: Flying[] = [];
@@ -415,6 +450,7 @@ export abstract class World implements Match {
     const d = this.defs.mobs[m.k];
     if (s.slow) { m.slow = Math.min(m.slowFor > 0 ? m.slow : 1, d.boss ? 1 - (1 - s.slow[0]) * 0.4 : s.slow[0]); m.slowFor = s.slow[1]; }
     if (s.burn) { m.burn = Math.max(m.burnFor > 0 ? m.burn : 0, s.burn[0] * mult * (d.soft?.[s.way] ?? 1)); m.burnFor = s.burn[1]; m.burnBy = who; }
+    if (s.stun && m.numb <= 0) { m.stun = Math.max(m.stun, s.stun * (d.boss ? 0.35 : 1)); m.numb = s.stun + 2; }
     this.hurt(m, s.dmg * mult * (d.soft?.[s.way] ?? 1), who);
   }
   hurt(m: Mob, n: number, who: number): void {
@@ -429,14 +465,14 @@ export abstract class World implements Match {
 
   // ---------- Gegner ----------
   spawn(k: number, x: number, y: number, hp: number, power: number, pace = 1): Mob {
-    const d = this.defs.mobs[k], m: Mob = { id: this.ids++, k, x, y, a: this.rnd() * 6, hp: d.hp * hp, max: d.hp * hp, power, speed: d.speed * pace, slow: 1, slowFor: 0, burn: 0, burnFor: 0, burnBy: -1, stun: 0, cd: 0, goal: -1, dash: 0, dashCd: 3 + this.rnd() * 3, seen: 0, act: 0 };
+    const d = this.defs.mobs[k], m: Mob = { id: this.ids++, k, x, y, a: this.rnd() * 6, hp: d.hp * hp, max: d.hp * hp, power, speed: d.speed * pace, slow: 1, slowFor: 0, burn: 0, burnFor: 0, burnBy: -1, stun: 0, cd: 0, numb: 0, goal: -1, dash: 0, dashCd: 3 + this.rnd() * 3, seen: 0, act: 0 };
     this.mobs.set(m.id, m);
     return m;
   }
   private stepMobs(): void {
     const dt = this.dt, all = [...this.mobs.values()];
     for (const m of all) {
-      m.cd -= dt; m.act = Math.max(0, m.act - dt);
+      m.cd -= dt; m.numb -= dt; m.act = Math.max(0, m.act - dt);
       if (m.slowFor > 0) m.slowFor -= dt;
       if (m.burnFor > 0) { m.burnFor -= dt; this.hurt(m, m.burn * dt, m.burnBy); if (m.hp <= 0) continue; }
       if (m.stun > 0) { m.stun -= dt; continue; }
@@ -521,6 +557,9 @@ export abstract class World implements Match {
       if (m.c === "sell") { if (this.def(b).hidden) return; const part = b.hp / b.max * 0.6; b.spent.forEach((v, g) => { h.goods[g] += Math.floor(v * part); }); this.remove(b); this.tell("sell", ...this.mid(b)); }
       else if (m.all) { for (const o of this.own(i)) if (o.k === b.k && o.lv <= b.lv && !this.upgrade(h, o) && !canPay(h.goods, price(this.def(o), o.lv + 1, this.priceFactor(h, o.k, o.x, o.y)) ?? [0])) break; }
       else this.upgrade(h, b);
+    } else if (m.c === "path") {
+      const b = this.builds.get(Math.floor(num(m.id, 0, 1e9))), k = Math.floor(num(m.k, 0, this.defs.builds.length - 1)); if (!b || b.who !== i) return;
+      if (m.all) { for (const o of this.own(i)) if (o.k === b.k) this.upgrade(h, o, k); } else this.upgrade(h, b, k);
     } else if (m.c === "tech") this.learn(h, i, Math.floor(num(m.n, 0, this.defs.techs.length - 1)));
     else if (m.c === "trade") this.trade(h, i, Math.floor(num(m.a, 0, 9)), Math.floor(num(m.b, 0, 9)));
     else if (m.c === "gift") {
@@ -554,7 +593,7 @@ export abstract class World implements Match {
   snapshot(): object {
     const m: Record<string, number[]> = {}, b: Record<string, number[]> = {};
     for (const o of this.mobs.values()) m[o.id] = [o.k, r2(o.x), r2(o.y), Math.round(o.a * 10) / 10, Math.ceil((o.hp / o.max) * 50) * 2, (o.slowFor > 0 ? 1 : 0) + (o.burnFor > 0 ? 2 : 0) + (o.stun > 0 ? 4 : 0) + (o.dash > 0 ? 8 : 0) + (o.act > 0 ? 16 : 0)];
-    for (const o of this.builds.values()) { const d = this.def(o), total = o.ready ? d.secs * (1 + o.lv * 0.35) : d.secs; b[o.id] = [o.k, o.x, o.y, o.lv, Math.ceil((o.hp / o.max) * 50) * 2, o.who, o.left > 0 ? Math.round((1 - o.left / total) * 20) * 5 : 100, o.ready ? 1 : 0, d.vein && o.stock <= 0 ? 1 : 0]; }
+    for (const o of this.builds.values()) { const d = this.def(o), total = this.span(o); b[o.id] = [o.k, o.x, o.y, o.lv, Math.ceil((o.hp / o.max) * 50) * 2, o.who, o.left > 0 ? Math.round((1 - o.left / total) * 20) * 5 : 100, o.ready ? 1 : 0, d.vein && !d.deep && o.stock <= 0 ? 1 : 0]; }
     const s = {
       over: this.over, win: this.win, time: Math.floor(this.time), m, b, gone: { ...this.gone },
       h: this.heroes.map((h) => [r2(h.x), r2(h.y), Math.round(h.a * 10) / 10, h.act, Math.round(h.hp * 10) / 10, h.out, h.safe > 0 ? 1 : 0, h.run > 0 ? 1 : 0, Math.ceil(h.runCd)]),

@@ -9,10 +9,10 @@ export const STYLES: Style[] = [
 ];
 /** Halbmesser der Suhle */
 export const PIT = 4.5;
-export const sizeFor = (people: number) => (people <= 4 ? 60 : people <= 6 ? 70 : 80);
+export const sizeFor = (people: number, size = "gross") => Math.round(((people <= 4 ? 84 : people <= 6 ? 94 : 104) * (size === "riesig" ? 1.35 : 1)) / 2) * 2;
 
-export function buildLand(style: string, people: number, seed: number): Land {
-  const st = STYLES.find((s) => s.id === style) ?? STYLES[0], r = rng(seed), N = sizeFor(people), mid = N / 2;
+export function buildLand(style: string, people: number, seed: number, size = "gross"): Land {
+  const st = STYLES.find((s) => s.id === style) ?? STYLES[0], r = rng(seed), N = sizeFor(people, size), mid = N / 2;
   const tiles = new Uint8Array(N * N), zone = new Uint8Array(N * N), at = (x: number, y: number) => y * N + x, inside = (x: number, y: number) => x > 0 && y > 0 && x < N - 1 && y < N - 1;
   const far = (x: number, y: number) => Math.hypot(x + 0.5 - mid, y + 0.5 - mid);
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
@@ -25,7 +25,7 @@ export function buildLand(style: string, people: number, seed: number): Land {
     else if (b > 1 - st.wood - 0.14 && r() < 0.86) tiles[c] = T.Tree;
   }
   // Nischen: erst die Plätze, dann Wände darum
-  const want = people + 3, spots: Spot[] = [], veins: [number, number][] = [];
+  const want = people + (size === "riesig" ? 8 : 5), spots: Spot[] = [], veins: [number, number][] = [];
   for (let gap = N * 0.26; spots.length < want && gap > 7; gap -= 0.5) for (let n = 0; n < 60 && spots.length < want; n++) {
     const x = Math.floor(7 + r() * (N - 14)), y = Math.floor(7 + r() * (N - 14));
     if (far(x, y) < PIT + 11 || spots.some((s) => Math.hypot(s.x - x, s.y - y) < Math.max(gap, 12))) continue;
@@ -53,7 +53,7 @@ export function buildLand(style: string, people: number, seed: number): Land {
     s.inner = s.inner.filter((c) => tiles[c] === T.Open);
   }
   // Freie Adern draußen: reich, aber ungeschützt
-  for (let n = 0, tries = 0; n < 3 && tries < 400; tries++) {
+  for (let n = 0, tries = 0; n < (size === "riesig" ? 9 : 6) && tries < 600; tries++) {
     const x = Math.floor(6 + r() * (N - 12)), y = Math.floor(6 + r() * (N - 12)), list = [at(x, y), at(x + 1, y), at(x, y + 1), at(x + 1, y + 1)];
     if (far(x, y) < PIT + 7 || list.some((c) => tiles[c] !== T.Open || zone[c] === 2) || veins.some(([a, b]) => Math.hypot(a - x, b - y) < 9)) continue;
     veins.push([x, y]); n++;

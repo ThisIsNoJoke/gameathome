@@ -4,7 +4,7 @@ import { buzz, COLOR, type Ctl, esc, mix, mixAngle, type Result, shade, sound, t
 import { joint } from "./castle";
 import type { LobbyMsg } from "../../rooms";
 import { T, unpack } from "../land";
-import { type Defs, fits, HEARTS, snap, type Snap } from "../world";
+import { type BuildDef, type Defs, fits, HEARTS, snap, type Snap } from "../world";
 import css from "./burg.css" with { type: "text" };
 import type { Model } from "./geo";
 import { bits, settler } from "./parts";
@@ -17,6 +17,10 @@ export type Game<S extends Snap> = {
   defs: Defs; hat: "stroh" | "kapuze"; theme(style: string): Theme; /** shape: wie eine Mauer an ihre Nachbarn anschließt (castle.ts) */ build(id: string, lv: number, shape?: number): Model; mobs: Record<string, () => Model>;
   /** Weitere Modelle unter eigenem Namen, zum Setzen in props() */
   more?: Record<string, () => Model>;
+  /** Farben, wenn ein Treffer überspringt: außen und innen, ohne Alpha */
+  spark?: [string, string];
+  /** Name für Schaden, der nachwirkt */
+  burn?: string;
   /** Geschoss je Turm: Modell, Bogenhöhe, Größe. null = Blitz */
   fly: Record<string, [kind: string, arc: number, size: number] | null>;
   /** Farben auf der kleinen Karte je Landschaft */
@@ -64,7 +68,7 @@ export class BurgView<S extends Snap> implements View<S> {
   private seen = 0; private mini: HTMLCanvasElement | null = null; private miniAt = { x: 0, y: 0, s: 0 };
   private readonly director = { i: 0, mob: "", until: 0 };
   colors: THREE.Color[] = [];
-  panel!: Panel<S>; private marks: { x: number; y: number; t: number }[] = [];
+  panel!: Panel<S>; private marks: { x: number; y: number; t: number }[] = []; private waves: { x: number; y: number; r: number; t: number }[] = [];
   private me: { x: number; y: number } | null = null;
 
   constructor(readonly game: Game<S>) { const st = document.createElement("style"); st.textContent = css as unknown as string; document.head.append(st); (window as unknown as { burg: unknown }).burg = this; }
@@ -76,7 +80,7 @@ export class BurgView<S extends Snap> implements View<S> {
   start(i: Intro, lobby: LobbyMsg): void {
     this.lobby = lobby; this.seen = 0;
     this.land = { ...i, tiles: unpack(i.tiles), zone: unpack(i.zone), deco: i.deco ? unpack(i.deco) : undefined };
-    this.taken = new Int32Array(i.w * i.h); this.bodies.clear(); this.towers.clear(); this.floats.length = this.bolts.length = this.marks.length = 0; this.placing = -1; this.picked = 0; this.me = null;
+    this.taken = new Int32Array(i.w * i.h); this.bodies.clear(); this.towers.clear(); this.floats.length = this.bolts.length = this.marks.length = this.waves.length = 0; this.placing = -1; this.picked = 0; this.me = null;
     const style = lobby.settings.map ?? "";
     if (!this.stage || this.style !== style) {
       if (this.stage) { this.stage.canvas.remove(); this.stage.gl.dispose(); this.stage.gl.forceContextLoss(); }
@@ -85,9 +89,9 @@ export class BurgView<S extends Snap> implements View<S> {
       const S = this.stage, { builds, mobs } = this.game.defs;
       for (const [k, f] of Object.entries({ ...bits(), ...this.game.more })) S.model(k, f);
       S.model("hero", () => settler(this.game.hat)); mobs.forEach((m, k) => S.model("m" + k, this.game.mobs[m.id]));
-      builds.forEach((b, k) => { b.hp.forEach((_, lv) => S.model(`b${k}-${lv}`, () => this.game.build(b.id, lv), "rise")); S.model("g" + k, () => this.game.build(b.id, 0), "clear"); });
+      builds.forEach((b, k) => { if (!b.from) S.model("g" + k, () => this.game.build(b.id, 0), "clear"); });
       this.panel ??= new Panel(this);
-      this.panel.icons = builds.map((b, k) => b.hp.map((_, lv) => S.portrait(`b${k}-${lv}`, 128, 1.3, "#ffb52e")));
+      this.icons.clear(); builds.forEach((b, k) => { if (!b.from) this.icon(k, 0); });
     }
     this.stage.build(this.land); this.drawMini();
     this.colors = lobby.seats.map((s) => new THREE.Color(COLOR[s.color]));
@@ -95,6 +99,10 @@ export class BurgView<S extends Snap> implements View<S> {
     if (!this.ready) { this.ready = true; this.listen(); }
     this.panel.reset();
   }
+
+  /** Bild eines Gebäudes fürs Menü. Entsteht erst, wenn es gebraucht wird: Mit allen Ausbaupfaden sind es über hundert */
+  icon(k: number, lv: number): HTMLCanvasElement { const key = `b${k}-${lv}`; let c = this.icons.get(key); if (!c) { this.stage.model(key, () => this.game.build(this.game.defs.builds[k].id, lv), "rise"); this.icons.set(key, (c = this.stage.portrait(key, 128, 1.3, "#ffb52e"))); } return c; }
+  private readonly icons = new Map<string, HTMLCanvasElement>();
 
   // ---------- Stände und Ereignisse ----------
   snap(s: S, lobby: LobbyMsg): void {
@@ -122,9 +130,10 @@ export class BurgView<S extends Snap> implements View<S> {
       const [kind, arc, size] = fly, splash = (def.shot?.[o[3]].splash ?? 0) > 0, last: [number, number, number] = [b, 0.4, c];
       S.flights.push({ kind, x0: x, y0: h, z0: y, arc: arc * Math.min(1, Math.hypot(b - x, c - y) / 5), t: 0, time: Math.max(60, d), size,
         to: () => { const m = this.bodies.get("m" + f); if (m) { last[0] = m.x; last[2] = m.y; last[1] = S.height(m.x, m.y) + 0.45; } return last; },
-        end: (ex, ey, ez) => { const col = kind === "frost" ? ["#c8f2ff", "#7fd4ff", "#ffffff"] : kind === "poison" ? ["#8be04a", "#c9ff8a"] : kind === "mud" ? ["#6b4a2b", "#8a6238"] : splash ? ["#8b8379", "#c9bda8", "#ffb54a"] : ["#d8cbb2"]; S.burst(ex, ey, ez, splash ? 12 : 3, splash ? 3.2 : 1.6, col, splash ? 0.14 : 0.07, 0.5); if (splash) this.play(ex, ez, "noise", 700, 90, 0.28, 0.16); } });
+        end: (ex, ey, ez) => { const col = kind === "frost" ? ["#c8f2ff", "#7fd4ff", "#ffffff"] : kind === "poison" ? ["#8be04a", "#c9ff8a"] : kind === "mud" ? ["#6b4a2b", "#8a6238"] : kind === "fire" ? ["#ff8a2a", "#ffd24a", "#5a3a2a"] : kind === "bees" ? ["#ffd24a", "#2b2118"] : splash ? ["#8b8379", "#c9bda8", "#ffb54a"] : ["#d8cbb2"]; S.burst(ex, ey, ez, splash ? 12 : 3, splash ? 3.2 : 1.6, col, splash ? 0.14 : 0.07, 0.5); if (splash) this.play(ex, ez, "noise", 700, 90, 0.28, 0.16); } });
       if (def.size > 1 || arc > 1) this.play(x, y, "noise", 420, 120, 0.16, 0.1); else this.play(x, y, "triangle", 520, 210, 0.07, 0.05);
     }
+    else if (k === "pulse") { const o = s.b[a]; if (!o) return; const x = o[1] + 0.5, y = o[2] + 0.5; this.tower(String(a)).kick = 1; this.waves.push({ x, y, r: b, t: 0 }); S.burst(x, 0.15, y, 10, 3, ["#e0cfa8", "#c9ad7a"], 0.1, 0.45, 1); this.play(x, y, "triangle", 130, 92, 0.7, 0.16); this.play(x, y, "sine", 262, 250, 0.5, 0.06); }
     else if (k === "arc") this.bolts.push({ a: [a, S.height(a, b) + 0.5, b], b: [c, S.height(c, d) + 0.5, d], t: 0, seed: this.seen + a });
     else if (k === "die") { const m = defs.mobs[c], big = m.size; S.burst(a, 0.4, b, Math.round(6 + big * 12), 2 + big * 1.6, ["#e8dcc4", "#b9a888", "#8a7a66"], 0.1 + big * 0.09, 0.7); if (d === this.you) this.float(a, b, `+${m.gold}`, "#ffd75a"); this.play(a, b, "sawtooth", 190 - big * 60, 50, 0.25 + big * 0.2, 0.11); if (big > 1) S.shake = Math.min(1.2, S.shake + 0.7 * this.near(a, b)); }
     else if (k === "ram") { const t = this.towers.get(String(c)); if (t) t.hit = 1; S.burst(a, 0.5, b, 3, 1.8, ["#a98a5c", "#8a8276", "#d8c9a4"], 0.1, 0.5); this.play(a, b, "noise", 320, 70, 0.14, 0.16); }
@@ -148,7 +157,8 @@ export class BurgView<S extends Snap> implements View<S> {
     // Siedler
     b.h.forEach((n, i) => {
       const o = a.h[i] ?? n, jump = Math.hypot(n[0] - o[0], n[1] - o[1]) > 3, x = jump ? n[0] : mix(o[0], n[0], t), y = jump ? n[1] : mix(o[1], n[1], t), q = this.body("h" + i, x, y, n[4], dt, 7.5), act = n[3];
-      if (i === this.you) this.me = { x, y };
+      // Wer endgültig raus ist, schaut auf seine Burg
+      if (i === this.you) this.me = n[5] === 2 ? this.castle(b) ?? { x, y } : { x, y };
       const z = this.standing(x, y), swing = act > 1 ? 1 - ((S_time() * (act === 4 ? 2.4 : 1.8)) % 1) : 0;
       if (act > 1 && swing < 0.12 && q.act <= 0) { q.act = 0.3; const fx = x + Math.cos(n[2]) * 0.7, fy = y + Math.sin(n[2]) * 0.7; S.burst(fx, z + 0.5, fy, 2, 1.3, act === 2 ? ["#c99a5c", "#7da044"] : act === 3 ? ["#ffd75a", "#a39a8c"] : ["#ffe9a8", "#d8c9a4"], 0.07, 0.4); this.play(x, y, act === 2 ? "noise" : "triangle", act === 2 ? 800 : 900, act === 2 ? 200 : 500, 0.06, 0.07); }
       q.act -= dt;
@@ -170,7 +180,7 @@ export class BurgView<S extends Snap> implements View<S> {
     for (const k of this.bodies.keys()) if (k[0] === "m" && !live.has(k)) this.bodies.delete(k);
     // Gebäude
     for (const id in b.b) {
-      const n = b.b[id], d = defs.builds[n[0]], [shape, quarter] = d.id === "wall" ? this.joint(n[1], n[2]) : [undefined, 0], key = `b${n[0]}-${n[3]}${shape === undefined ? "" : "-" + shape}`, x = n[1] + d.size / 2, y = n[2] + d.size / 2, q = this.tower(id);
+      const n = b.b[id], d = defs.builds[n[0]], [shape, quarter] = isWall(d) ? this.joint(n[1], n[2]) : [undefined, 0], key = `b${n[0]}-${n[3]}${shape === undefined ? "" : "-" + shape}`, x = n[1] + d.size / 2, y = n[2] + d.size / 2, q = this.tower(id);
       if (!S.has(key)) S.model(key, () => this.game.build(d.id, n[3], shape), "rise");
       q.kick = Math.max(0, q.kick - dt * 5); q.hit = Math.max(0, q.hit - dt * 5);
       const turn = d.size > 1 && !d.shot ? -1.5708 : quarter * -1.5708;
@@ -185,12 +195,14 @@ export class BurgView<S extends Snap> implements View<S> {
     S.render(w, h, dt, this.size.lift);
     this.overlay(g, b, dt);
   }
+  /** Mitte der eigenen Gebäude */
+  private castle(s: S): { x: number; y: number } | null { let n = 0, x = 0, y = 0; for (const id in s.b) { const b = s.b[id]; if (b[5] === this.you) { n++; x += b[1]; y += b[2]; } } return n ? { x: x / n + 0.5, y: y / n + 0.5 } : null; }
   /** Woran eine Mauer anschließt: andere Mauern, Felsen und Ruinen. An einen Turm nur, wenn sie dahinter weitergeht */
   private joint(x: number, y: number): [number, number] {
-    const { w, h, tiles } = this.land, at = (i: number, j: number) => { if (i < 0 || j < 0 || i >= w || j >= h) return 2; const id = this.taken[j * w + i], d = id ? this.game.defs.builds[this.s.b[id]?.[0]] : null; return d ? (d.id === "wall" ? 2 : d.size === 1 ? 1 : 0) : tiles[j * w + i] === T.Wall || tiles[j * w + i] === T.Rock ? 2 : 0; };
+    const { w, h, tiles } = this.land, at = (i: number, j: number) => { if (i < 0 || j < 0 || i >= w || j >= h) return 2; const id = this.taken[j * w + i], d = id ? this.game.defs.builds[this.s.b[id]?.[0]] : null; return d ? (isWall(d) ? 2 : d.size === 1 ? 1 : 0) : tiles[j * w + i] === T.Wall || tiles[j * w + i] === T.Rock ? 2 : 0; };
     const r = at(x + 1, y), d = at(x, y + 1), l = at(x - 1, y), u = at(x, y - 1); return joint(r + Math.min(l, 1) > 1 && r > 0, d + Math.min(u, 1) > 1 && d > 0, l + Math.min(r, 1) > 1 && l > 0, u + Math.min(d, 1) > 1 && u > 0);
   }
-  private phantom(k: number, x: number, y: number, color: string): void { const s = this.game.defs.builds[k].size / 2, wall = this.game.defs.builds[k].id === "wall"; this.stage.at("g" + k).add(x + s, this.stage.height(x + s, y + s) + 0.02, y + s, s > 0.5 && !this.game.defs.builds[k].shot ? -1.5708 : wall ? this.joint(x, y)[1] * -1.5708 : 0, 1, new THREE.Color(color), 1, 0.6, 0, 0); }
+  private phantom(k: number, x: number, y: number, color: string): void { const s = this.game.defs.builds[k].size / 2, wall = isWall(this.game.defs.builds[k]); this.stage.at("g" + k).add(x + s, this.stage.height(x + s, y + s) + 0.02, y + s, s > 0.5 && !this.game.defs.builds[k].shot ? -1.5708 : wall ? this.joint(x, y)[1] * -1.5708 : 0, 1, new THREE.Color(color), 1, 0.6, 0, 0); }
   /** Auf Gebäuden steht man höher: So sieht man, wer gerade über eine Mauer klettert */
   private standing(x: number, y: number): number { const id = this.taken[Math.floor(y) * this.land.w + Math.floor(x)], b = id ? this.s.b[id] : null, ex = Math.min(1, Math.min(x % 1, 1 - (x % 1), y % 1, 1 - (y % 1)) * 4); return this.stage.height(x, y) + (b ? (this.game.defs.builds[b[0]].size > 1 ? 0.5 : 0.95) * ex : 0); }
   private body(k: string, x: number, y: number, hp: number, dt: number, stride: number): Body {
@@ -242,21 +254,25 @@ export class BurgView<S extends Snap> implements View<S> {
     g.save(); g.translate(px, py); g.rotate(a); g.fillStyle = color; g.strokeStyle = "rgba(0,0,0,.6)"; g.lineWidth = 3; g.beginPath(); g.moveTo(15, 0); g.lineTo(-7, -11); g.lineTo(-2, 0); g.lineTo(-7, 11); g.closePath(); g.stroke(); g.fill(); g.restore();
     const wide = g.measureText(text).width / 2 + 8; tag(g, text, Math.max(wide, Math.min(w - wide, px - Math.cos(a) * 30)), py - Math.sin(a) * 26 + (Math.abs(Math.sin(a)) < 0.5 ? 20 : 0), size * 0.85, color);
   }
+  private arrow(g: CanvasRenderingContext2D, x: number, y: number, r: number): void { g.save(); g.globalAlpha = 0.75; g.lineCap = g.lineJoin = "round"; for (const [w, c] of [[r * 1.1, "rgba(20,12,4,.5)"], [r * 0.5, "#ffeec2"]] as [number, string][]) { g.lineWidth = w; g.strokeStyle = c; g.beginPath(); g.moveTo(x - r, y + r * 0.45); g.lineTo(x, y - r * 0.45); g.lineTo(x + r, y + r * 0.45); g.stroke(); } g.restore(); }
   private bar(g: CanvasRenderingContext2D, x: number, y: number, w: number, part: number, color: string, h = 5): void { g.fillStyle = "rgba(10,8,6,.72)"; g.beginPath(); g.roundRect(x - w / 2 - 1, y - 1, w + 2, h + 2, 3); g.fill(); g.fillStyle = color; g.beginPath(); g.roundRect(x - w / 2, y, Math.max(2, w * part), h, 2); g.fill(); }
   private overlay(g: CanvasRenderingContext2D, s: S, dt: number): void {
     const defs = this.game.defs, unit = Math.max(0.7, Math.min(1.5, this.size.w / (this.stage.eye.span * 30)));
-    if (this.picked && s.b[this.picked]) { const b = s.b[this.picked], d = defs.builds[b[0]], x = b[1] + d.size / 2, y = b[2] + d.size / 2, sh = d.shot?.[b[3]], r = sh?.range ?? d.take?.reach ?? d.mend?.reach ?? d.lure; this.ring(g, x, y, d.size * 0.72, "#ffffff", "", 3); if (r) this.ring(g, x, y, r, "rgba(255,255,255,.75)", "rgba(255,255,255,.07)", 2, [8, 7]); }
+    if (this.picked && s.b[this.picked]) { const b = s.b[this.picked], d = defs.builds[b[0]], x = b[1] + d.size / 2, y = b[2] + d.size / 2, sh = d.shot?.[b[3]], r = sh?.range ?? d.take?.reach ?? d.mend?.reach ?? d.aura?.reach ?? d.lure; this.ring(g, x, y, d.size * 0.72, "#ffffff", "", 3); if (r) this.ring(g, x, y, r, "rgba(255,255,255,.75)", "rgba(255,255,255,.07)", 2, [8, 7]); }
     if (this.placing >= 0) {
-      const d = defs.builds[this.placing], r = d.shot?.[0].range ?? d.take?.reach ?? d.mend?.reach ?? d.lure; this.grid(g, d.size);
+      const d = defs.builds[this.placing], r = d.shot?.[0].range ?? d.take?.reach ?? d.mend?.reach ?? d.aura?.reach ?? d.lure; this.grid(g, d.size);
       if (this.ghost && r) this.ring(g, this.ghost[0] + d.size / 2, this.ghost[1] + d.size / 2, r, "rgba(255,255,255,.8)", "rgba(255,255,255,.08)", 2, [8, 7]);
       if (d.vein || d.socket) for (const [x, y] of d.vein ? this.land.veins : this.land.sockets) if (!this.taken[y * this.land.w + x]) this.ring(g, x + 1, y + 1, 1.25 + Math.sin(S_time() * 5) * 0.1, "#ffd75a", "rgba(255,215,90,.18)", 3);
     }
     this.game.overlay?.(s, this, g);
     for (let i = this.marks.length - 1; i >= 0; i--) { const m = this.marks[i]; m.t += dt * 2.4; if (m.t > 1) { this.marks.splice(i, 1); continue; } this.ring(g, m.x, m.y, 0.5 * (1 - m.t) + 0.08, `rgba(160,255,140,${1 - m.t})`, "", 3); }
     for (const id in s.b) { const b = s.b[id], d = defs.builds[b[0]]; if (b[4] >= 99 && b[6] >= 100) continue; const p = this.at(b[1] + d.size / 2, b[2] + d.size / 2, d.size > 1 ? 1.9 : 1.5); if (!p.on) continue; const w = (d.size > 1 ? 44 : 28) * unit; if (b[4] < 99) this.bar(g, p.x, p.y, w, b[4] / 100, b[4] > 55 ? "#8fd65c" : b[4] > 25 ? "#ffc640" : "#ff5a3c"); if (b[6] < 100) this.bar(g, p.x, p.y - 8, w, b[6] / 100, "#7fc8ff", 4); }
+    // Kleiner blasser Winkel: lässt sich jetzt ausbauen. Nur gleich nebenan und nur eins je Art
+    if (!s.over && this.placing < 0 && !this.picked && this.me) for (const id of this.panel.ups) { const b = s.b[id]; if (!b) continue; const d = defs.builds[b[0]], x = b[1] + d.size / 2, y = b[2] + d.size / 2; if (Math.hypot(x - this.me.x, y - this.me.y) > 4.5) continue; const p = this.at(x, y, d.size > 1 ? 1.5 : 1.2); if (p.on) this.arrow(g, p.x, p.y - (b[4] < 99 ? 13 : 0), 4.5 * unit); }
+    for (let i = this.waves.length - 1; i >= 0; i--) { const q = this.waves[i]; q.t += dt * 2.2; if (q.t >= 1) { this.waves.splice(i, 1); continue; } this.ring(g, q.x, q.y, q.r * (0.25 + 0.75 * q.t), `rgba(255,214,110,${0.8 * (1 - q.t)})`, `rgba(255,214,110,${0.12 * (1 - q.t)})`, 4 * (1 - q.t) + 1); }
     for (const id in s.m) { const m = s.m[id], q = this.bodies.get("m" + id), d = defs.mobs[m[0]]; if (!q || (m[4] >= 100 && !d.boss)) continue; const p = this.at(q.x, q.y, (d.fly ? 1.6 : 0.5) + d.size * 1.35); if (!p.on) continue; this.bar(g, p.x, p.y, (20 + d.size * 42) * unit, m[4] / 100, d.boss ? "#ff7a2a" : "#ff5a3c", d.size > 0.8 ? 6 : 4); if (d.boss) tag(g, d.name, p.x, p.y - 14, 17 * unit, "#ffb068", "var(--title), system-ui"); }
     s.h.forEach((h, i) => { const q = this.bodies.get("h" + i); if (!q) return; const p = this.at(q.x, q.y, 1.45 + this.standing(q.x, q.y) - this.stage.height(q.x, q.y)); if (!p.on) return; tag(g, this.name(i), p.x, p.y, Math.max(11, 13.5 * unit), shade(COLOR[this.lobby.seats[i]?.color ?? 7], 0.25)); if (!h[5] && h[4] < HEARTS) this.bar(g, p.x, p.y + 10, 34 * unit, h[4] / HEARTS, "#ff6b8a"); });
-    for (let i = this.bolts.length - 1; i >= 0; i--) { const b = this.bolts[i]; b.t += dt * 5; if (b.t >= 1) { this.bolts.splice(i, 1); continue; } const p = this.stage.screen(b.a[0], b.a[2], b.a[1], this.size.w, this.size.h), q = this.stage.screen(b.b[0], b.b[2], b.b[1], this.size.w, this.size.h), n = 7, k = Math.hypot(q.x - p.x, q.y - p.y) * 0.1; for (const [lw, c] of [[7 * unit, `rgba(120,170,255,${0.35 * (1 - b.t)})`], [2.4 * unit, `rgba(235,245,255,${1 - b.t})`]] as [number, string][]) { g.beginPath(); g.moveTo(p.x, p.y); for (let j = 1; j < n; j++) g.lineTo(mix(p.x, q.x, j / n) + Math.sin(b.seed * 7 + j * 12.9 + Math.floor(b.t * 4) * 3) * k, mix(p.y, q.y, j / n) + Math.cos(b.seed * 5 + j * 7.7 + Math.floor(b.t * 4) * 5) * k); g.lineTo(q.x, q.y); g.lineWidth = lw; g.strokeStyle = c; g.lineJoin = "round"; g.stroke(); } }
+    for (let i = this.bolts.length - 1; i >= 0; i--) { const b = this.bolts[i]; b.t += dt * 5; if (b.t >= 1) { this.bolts.splice(i, 1); continue; } const p = this.stage.screen(b.a[0], b.a[2], b.a[1], this.size.w, this.size.h), q = this.stage.screen(b.b[0], b.b[2], b.b[1], this.size.w, this.size.h), n = 7, k = Math.hypot(q.x - p.x, q.y - p.y) * 0.1; for (const [lw, c] of [[7 * unit, `rgba(${this.game.spark?.[0] ?? "120,170,255"},${0.35 * (1 - b.t)})`], [2.4 * unit, `rgba(${this.game.spark?.[1] ?? "235,245,255"},${1 - b.t})`]] as [number, string][]) { g.beginPath(); g.moveTo(p.x, p.y); for (let j = 1; j < n; j++) g.lineTo(mix(p.x, q.x, j / n) + Math.sin(b.seed * 7 + j * 12.9 + Math.floor(b.t * 4) * 3) * k, mix(p.y, q.y, j / n) + Math.cos(b.seed * 5 + j * 7.7 + Math.floor(b.t * 4) * 5) * k); g.lineTo(q.x, q.y); g.lineWidth = lw; g.strokeStyle = c; g.lineJoin = "round"; g.stroke(); } }
     for (let i = this.floats.length - 1; i >= 0; i--) { const f = this.floats[i]; f.t += dt * 0.9; if (f.t >= 1) { this.floats.splice(i, 1); continue; } const p = this.at(f.x, f.y, f.z + f.t * 0.9); g.globalAlpha = Math.min(1, (1 - f.t) * 2); tag(g, f.text, p.x, p.y, Math.max(13, 16 * unit), f.color); g.globalAlpha = 1; }
     if (!s.over) this.minimap(g, s);
   }
@@ -337,6 +353,7 @@ export class BurgView<S extends Snap> implements View<S> {
   result(s: S, lobby: LobbyMsg): Result { this.lobby = lobby; this.s = s; this.panel.hide(); return this.game.result(s, this); }
   zone(x: number, y: number): number { return this.land.zone[Math.floor(y) * this.land.w + Math.floor(x)] ?? 0; }
 }
+const isWall = (d: BuildDef) => d.id === "wall" || d.from === "wall";
 const S_time = () => performance.now() / 1000;
 /** Landkarte, 2 Bildpunkte je Kachel: für die kleine Karte und die Auswahl in der Aufstellung */
 export function paintLand(l: { w: number; h: number; tiles: Uint8Array; zone: Uint8Array; veins: [number, number][] }, colors: string[], water = "#3b8fa3"): HTMLCanvasElement {

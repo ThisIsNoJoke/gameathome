@@ -161,7 +161,13 @@ export function runGame<S extends { over: boolean }>(setup: Setup<S>): void {
       ${l.boss && !me ? `<button data-do="kick" data-i="${i}" aria-label="${esc(s.name)} entfernen">×</button>` : ""}</li>`;
   }
   let qr = "";
+  const slider = (o: LobbyMsg["options"][number], now: string): string => { const i = Math.max(0, o.values.findIndex((v) => v.v === now)); return `<label class="slide"><output>${esc(o.values[i].label)}</output><input type="range" data-slide="${o.key}" min="0" max="${o.values.length - 1}" value="${i}" aria-label="${esc(o.label)}" aria-valuetext="${esc(o.values[i].label)}"></label>`; };
+  // Beim Ziehen nur die Beschriftung ändern, gesendet wird beim Loslassen. Solange gezogen wird, bleibt die Aufstellung stehen
+  let sliding = false;
+  ui.addEventListener("input", (e) => { const el = e.target as HTMLInputElement, o = lobby?.options.find((q) => q.key === el.dataset.slide); if (!o) return; sliding = true; const t = o.values[Number(el.value)].label; el.previousElementSibling!.textContent = t; el.setAttribute("aria-valuetext", t); });
+  ui.addEventListener("change", (e) => { const el = e.target as HTMLInputElement, o = lobby?.options.find((q) => q.key === el.dataset.slide); if (!o) return; sliding = false; send({ t: "set", key: o.key, v: o.values[Number(el.value)].v }); });
   function lobbyView(l: LobbyMsg): void {
+    if (sliding && ui.querySelector("[data-slide]")) return;
     const me = l.seats[l.you], full = l.seats.length >= l.max, boss = l.seats.find((s) => !s.bot && s.on);
     const add = (team: number) => (l.boss && !full ? `<button class="add" data-do="bot+" data-team="${team}">+ Computer</button>` : "");
     const rows = (team: number) => l.seats.map((s, i) => (!l.teams || s.team === team ? seatRow(l, i) : "")).join("");
@@ -174,7 +180,7 @@ export function runGame<S extends { over: boolean }>(setup: Setup<S>): void {
           : `<h2>Mit dabei (${l.seats.length} von ${l.max})</h2><ul>${rows(0)}</ul>${add(0)}`}
           ${me ? `<p class="hint">Tipp auf deinen Farbpunkt für eine andere Farbe.</p>` : watch ? "" : `<p class="hint">Alle Plätze sind belegt. Du schaust zu.</p>`}
         </div>
-        <div class="opts">${l.options.map((o) => `<fieldset${l.boss ? "" : " disabled"}><legend>${esc(o.label)}</legend><div class="pick${setup.preview?.(o.key, o.values[0].v) ? " maps" : ""}">${o.values.map((v) => `<button data-do="set" data-key="${o.key}" data-v="${v.v}" aria-pressed="${l.settings[o.key] === v.v}"><span class="pre"></span>${esc(v.label)}</button>`).join("")}</div></fieldset>`).join("")}</div>
+        <div class="opts">${l.options.map((o) => `<fieldset${l.boss ? "" : " disabled"}><legend>${esc(o.label)}</legend><div class="pick${setup.preview?.(o.key, o.values[0].v) ? " maps" : ""}">${o.slider ? slider(o, l.settings[o.key]) : o.values.map((v) => `<button data-do="set" data-key="${o.key}" data-v="${v.v}" aria-pressed="${l.settings[o.key] === v.v}"><span class="pre"></span>${esc(v.label)}</button>`).join("")}</div></fieldset>`).join("")}</div>
         ${qr && (watch || l.boss) ? `<div class="qr">${qr}<p>Scannen zum Mitspielen</p></div>` : ""}
       </div>
       <footer>${l.error ? `<p class="err">${esc(l.error)}</p>` : ""}${l.boss ? `<button class="go" data-do="start">Los geht's</button>` : `<p>${boss ? `${esc(boss.name)} startet die Partie.` : "Wartet auf Mitspieler."}</p>`}

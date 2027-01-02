@@ -3,16 +3,18 @@ import { follow, centre, type Step } from "../../kit/burg/bot";
 import { rng, SHUT, T } from "../../kit/burg/land";
 import { type Build, type Hero, type Mob, World } from "../../kit/burg/world";
 import type { Level, Seat, Settings } from "../../kit/rooms";
-import { DEFS, ESCAPE_TAPS, FEW, HARD, KALB, KOLOSS, MOST_MOBS, NASHORN, PANZER, PAUSE, RAMME, RESCUE_SECONDS, URHORN } from "./defs";
+import { DEFS, ESCAPE_TAPS, FEW, HARD, KALB, KOLOSS, MOST_MOBS, NASHORN, PANZER, BEAT, minutes, RAMME, RESCUE_SECONDS, URHORN } from "./defs";
 import { buildLand, PIT } from "./map";
 
-export type Extra = { herd: number; herds: number; next: number; lives: number; help: number; taps: number[]; ring: [number, number]; final: boolean };
+export type Extra = { herd: number; herds: number; next: number; lives: number; help: number; taps: number[]; ring: [number, number]; final: boolean; /** Gefangene kommen nicht mehr frei */ dead: boolean };
 /** So viel Platz in der Herde kostet jede Art, und ab welcher Herde sie kommt */
 const MIX: [kind: number, points: number, from: number, weight: number][] = [[KALB, 1, 1, 5], [NASHORN, 2, 2, 5], [RAMME, 3, 4, 3], [PANZER, 5, 6, 3], [KOLOSS, 13, 9, 1.6]];
 type Field = { f: Int32Array; until: number };
 
 export class Nashornalarm extends World {
   readonly hard; readonly herds: number;
+  /** Sekunden zwischen zwei Herden */ readonly pause: number;
+  /** Wer erwischt wird, ist für den Rest der Partie raus */ readonly dead: boolean;
   herd = 0; lives: number;
   /** Platz neben der Suhle: Wer hier kurz steht, befreit alle Gefangenen */
   readonly ring: [number, number];
@@ -26,9 +28,11 @@ export class Nashornalarm extends World {
   private fields = new Map<string, Field>();
 
   constructor(seats: readonly Seat[], settings: Settings, rnd: () => number = Math.random) {
-    super(seats, DEFS, buildLand(settings.map, seats.length, Math.floor(rnd() * 1e9)), rng(Math.floor(rnd() * 1e9)));
+    super(seats, DEFS, buildLand(settings.map, seats.length, Math.floor(rnd() * 1e9), settings.size), rng(Math.floor(rnd() * 1e9)));
     this.hard = HARD[settings.hard as keyof typeof HARD] ?? HARD.mittel;
-    this.herds = Number(settings.herds) || 12;
+    this.herds = Math.max(1, Math.min(200, Math.floor(Number(settings.herds)) || 100));
+    this.pause = (minutes(this.herds) * 60) / this.herds;
+    this.dead = settings.free === "nein";
     this.lives = this.hard.lives * seats.length;
     this.next = this.hard.first;
     const mid = this.land.w / 2;
@@ -37,7 +41,9 @@ export class Nashornalarm extends World {
   }
 
   // ---------- Forschung ----------
-  protected override boost(b: Build) { return { dmg: 1 + 0.18 * (this.heroes[b.who]?.tech[0] ?? 0), range: 1, rate: 1 }; }
+  protected override boost(b: Build) { return { dmg: 1 + 0.18 * (this.heroes[b.who]?.tech[0] ?? 0), range: 1, rate: this.drill(b.who) }; }
+  /** Die Werkstatt macht die Türme ihres Besitzers schneller */
+  private drill(who: number): number { const b = this.own(who, "shop").find((q) => q.ready); return b ? this.def(b).drill![b.lv] : 1; }
   protected override tough(who: number): number { return 1 + 0.22 * (this.heroes[who]?.tech[1] ?? 0); }
   protected override yieldOf(b: Build): number { return 1 + 0.2 * (this.heroes[b.who]?.tech[2] ?? 0); }
   protected override walk(h: Hero): number { return 1 + 0.09 * h.tech[3]; }
@@ -50,25 +56,31 @@ export class Nashornalarm extends World {
     this.next -= this.dt;
     if (this.next <= 0 && this.herd < this.herds) {
       this.herd++;
-      this.next = this.herd < this.herds ? PAUSE : 150;
+      this.next = this.herd < this.herds ? this.pause : 150;
       this.gatherHerd();
+      // In langen Partien gibt es unterwegs Leben zurück
+      if (this.herds >= 20 && this.herd % 10 === 0 && !this.dead) { const n = Math.ceil(this.seats.length * 0.75); this.lives += n; this.tell("life", n); }
       this.tell("herd", this.herd);
     }
     while (this.due.length && this.due[0].at <= this.time && this.mobs.size < MOST_MOBS) this.release(this.due.shift()!.k);
     this.rescue();
-    // Zu dritt und mehr ist Schluss, wenn alle sitzen. Allein, zu zweit und auf „gemütlich“ kann man sich noch selbst freitippen
-    if (this.lives < 0 || (!this.hard.mild && this.heroes.length > 2 && this.heroes.every((h) => h.out))) this.end(false);
+    const all = this.heroes.every((h) => h.out);
+    // Sitzen zu dritt und mehr alle auf einmal, kostet das noch einmal so viele Leben, wie Leute dabei sind, und alle kommen frei. Auf „rasend“ ist dann Schluss. Allein, zu zweit und auf „gemütlich“ tippt man sich selbst frei
+    if (all && !this.dead && !this.hard.mild && this.heroes.length > 2) { this.lives -= this.hard.strict ? 999 : this.heroes.length; if (this.lives >= 0) { this.heroes.forEach((_, i) => this.free(i)); this.tell("all", this.heroes.length); } }
+    if (this.dead ? all : this.lives < 0) this.end(false);
     // Sieg: das Urhorn liegt, oder ihr habt bis zum Morgen durchgehalten
     else if (this.herd >= this.herds && !this.due.length && ((this.boss > 0 && !this.mobs.has(this.boss)) || this.next <= 0)) this.end(true);
   }
   private end(win: boolean): void { this.over = true; this.win = win; this.tell("end", win ? 1 : 0); }
-  /** Lange Partien wachsen langsamer, kurze schneller: verglichen mit 12 Herden */
-  private stage(): number { return 1 + (this.herd - 1) * Math.sqrt(12 / this.herds); }
+  /** Vergangene Takte. Nach zwölf geht es flacher weiter, sonst wäre eine lange Partie nicht zu schaffen */
+  private get beats(): number { return ((this.herd - 1) * this.pause) / BEAT; }
+  private rise(first: number, late: number): number { const u = this.beats; return first ** Math.min(u, 12) * late ** Math.max(0, u - 12); }
   private gatherHerd(): void {
-    const n = this.stage(), last = this.herd === this.herds, people = this.seats.length;
-    let points = people * this.hard.count * (1.3 + n * 0.85);
-    const at = () => this.time + this.rnd() * (8 + n * 0.5);
-    if (last) { this.due.push({ k: URHORN, at: this.time + 1 }); points *= 0.7; }
+    const u = this.beats, n = 1 + Math.min(u, 12) + Math.max(0, u - 12) * 0.25, last = this.herd === this.herds, people = this.seats.length;
+    let points = people * this.hard.count * (1.3 + n * 0.85) * Math.max(0.45, this.pause / BEAT);
+    const at = () => this.time + this.rnd() * Math.min(this.pause * 0.8, 8 + n * 0.5);
+    // Zum Schluss ein Urhorn, in langen Partien auch unterwegs: etwa alle vier Minuten, das erste nicht vor Minute sechs
+    if (last || (this.herds >= 30 && u > 8 && this.herd % (Math.ceil(200 / this.pause / 10) * 10) === 0)) { this.due.push({ k: URHORN, at: this.time + 1 }); points *= 0.7; }
     const mix = MIX.filter((m) => m[2] <= n);
     while (points > 0) {
       let pick = this.rnd() * mix.reduce((s, m) => s + m[3], 0), m = mix[0];
@@ -80,12 +92,13 @@ export class Nashornalarm extends World {
     this.due.sort((a, b) => a.at - b.at);
   }
   private release(k: number): void {
-    const mid = this.land.w / 2, a = this.rnd() * 6.28, d = 1.5 + this.rnd() * (PIT - 2), grow = this.hard.grow ** (this.stage() - 1);
-    const m = this.spawn(k, mid + Math.cos(a) * d, mid + Math.sin(a) * d, this.hard.hp * FEW[Math.min(4, this.seats.length)] * grow * (k === URHORN ? (0.35 + this.seats.length * 0.22) * this.early : 1), 1.11 ** (this.stage() - 1) * (k === URHORN ? this.hard.boss * this.early : 1), 1 + Math.min(0.2, this.herd * 0.012));
-    if (k === URHORN) { this.boss = m.id; this.bossAt = this.time; }
+    const mid = this.land.w / 2, a = this.rnd() * 6.28, d = 1.5 + this.rnd() * (PIT - 2), last = this.herd === this.herds, grow = this.rise(this.hard.grow, this.hard.late), boss = k === URHORN ? this.early * (last ? 1 : Math.min(0.6, 0.25 + this.beats * 0.012)) : 1;
+    const m = this.spawn(k, mid + Math.cos(a) * d, mid + Math.sin(a) * d, this.hard.hp * FEW[Math.min(8, this.seats.length)] * grow * (k === URHORN ? (0.35 + this.seats.length * 0.22) * boss : 1), this.rise(1.11, this.hard.late) * (k === URHORN ? this.hard.boss * boss : 1), 1 + Math.min(0.2, this.beats * 0.012));
+    if (k === URHORN && !last) this.tell("boss");
+    if (k === URHORN && last) { this.boss = m.id; this.bossAt = this.time; }
   }
   protected override slain(m: Mob, who: number): void {
-    const gold = this.defs.mobs[m.k].gold * (1 + this.herd * 0.05);
+    const gold = this.defs.mobs[m.k].gold * (1 + this.beats * 0.05);
     this.heroes.forEach((_, i) => this.earn(i, 0, i === who ? gold : gold * 0.25));
   }
 
@@ -156,7 +169,7 @@ export class Nashornalarm extends World {
     this.tell("bite", i, m.k);
     if (h.hp > 0.01) return;
     const mid = this.land.w / 2;
-    Object.assign(h, { out: 1, hp: 0, way: null, queue: [], job: -1, falls: h.falls + 1, x: mid + Math.cos(i) * 0.6, y: mid + Math.sin(i) * 0.6 });
+    Object.assign(h, { out: this.dead ? 2 : 1, hp: 0, way: null, queue: [], job: -1, falls: h.falls + 1, x: mid + Math.cos(i) * 0.6, y: mid + Math.sin(i) * 0.6 });
     this.taps[i] = 0; this.lives--;
     this.tell("caught", i);
   }
@@ -165,6 +178,7 @@ export class Nashornalarm extends World {
   // ---------- Gefangen und befreit ----------
   need(i: number): number { return Math.min(260, ESCAPE_TAPS * 2 + this.heroes[i].falls * 30); }
   private rescue(): void {
+    if (this.dead) return;
     const caught = this.heroes.some((h) => h.out), at = this.heroes.findIndex((h) => !h.out && Math.hypot(h.x - this.ring[0], h.y - this.ring[1]) < 1.5);
     this.help = caught && at >= 0 ? this.help + this.dt / RESCUE_SECONDS : 0;
     if (this.help >= 1) { let n = 0; this.heroes.forEach((h, i) => { if (h.out) { this.free(i); n++; } }); this.heroes[at].rescues += n; this.help = 0; this.tell("rescue", at, n); }
@@ -172,17 +186,19 @@ export class Nashornalarm extends World {
   }
   private free(i: number): void { const h = this.heroes[i], a = i * 2.4; Object.assign(h, { out: 0, hp: 3, safe: 4, run: 2, x: this.ring[0] + Math.cos(a) * 0.8, y: this.ring[1] + Math.sin(a) * 0.8 }); }
   protected override command(h: Hero, i: number, m: Record<string, unknown>): void {
-    if (m.c !== "tap" || !h.out || this.time - this.lastTap[i] < 0.09) return;
+    if (m.c !== "tap" || h.out !== 1 || this.time - this.lastTap[i] < 0.09) return;
     this.lastTap[i] = this.time; this.taps[i]++;
   }
 
   protected extra(): Extra {
-    return { herd: this.herd, herds: this.herds, next: Math.max(0, Math.ceil(this.next)), lives: Math.max(0, this.lives), help: Math.round(this.help * 20) / 20, taps: this.heroes.map((h, i) => (h.out ? Math.floor((this.taps[i] / this.need(i)) * 100) : 0)), ring: this.ring, final: this.bossAt > 0 };
+    return { herd: this.herd, herds: this.herds, next: Math.max(0, Math.ceil(this.next)), lives: Math.max(0, this.lives), help: Math.round(this.help * 20) / 20, taps: this.heroes.map((h, i) => (h.out ? Math.floor((this.taps[i] / this.need(i)) * 100) : 0)), ring: this.ring, final: this.bossAt > 0, dead: this.dead };
   }
 
   // ---------- Computer ----------
   protected play(h: Hero, i: number, level: Level): void {
     h.ix = h.iy = 0;
+    // Endgültig raus: laufen geht nicht mehr, die Burg ausbauen schon
+    if (h.out === 2) { follow(this, h, i, this.plan(0, level).filter((s) => !("b" in s)), () => null); return; }
     if (h.out) { this.taps[i] += h.think * [0, 1.5, 2.5, 3.5][level]; return; }
     const spot = this.home(h, i), danger = this.nearest(h.x, h.y), w = this.land.w, [gx, gy] = this.gate(spot);
     const inside = Math.hypot(h.x - spot.x, h.y - spot.y) < spot.r + 0.3;
@@ -232,7 +248,7 @@ export class Nashornalarm extends World {
   }
   /** Gefangene befreien, wenn es an der Suhle gerade ruhig ist */
   private saviour(h: Hero, i: number, level: Level, danger: number): boolean {
-    if (level < 2 || !this.heroes.some((o) => o.out) || (this.next < 9 && this.herd < this.herds) || this.nearest(...this.ring).d < 7 || danger < 6) { h.memo.save = 0; return false; }
+    if (this.dead || level < 2 || !this.heroes.some((o) => o.out) || (this.next < 9 && this.herd < this.herds) || this.nearest(...this.ring).d < 7 || danger < 6) { h.memo.save = 0; return false; }
     const others = this.heroes.some((o, j) => j !== i && o.memo.save === 1 && !o.out);
     if (!h.memo.save && (others || this.time < 30 || !this.own(i, "wall").length || Math.hypot(h.x - this.ring[0], h.y - this.ring[1]) > 30)) return false;
     h.memo.save = 1;
@@ -242,9 +258,16 @@ export class Nashornalarm extends World {
   private plan(gates: number, level: Level): Step[] {
     const all: Step[] = [
       { b: "wall", n: gates }, { b: "mine", n: 1 }, { b: "sling", n: 1 }, { b: "saw", n: 1 }, { b: "sling", n: 2 }, { up: "mine", to: 1 }, { up: "wall", to: 1 }, { up: "sling", to: 1 }, { b: "sling", n: 3 }, { b: "shop", n: 1 }, { up: "sling", to: 1 }, { b: "mud", n: 1 }, { b: "hut", n: 1 }, { up: "wall", to: 2 }, { up: "mine", to: 2 },
-      { b: "cata", n: 1 }, { tech: 0, to: 1 }, { tech: 1, to: 1 }, { up: "saw", to: 1 }, { up: "sling", to: 2 }, { up: "mine", to: 3 }, { up: "wall", to: 3 }, { up: "cata", to: 1 }, { b: "spear", n: 1 }, { tech: 0, to: 2 }, { tech: 2, to: 2 },
-      { up: "mud", to: 1 }, { up: "hut", to: 1 }, { up: "spear", to: 1 }, { b: "cata", n: 2 }, { tech: 1, to: 2 }, { up: "cata", to: 2 }, { up: "sling", to: 3 }, { up: "wall", to: 4 }, { up: "spear", to: 2 }, { tech: 0, to: 3 }, { up: "mud", to: 2 }, { up: "cata", to: 3 }, { tech: 1, to: 3 }, { b: "spear", n: 2 }, { up: "spear", to: 3 }, { up: "sling", to: 4 }, { up: "hut", to: 2 }, { tech: 0, to: 4 },
+      { b: "cata", n: 1 }, { tech: 0, to: 1 }, { tech: 1, to: 1 }, { up: "saw", to: 1 }, { up: "sling", to: 2 }, { path: "mine", as: [this.herds > 20 ? "deep" : "rush"] }, { up: "wall", to: 3 }, { up: "cata", to: 1 }, { b: "pitch", n: 1 }, { b: "spear", n: 1 }, { tech: 0, to: 2 }, { tech: 2, to: 2 }, { up: "shop", to: 1 },
+      { up: "mud", to: 1 }, { up: "hut", to: 1 }, { up: "spear", to: 1 }, { up: "pitch", to: 1 }, { path: "wall", as: ["fort", "barb"] }, { path: "sling", as: ["rapid", "shard"] }, { b: "drum", n: 1 }, { b: "bees", n: 1 }, { tech: 1, to: 2 }, { up: "cata", to: 2 }, { up: "spear", to: 2 }, { up: "shop", to: 2 }, { up: "saw", to: 2 }, { path: "saw", as: ["grove", "mill"] },
+      { tech: 0, to: 3 }, { up: "mud", to: 2 }, { up: "pitch", to: 2 }, { up: "bees", to: 2 }, { b: "gong", n: 1 }, { path: "cata", as: ["fire", "crush"] }, { path: "spear", as: ["harpoon", "volley"] }, { tech: 1, to: 3 }, { up: "hut", to: 2 }, { up: "drum", to: 2 }, { up: "gong", to: 2 },
+      { path: "mud", as: ["glue", "slide"] }, { path: "pitch", as: ["ember", "blaze"] }, { path: "bees", as: ["swarm", "hornet"] }, { path: "drum", as: ["war", "hunt"] }, { path: "gong", as: ["hush", "quake"] }, { b: "spear", n: 2 },
     ];
+    for (let n = 1; n < 5; n++) {
+      all.push(...["deep", "rush", "grove", "mill", "fort", "barb", "rapid", "shard", "fire", "crush", "harpoon", "volley", "ember", "blaze", "swarm", "hornet", "glue", "slide", "war", "hunt", "quake", "hush"].map((up) => ({ up, to: n })));
+      all.push({ tech: 0, to: 3 + n * 3 }, { tech: 1, to: 2 + n * 3 }, { tech: 2, to: 2 + n }, { up: "shop", to: Math.min(4, 2 + n) }, { up: "hut", to: Math.min(4, 2 + n) });
+    }
+    all.push({ tech: 0, to: 20 }, { tech: 1, to: 20 });
     return level === 1 ? all.filter((s) => !("tech" in s) && !("b" in s && s.b === "hut")).slice(0, 22) : all;
   }
   private site(_h: Hero, i: number, id: string, spot: { x: number; y: number; r: number; gates: number[]; inner: number[] }): [number, number] | null {
