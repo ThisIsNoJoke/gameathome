@@ -1,5 +1,6 @@
 // client/textures.ts — Farbmuster, im Browser erzeugt. Fester Zufall: auf jedem Tablet dieselben Körner.
 import { COLORS, ERASER, RAINBOW } from "../shared";
+import { paperTile } from "./brush";
 
 export const PAPER = "#fffdf7";
 const T = 192;
@@ -9,7 +10,7 @@ type Rgb = [number, number, number];
 const rgb = (hex: string): Rgb => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as Rgb;
 const mix = (a: Rgb, b: number, t: number) => `rgb(${a.map((v) => Math.round(v + (b - v) * t)).join()})`;
 function hue(step: number): Rgb {
-  const f = (k: number) => { const q = (k + step * 12 / RAINBOW_STEPS) % 12; return Math.round(255 * (0.55 - 0.43 * Math.max(-1, Math.min(q - 3, 9 - q, 1)))); };
+  const f = (k: number) => { const q = (k + step * 12 / RAINBOW_STEPS) % 12; return Math.round(255 * (0.56 - 0.28 * Math.max(-1, Math.min(q - 3, 9 - q, 1)))); };
   return [f(0), f(8), f(4)];
 }
 
@@ -76,8 +77,14 @@ export function tileFor(tex: number, color: number, step = 0): HTMLCanvasElement
   return t;
 }
 const patterns = new Map<string, CanvasPattern>();
+/** Unbemaltes Papier, auch für den Radierer */
+export function paperFill(g: CanvasRenderingContext2D): CanvasPattern {
+  let p = patterns.get("papier");
+  if (!p) patterns.set("papier", (p = g.createPattern(paperTile(PAPER), "repeat")!));
+  return p;
+}
 export function fillFor(g: CanvasRenderingContext2D, tex: number, color: number, step = 0): string | CanvasPattern {
-  if (tex === ERASER) return PAPER;
+  if (tex === ERASER) return paperFill(g);
   const key = `${tex}/${color}/${color === RAINBOW ? step : 0}`;
   let p = patterns.get(key);
   if (!p) patterns.set(key, (p = g.createPattern(tileFor(tex, color, step), "repeat")!));

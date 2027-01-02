@@ -1,0 +1,3 @@
+// client/play/list.ts — Bilder, die auf der großen Bühne spielen (Geschichten in diesem Ordner). Ohne Abhängigkeiten, damit auch paper.ts es kennen darf.
+import type { SheetId } from "../../shared";
+export const STAGED = new Set<SheetId>(["dino"]);

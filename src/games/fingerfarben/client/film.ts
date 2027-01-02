@@ -5,7 +5,7 @@ const VW = 960, VH = 720, BAR = 60;
 
 export type Film = { frame(): void; stop(): Promise<Blob | null>; name: string };
 /** layers: Ebenen des Blatts von unten nach oben. frame() direkt nach dem Zeichnen rufen, sonst ist die 3D-Ebene schon leer. */
-export function film(layers: () => HTMLCanvasElement[]): Film | null {
+export function film(layers: () => HTMLCanvasElement[], /** Ausschnitt der obersten Ebene */ crop?: () => [number, number, number, number], over?: HTMLCanvasElement): Film | null {
   const c = document.createElement("canvas"), g = c.getContext("2d")!;
   if (!("MediaRecorder" in window) || !c.captureStream) return null;
   c.width = VW; c.height = VH + BAR;
@@ -14,6 +14,8 @@ export function film(layers: () => HTMLCanvasElement[]): Film | null {
   const frame = () => {
     g.fillStyle = "#fffdf7"; g.fillRect(0, 0, VW, VH);
     for (const l of layers()) if (!l.hidden && l.width) g.drawImage(l, 0, 0, VW, VW * H / W);
+    const top = crop?.();
+    if (top && !over!.hidden) g.drawImage(over!, ...top, 0, 0, VW, VW * H / W);
     g.fillStyle = "#33454d"; g.fillRect(0, VH, VW, BAR);
     g.fillStyle = "#fff"; g.font = "600 28px system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
     g.fillText(`${say("Gemalt mit", "Painted with")} ${NAME}`, VW / 2, VH + BAR / 2);

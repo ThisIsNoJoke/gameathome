@@ -1,9 +1,10 @@
 // src/games/fingerfarben/client/main.ts — Malen mit allen Fingern, Verbindung und Werkzeuge
-import { COLORS, ERASER, FREE, H, RAINBOW, SHEETS, SHOWS, SIZES, TEXTURES, W, type ClientMsg, type ServerMsg, type SheetId, type Stroke } from "../shared";
+import { COLORS, ERASER, FINGER, FREE, H, RAINBOW, RETIRED, SHEETS, SHOWS, SIZES, TEXTURES, W, WATER, type ClientMsg, type ServerMsg, type SheetId, type Stroke } from "../shared";
 import type { Conn } from "../../types";
 import { Room } from "../room";
 import { length } from "./acts";
 import { Alive } from "./alive";
+import { swatch } from "./brush";
 import { film, type Film } from "./film";
 import { hold, lock, locked, unlock } from "./lock";
 import { outline, Paper } from "./paper";
@@ -15,7 +16,10 @@ import { PICTURES } from "./pictures";
 import { shop } from "./shop";
 import { NAME, say, sheetName, texture } from "./words";
 import * as sound from "./sound";
-import { tileFor } from "./textures";
+import { PAPER, tileFor } from "./textures";
+import { SCRIPTS } from "./play";
+import { STAGED } from "./play/list";
+import { Theater } from "./play/theater";
 
 /** Jeder Finger bekommt eine eigene Farbe */
 const MIXED = RAINBOW + 1;
@@ -32,6 +36,8 @@ const ICON = {
   wand: svg(`<path d="m4 20 10-10M12 8l4 4M17 2v4M15 4h4M20 10v4M18 12h4M8 3v3M6.500 4.500h3"/>`),
   inside: svg(`<path d="M7 9c2-2 2 7 4 5s1-8 3-7 1 9 3 7" stroke="#e5322d" stroke-width="3"/><circle cx="12" cy="12" r="9.500"/>`),
   across: svg(`<circle cx="12" cy="12" r="7"/><path d="M2 8c4-6 3 13 7 8s1-14 5-12 0 16 4 14 2-8 4-9" stroke="#e5322d" stroke-width="3"/>`),
+  water: `<svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c4 5 6.500 8 6.500 11.500a6.500 6.500 0 0 1-13 0C5.500 11 8 8 12 3z"/></svg>`,
+  finger: `<svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 21v-4.500l-2.600-4c-.9-1.500 1-2.800 2.200-1.500L8.500 13V4.800a1.800 1.800 0 0 1 3.600 0V10l5 1.200c1.300.3 2 1.200 1.800 2.500L18 21z"/></svg>`,
   eraser: svg(`<path d="m4 15 9-9a2 2 0 0 1 3 0l4 4a2 2 0 0 1 0 3l-7 7H8zM9 10l7 7M8 20h13"/>`),
 };
 const hand = (x: number, y: number, s: number, palm: string) => `<g transform="translate(${x} ${y}) scale(${s})">${[[22, 46, "#ff8a1f"], [38, 26, "#ffd21f"], [58, 21, "#9bd32c"], [76, 32, "#2f7de0"], [86, 60, "#f56bb0"]].map(([cx, cy, c]) => `<circle cx="${cx}" cy="${cy}" r="9" fill="${c}"/>`).join("")}<path d="M36 70c0-16 10-25 22-25s20 9 20 22-10 21-22 21-20-6-20-18z" fill="${palm}"/></g>`;
@@ -52,11 +58,12 @@ app.innerHTML = `
     <button data-lock class="tool" aria-label="${say("Für Erwachsene: gedrückt halten", "For grown-ups: press and hold")}">${ICON.lock}</button>
     <button data-sheets class="tool big" aria-label="${say("Bilder: neu anfangen oder weitermalen", "Pictures: start new or continue")}">${ICON.sheets}</button></nav>
   <main id="board"><div id="sheet"></div></main>
-  <nav id="kit" aria-label="${say("Muster und Pinsel", "Patterns and brushes")}">${TEXTURES.map((t, i) => `<button data-tex="${i}" aria-label="${texture(i, t)}"></button>`).join("")}
+  <nav id="kit" aria-label="${say("Muster und Pinsel", "Patterns and brushes")}"><i class="group paints"></i><button data-tex="${WATER}" class="p0" aria-label="${say("Wasserfarbe", "Watercolor")}"></button><button data-tex="${FINGER}" class="p1" aria-label="${say("Fingerfarbe", "Finger paint")}"></button>${TEXTURES.map((t, i) => RETIRED.includes(i) ? "" : `<button data-tex="${i}" aria-label="${texture(i, t)}"></button>`).join("")}
     <i class="group modes"></i><button data-free="0" class="tool m0" aria-label="${say("In den Formen malen", "Paint inside the shapes")}">${ICON.inside}</button><button data-free="1" class="tool m1" aria-label="${say("Frei über alles malen", "Paint anywhere")}">${ICON.across}</button><button data-tex="${ERASER}" class="tool m2" aria-label="${say("Radierer", "Eraser")}">${ICON.eraser}</button>
     <i class="group sizes"></i>${SIZES.map((_, i) => `<button data-size="${i}" class="tool s${i}" aria-label="${say("Pinsel", "Brush")} ${i + 1}"><i style="--s:${[18, 38, 66][i]}%"></i></button>`).join("")}
     <button data-play class="tool big" aria-label="${WAND}" aria-pressed="false">${ICON.wand}${ICON.stop}</button></nav>
   <div id="net" role="status" hidden>Keine Verbindung. Weitermalen geht trotzdem.</div>
+  <section id="stage" hidden><button id="home" hidden aria-label="${say("Zurück zu meinem Bild", "Back to my picture")}"><canvas width="240" height="180"></canvas><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.500 5 7.500 12l7 7"/></svg></button></section>
   <section id="picker" hidden></section>
   <section id="start" ${watch ? "hidden" : ""}><div><button id="solo"><svg viewBox="0 0 100 100" aria-hidden="true">${hand(0, 0, 1, "#e5322d")}</svg><b>Allein</b></button>
     <button id="team"><svg viewBox="0 0 100 100" aria-hidden="true">${hand(24, -4, 0.52, "#23964a")}${hand(-2, 44, 0.52, "#e5322d")}${hand(48, 44, 0.52, "#5b3fc4")}</svg><b>Zusammen</b></button></div>
@@ -70,16 +77,26 @@ const board = $("#board"), sheetBox = $("#sheet"), picker = $("#picker");
 const paper = new Paper();
 const alive = new Alive();
 sheetBox.append(...paper.layers, ...alive.layers);
+/** Manche Bilder spielen auf der großen Bühne, füllen den ganzen Schirm und bleiben offen */
+const theater = new Theater((id) => SCRIPTS[id]), stage = $("#stage"), home = $("#home");
+stage.prepend(theater.view);
+const staged = () => STAGED.has(paper.sheet);
+/** Läuft gerade etwas, hier oder dort? */
+const lives = () => alive.running || theater.running;
 
 // ---------- Werkzeuge ----------
 /** ink: Muster, zu dem es nach dem Radieren zurückgeht */
-let color = 0, tex = 0, ink = 0, size = 1, free = store.get("ff-free") === "1";
+let color = 6, tex = WATER, ink = WATER, size = 1, free = store.get("ff-free") === "1";
 const blank = () => !PICTURES[paper.sheet].areas.length;
 function tools(): void {
   for (const b of app.querySelectorAll<HTMLElement>("[data-color],[data-tex],[data-size],[data-free]")) {
     const d = b.dataset, on = d.color ? +d.color === color && tex !== ERASER : d.tex ? +d.tex === tex : d.free ? tex !== ERASER && (d.free === "1") === (free || blank()) : +d.size! === size;
     b.setAttribute("aria-pressed", String(on));
-    if (d.tex && +d.tex !== ERASER) {
+    if (d.tex && +d.tex > ERASER) {
+      const many = color === MIXED ? [0, 2, 6] : color, key = String(many);
+      // Echte Farbe zu malen dauert länger als eine Kachel: nur, wenn sich etwas geändert hat
+      if (d.shows !== key) { d.shows = key; b.innerHTML = +d.tex === WATER ? ICON.water : ICON.finger; b.prepend(swatch(+d.tex, many, PAPER)); }
+    } else if (d.tex && +d.tex !== ERASER) {
       const c = document.createElement("canvas"), g = c.getContext("2d")!;
       c.width = c.height = 96;
       // Vier Streifen: bei Regenbogen und bunten Fingern verschiedene Farben
@@ -171,9 +188,10 @@ function play(on: boolean, variant = 0): void {
     // Der Aufbau hält den Browser kurz an: erst die Ladeanzeige zeichnen lassen
     requestAnimationFrame(() => requestAnimationFrame(() => {
       if (turn !== show) return;
-      alive.start(paper.sheet, paper.picture(), variant);
-      $("[data-play]").setAttribute("aria-pressed", String(alive.running));
-      if (!alive.running) return ready();
+      if (staged()) curtainUp(); else alive.start(paper.sheet, paper.picture(), variant);
+      $("[data-play]").setAttribute("aria-pressed", String(lives()));
+      if (!lives()) return ready();
+      if (theater.running) { ready(); sound.magic(paper.sheet, false); door = window.setTimeout(() => { if (turn === show && theater.running && !camera) { exit(true); home.hidden = watch; } }, DOOR_MS); return; }
       hush(SHOWS[paper.sheet] ? STORY_MS : SHOW_MS);
       sound.magic(paper.sheet);
       door = window.setTimeout(() => { if (turn === show && alive.running && !camera) exit(true); }, DOOR_MS);
@@ -182,8 +200,9 @@ function play(on: boolean, variant = 0): void {
     return;
   }
   show++;
-  if (alive.running) { hush(BACK_MS); sound.home(); } else ready();
-  alive.stop();
+  if (lives()) { hush(BACK_MS); sound.home(); } else ready();
+  alive.stop(); theater.stop();
+  home.hidden = true; document.body.classList.remove("staged");
   $("[data-play]").setAttribute("aria-pressed", "false");
 }
 /** Neues Blatt aufgeschlagen: Figuren weg */
@@ -196,8 +215,21 @@ function fresh(): void {
   sound.quiet();
   show++;
   ready();
-  alive.clear();
+  alive.clear(); theater.clear();
+  home.hidden = true; document.body.classList.remove("staged");
   $("[data-play]").setAttribute("aria-pressed", "false");
+  // In Ruhe vorbereiten, was nach dem Zauberstab sofort da sein soll
+  clearTimeout(rehearse);
+  if (staged()) rehearse = window.setTimeout(() => { if (!theater.shown && staged()) theater.prepare(paper.sheet); }, 900);
+}
+let rehearse = 0;
+/** Vorhang auf: Das Blatt selbst wird zur Bühne. Auf dem Knopf zurück steht das eigene Bild. */
+function curtainUp(): void {
+  measure();
+  home.querySelector("canvas")!.getContext("2d")!.drawImage(paper.picture(), 0, 0, 240, 180);
+  stage.hidden = false;
+  theater.start(paper.sheet, paper.colors(), box);
+  document.body.classList.toggle("staged", theater.running);
 }
 
 // ---------- Erwachsene ----------
@@ -219,25 +251,28 @@ const parents = () => locked() ? gate({
 }, mode === "solo") : lock();
 /** Video fürs Teilen: Zauberstab an, die ganze Geschichte mitschneiden, dann das Teilen-Menü */
 let camera: Film | null = null;
+/** So viel von der Bühne kommt ins Video: der kleine Film und ein wenig Spielen */
+const STAGE_MS = 16_000;
 function record(): void {
   if (camera) return;
-  if (playing || alive.running) { send({ t: "play", on: false }); play(false); alive.clear(); }
+  if (playing || lives()) { send({ t: "play", on: false }); play(false); alive.clear(); theater.clear(); }
   send({ t: "play", on: true });
   const began = performance.now();
   // Der Aufbau der Figuren braucht einen Moment
   const wait = setInterval(() => {
-    if (!alive.running) {
+    if (!lives()) {
       if (performance.now() - began > WAIT_MS) { clearInterval(wait); note(say("Erst etwas malen, dann klappt das Video.", "Paint something first, then you can make a video.")); }
       return;
     }
     clearInterval(wait);
-    const c = camera = film(() => [...paper.layers, ...alive.layers]);
+    const c = camera = theater.running ? film(() => [...paper.layers], () => theater.crop(), theater.view) : film(() => [...paper.layers, ...alive.layers]);
     if (!c) return note(say("Auf diesem Gerät lässt sich leider kein Video aufnehmen.", "Sorry, this device can’t record a video."));
-    const long = length(paper.sheet, act) * 1000 + 600;
-    hush(long + 1000);
+    const long = theater.running ? STAGE_MS : length(paper.sheet, act) * 1000 + 600;
+    if (alive.running) hush(long + 1000);
     exit(false);
     setTimeout(async () => {
       camera = null;
+      if (theater.running) { exit(true); home.hidden = false; }
       const b = await c.stop();
       if (!b || !await native.share(b, c.name)) note(say("Das Video hat nicht geklappt. Bitte noch einmal versuchen.", "The video didn’t work. Please try again."));
     }, long);
@@ -475,6 +510,7 @@ if (!watch) {
   /** Darf hier jetzt gemalt werden? Tippen holt laufende Figuren zurück. */
   const may = (): boolean => {
     if (busy) return false;
+    if (theater.shown) return false; // dort spielen die Finger mit, zurück geht es nur über den Knopf
     if (alive.running) { send({ t: "play", on: false }); play(false); return false; }
     if (playing) send({ t: "play", on: false });
     measure();
@@ -507,7 +543,7 @@ if (!watch) {
       if (fingers.has(id)) further(id, [t]);
       else if (fresh?.has(t.identifier)) { if (!may()) return; begin(id, ...place(t)); }
       // Finger lag schon, als das Blatt wechselte oder die Animation lief: jetzt weitermalen lassen
-      else if (!busy && !playing && !alive.running) { measure(); begin(id, ...place(t)); }
+      else if (!busy && !playing && !lives() && !theater.shown) { measure(); begin(id, ...place(t)); }
     }
   };
   for (const kind of ["touchstart", "touchmove", "touchend", "touchcancel"] as const) board.addEventListener(kind, touch, { passive: false });
@@ -524,6 +560,26 @@ if (!watch) {
     further(e.pointerId, list.length ? list : [e]);
   });
   for (const kind of ["pointerup", "pointercancel", "lostpointercapture"] as const) board.addEventListener(kind, (e) => up(e.pointerId));
+  // Auf der Bühne: anfassen, tragen, loslassen
+  const reach = (e: TouchEvent) => {
+    if (home.contains(e.target as Node)) return;
+    if (e.cancelable) e.preventDefault();
+    const down = [...e.touches].filter((t) => stage.contains(t.target as Node));
+    for (const t of down) theater.move("f" + t.identifier, t.clientX, t.clientY);
+    theater.touches(new Set(down.map((t) => "f" + t.identifier)));
+    if (e.type === "touchstart") for (const t of e.changedTouches) theater.down("f" + t.identifier, t.clientX, t.clientY);
+  };
+  for (const kind of ["touchstart", "touchmove", "touchend", "touchcancel"] as const) stage.addEventListener(kind, reach, { passive: false });
+  stage.addEventListener("pointerdown", (e) => {
+    if (home.contains(e.target as Node)) return goHome();
+    if (e.pointerType === "touch" || e.button > 0) return;
+    try { stage.setPointerCapture(e.pointerId); } catch { /* schon wieder weg */ }
+    theater.down(e.pointerId, e.clientX, e.clientY);
+  });
+  stage.addEventListener("pointermove", (e) => { if (e.pointerType !== "touch") theater.move(e.pointerId, e.clientX, e.clientY); });
+  for (const kind of ["pointerup", "pointercancel"] as const) stage.addEventListener(kind, (e) => { if (e.pointerType !== "touch") theater.up(e.pointerId); });
+  const goHome = () => { if (leave && !send({ t: "play", on: false })) play(false); };
+  home.addEventListener("click", (e) => { if (e.detail === 0) goHome(); });
   // Zählen, was das Gerät wirklich meldet: Steht im Elternbereich, falls nur ein Finger malt
   for (const kind of ["touchstart", "touchmove"]) addEventListener(kind, (e) => counted((e as TouchEvent).touches.length), { passive: true });
   // Erst wenn kein Finger mehr liegt: Der Wechsel ins Vollbild würde laufende Striche abreißen
@@ -539,16 +595,21 @@ if (!watch) {
   addEventListener("pagehide", keep);
   $("#help").addEventListener("click", () => guide());
 }
+theater.onOpen = () => home.classList.add("wink");
 let last = 0;
 requestAnimationFrame(function frame(now) {
   for (const s of fingers.values()) paper.draw(s);
+  paper.tick();
   alive.frame(performance.now());
+  if (theater.shown) theater.frame(performance.now()); else if (!stage.hidden && !playing) stage.hidden = true;
   camera?.frame();
   if (now - last > 40) { last = now; flush(); }
   requestAnimationFrame(frame);
 });
 tools();
 fresh();
+// Nur zum Prüfen (README): Seite mit #probe öffnen, dann lässt sich die Bühne von außen Bild für Bild weiterdrehen
+if (location.hash === "#probe") Object.assign(window, { probe: { theater, paper, begun, send } });
 if (native.app) {
   // Direkt aufs Blatt: ohne Auswahl, ohne Server
   choose("solo");
