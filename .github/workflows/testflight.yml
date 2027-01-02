@@ -1,0 +1,112 @@
+# .github/workflows/testflight.yml: baut Fingerfarben für das iPad und lädt es auf Knopfdruck zu TestFlight hoch
+name: TestFlight
+
+on:
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: "Zu TestFlight hochladen (aus: nur probeweise bauen)"
+        type: boolean
+        default: true
+  # Bei Änderungen nur probeweise bauen, ohne Zugang zu Apple
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "src/games/fingerfarben/ios/**"
+      - ".github/workflows/testflight.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testflight-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # Ohne Signatur: So sieht der Code aus dem Repo den Apple-Schlüssel nie
+      - name: App bauen
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}.${{ github.run_attempt }}
+        run: |
+          xcodebuild -version
+          xcodebuild archive \
+            -project src/games/fingerfarben/ios/Fingerfarben.xcodeproj \
+            -scheme Fingerfarben \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -archivePath "$RUNNER_TEMP/Fingerfarben.xcarchive" \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Ergebnis prüfen
+        run: |
+          APP="$RUNNER_TEMP/Fingerfarben.xcarchive/Products/Applications/Fingerfarben.app"
+          for KEY in CFBundleIdentifier CFBundleShortVersionString CFBundleVersion; do
+            echo "$KEY: $(/usr/libexec/PlistBuddy -c "Print :$KEY" "$APP/Info.plist")"
+          done
+          # Das Spiel selbst muss im Paket liegen, sonst bleibt der Bildschirm leer
+          test -n "$(find "$APP" -name index.html)" && test -n "$(find "$APP" -name app.js)"
+
+      - name: Archiv packen
+        if: github.event_name == 'workflow_dispatch' && inputs.upload
+        run: tar -czf "$RUNNER_TEMP/archive.tgz" -C "$RUNNER_TEMP" Fingerfarben.xcarchive
+
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && inputs.upload
+        with:
+          name: archive
+          path: ${{ runner.temp }}/archive.tgz
+          retention-days: 1
+
+  upload:
+    needs: build
+    # Nur von Hand und nur aus main
+    if: github.event_name == 'workflow_dispatch' && inputs.upload && github.ref == 'refs/heads/main'
+    runs-on: macos-26
+    timeout-minutes: 30
+    environment: testflight
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: archive
+          path: ${{ runner.temp }}
+
+      - name: Signieren und hochladen
+        env:
+          APPLE_STORE_API_KEY: ${{ secrets.APPLE_STORE_API_KEY }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          APPLE_STORE_ISSUERID: ${{ secrets.APPLE_STORE_ISSUERID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          for NAME in APPLE_STORE_API_KEY ASC_KEY_ID APPLE_STORE_ISSUERID APPLE_TEAM_ID; do
+            if [ -z "${!NAME}" ]; then echo "::error::Secret $NAME fehlt im Environment testflight"; exit 1; fi
+          done
+          cd "$RUNNER_TEMP"
+          tar -xzf archive.tgz
+          KEY="$RUNNER_TEMP/asc_key.p8"
+          trap 'rm -f "$KEY"' EXIT
+          (umask 077; printf '%s\n' "$APPLE_STORE_API_KEY" > "$KEY")
+
+          plutil -create xml1 export.plist
+          plutil -insert method -string app-store-connect export.plist
+          plutil -insert destination -string upload export.plist
+          plutil -insert signingStyle -string automatic export.plist
+          plutil -insert teamID -string "$APPLE_TEAM_ID" export.plist
+          plutil -insert manageAppVersionAndBuildNumber -bool NO export.plist
+
+          xcodebuild -exportArchive \
+            -archivePath Fingerfarben.xcarchive \
+            -exportOptionsPlist export.plist \
+            -exportPath export \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$KEY" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$APPLE_STORE_ISSUERID"
