@@ -1,11 +1,12 @@
 // client/play/theater.ts — Die Bühne: Das gemalte Bild klappt auf, füllt den ganzen Schirm und bleibt zum Spielen offen
-import { AmbientLight, BufferAttribute, BufferGeometry, CanvasTexture, Color, DataTexture, DirectionalLight, DoubleSide, Float32BufferAttribute, Group, HemisphereLight, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshLambertMaterial, MirroredRepeatWrapping, type Object3D, BasicShadowMap, type Material, PerspectiveCamera, Plane, PlaneGeometry, Raycaster, Scene, ShaderChunk, SRGBColorSpace, type Texture, Vector2, Vector3, WebGLRenderer, WebGLRenderTarget } from "three";
+import { AmbientLight, BufferAttribute, BufferGeometry, CanvasTexture, Color, DataTexture, DirectionalLight, DoubleSide, Float32BufferAttribute, Group, HemisphereLight, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, MeshLambertMaterial, MirroredRepeatWrapping, type Object3D, BasicShadowMap, type Material, PerspectiveCamera, Plane, PlaneGeometry, Raycaster, Scene, ShaderChunk, SRGBColorSpace, type Texture, Vector2, Vector3, WebGLRenderer, WebGLRenderTarget } from "three";
 import { H, W, type SheetId } from "../../shared";
 import { PICTURES } from "../pictures";
 import { bounds, card, half, INK, inkSheet, ribbon, SHEET, shape, top, type Box, type P2 } from "./cut";
 import type { Act, Piece, Play, Script } from "./script";
 import { skin } from "./skin";
 import { Thing } from "./thing";
+import { Trail } from "./trail";
 
 // Weiche Schatten selbst gerechnet: Der Tiefenvergleich in der Grafikeinheit liefert nicht auf jedem Apple-Chip dasselbe
 ShaderChunk.shadowmap_pars_fragment = ShaderChunk.shadowmap_pars_fragment.replace(/float depth = textureLod\( shadowMap, shadowCoord\.xy, 0\.0 \)\.r;[\s\S]*?#endif/, `
@@ -177,6 +178,7 @@ export class Theater {
     };
     for (const wide of [true, false]) for (const extra of [false, true]) { show(this.tint(c, this.still, wide), wide && extra, !wide && extra); show(this.edge(c, wide), wide && extra, !wide && extra); }
     show(this.plain()); show(this.plain(), false, true);
+    for (const o of [new Mesh(new PlaneGeometry(40, 40), this.haze(new Color("#fff"))), ...[true, false].map((flat) => new Trail(flat, 1, new Color("#fff")).mesh)]) { o.frustumCulled = false; all.add(o); }
     this.scene.add(all);
     const gl = this.gl!;
     gl.compileAsync(this.scene, this.cam).catch(() => {}).then(() => { this.heat = "warm"; this.proved = false; });
@@ -293,7 +295,42 @@ export class Theater {
   glow(t: Thing, v: number): void { for (const o of t.g.children as Skin[]) if (o.isMesh) { const m = o.material; m.emissive.setScalar(v); } }
   /** Durchscheinend wie eine Seifenblase */
   sheer(t: Thing, v: number): void { for (const o of t.g.children as Skin[]) if (o.isMesh) Object.assign(o.material, { transparent: true, opacity: v, depthWrite: false }); }
-  /** Helligkeit der Bühne: 1 = Tag */
+  /** Dunkler als gemalt, für das Innere von etwas: 1 = wie gemalt */
+  shade(t: Thing, v: number): void { for (const [i, o] of (t.g.children as Skin[]).entries()) if (o.isMesh) o.material.color.setScalar(i % 2 ? v * 0.8 : v); }
+  /** Mit dieser Farbe ist das Teil in der Mitte ausgemalt */
+  color(name: string): Color {
+    const { image: m } = this.made!.cloth.get(name)!.map as unknown as { image: { data: Uint8Array; width: number; height: number } }, c = [0, 0, 0];
+    let n = 0;
+    for (let j = m.height * 0.3 | 0; j < m.height * 0.7; j += 3) for (let i = m.width * 0.3 | 0; i < m.width * 0.7; i += 3) { const k = (j * m.width + i) * 4; if (m.data[k + 3] < 200) continue; for (let q = 0; q < 3; q++) c[q] += m.data[k + q]; n++; }
+    return n ? new Color().setRGB(c[0] / n / 255, c[1] / n / 255, c[2] / n / 255, SRGBColorSpace) : new Color("#fff");
+  }
+  private soft: CanvasTexture | null = null;
+  /** Ein Lichtschein in der Farbe eines Teils, weich am Rand. r: Halbmesser in Blatteinheiten. Wie hell, sagt beam(). */
+  shine(from: string, r: number, on: Thing | null = null): Thing {
+    const t = new Thing("schein", [800, 600], "sky", 1, on, 0), c = this.color(from), h = { h: 0, s: 0, l: 0 };
+    c.getHSL(h); c.setHSL(h.h, min(1, h.s * 1.25), mix(h.l, 0.72, 0.5));
+    const m = new Mesh(new PlaneGeometry(r * 2, r * 2), this.haze(c));
+    m.userData.thing = t; t.g.add(m); t.ghost = true; t.reach = r; if (!on) { this.world.add(t.g); t.s = this.made!.script.scale; }
+    this.extra.push(m);
+    this.things.push(t);
+    return t;
+  }
+  private haze(color: Color): MeshBasicMaterial {
+    if (!this.soft) {
+      const g = document.createElement("canvas").getContext("2d")!, q = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+      g.canvas.width = g.canvas.height = 128;
+      for (const [at, a] of [[0, 1], [0.35, 0.85], [0.6, 0.42], [0.8, 0.13], [1, 0]]) q.addColorStop(at, `rgba(255,255,255,${a})`);
+      g.fillStyle = q; g.fillRect(0, 0, 128, 128);
+      this.soft = new CanvasTexture(g.canvas); this.soft.colorSpace = SRGBColorSpace;
+    }
+    return new MeshBasicMaterial({ map: this.soft, color, transparent: true, depthWrite: false, opacity: 0 });
+  }
+  beam(t: Thing, v: number): void { const m = (t.g.children[0] as Mesh).material as MeshBasicMaterial; m.opacity = v; t.g.children[0].visible = v > 0.01; }
+  /** Eine Spur in der Farbe eines Teils. dark: dunkler als gemalt. */
+  trail(from: string, flat: boolean, life: number, dark = 1, solid = 0.9): Trail { const q = new Trail(flat, life, this.color(from).multiplyScalar(dark), solid); this.world.add(q.mesh); this.extra.push(q.mesh); return q; }
+  /** Was keine ausgeschnittene Form ist und beim Aufräumen ganz weg muss */
+  private readonly extra: Mesh<BufferGeometry, Material>[] = [];
+  /** Helligkeit der Bühne: 1 = Tag, darunter Nacht */
   day = 1; private sunny = 1;
 
   private scenery(): void {
@@ -357,6 +394,8 @@ export class Theater {
     this.world.traverse((o) => { const m = o as Skin; if (m.isMesh) this.spare.push(m.material); });
     for (const t of this.things) t.g.traverse((o) => { const m = o as Skin; if (m.isMesh && !this.spare.includes(m.material)) this.spare.push(m.material); });
     for (const m of [this.land.sky, this.land.floor, this.land.lip]) m?.geometry.dispose();
+    for (const m of this.extra) m.geometry.dispose();
+    this.extra.length = 0;
     this.world.clear(); this.things.length = 0; this.land = {};
     this.play = this.act = null; this.began = this.shut = 0;
     this.view.hidden = true;
@@ -434,7 +473,7 @@ export class Theater {
       } else { floor.position.set(0, GROUND, z0); floor.scale.z = max(1, z1 - z0); }
       land.lip.position.set(0, GROUND - 450, z1);
     }
-    this.flat.intensity = PI * (1 - f); this.sunny += (this.day - this.sunny) * min(1, dt * 3); this.air.intensity = 1.95 * f * mix(0.5, 1, this.sunny); this.key.intensity = 2.25 * f * this.sunny; this.key.shadow.intensity = 0.95 * f;
+    this.flat.intensity = PI * (1 - f); this.sunny += (this.day - this.sunny) * min(1, dt * 3); this.air.intensity = 1.95 * f * max(0.12, mix(0.5, 1, this.sunny)); this.key.intensity = 2.25 * f * max(0, this.sunny); this.key.shadow.intensity = 0.95 * f;
     // Die Kamera geht ein wenig mit, daran sieht man die Tiefe
     const lead = this.play?.lead.root;
     this.panX += ((lead ? lim(lead.x * 0.16, -130, 130) : 0) - this.panX) * min(1, dt * 4);
@@ -562,7 +601,7 @@ export class Theater {
   /** Was liegt unter diesem Punkt? Kleine Finger treffen nicht genau, darum zählt auch knapp daneben. */
   private hit(px: number, py: number, not?: Thing, loose = true): Thing | null {
     this.at(px, py, 0);
-    const list: Object3D[] = this.things.filter((t) => !t.parent && t !== not && !t.hidden).map((t) => t.g);
+    const list: Object3D[] = this.things.filter((t) => !t.parent && t !== not && !t.hidden && (!t.ghost || t.grab)).map((t) => t.g);
     for (const h of this.ray.intersectObjects(list, true)) { let t: Thing | null = h.object.userData.thing ?? null; if (!t || t === not) continue; while (t && !t.grab) t = t.parent; if (t) return t; }
     if (!loose) return null;
     let best: Thing | null = null, near = 85;
@@ -572,6 +611,8 @@ export class Theater {
   private on(t: Thing): [number, number] { const v = this.middle(t).project(this.cam); return [(v.x + 1) / 2 * (this.view.clientWidth || innerWidth), (1 - v.y) / 2 * (this.view.clientHeight || innerHeight)]; }
   private middle(t: Thing): Vector3 { const m = t.g.children.find((o) => (o as Mesh).isMesh) as Skin | undefined; if (!m) return t.g.getWorldPosition(new Vector3()); if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere(); return m.localToWorld(m.geometry.boundingSphere!.center.clone()); }
   private readonly held = new Map<number | string, Thing>();
+  /** Welches Teil der Finger zuletzt genau getroffen hat, auch wenn er die ganze Figur hält */
+  touched: Thing | null = null;
   /** Gegriffen, während die Bühne noch aufgeht: Gemeint ist, was in diesem Moment unter dem Finger lag */
   private readonly early = new Map<number | string, { x: number; y: number; t: Thing | null }>();
   down(id: number | string, px: number, py: number, meant?: Thing | null): void {
@@ -580,6 +621,7 @@ export class Theater {
     if (this.f < 0.9) { this.early.set(id, { x: px, y: py, t: this.hit(px, py) }); return; }
     this.quiet = 0;
     const t = meant === undefined ? this.hit(px, py) : meant;
+    this.touched = t;
     if (!t) { this.finger = { id, px, py, since: 0 }; return; }
     if (t.handle) { if (!this.pull && !t.root.grip) { this.pull = { id, px, py, t }; this.play!.taken?.(t); } return; }
     if (t.grip) return;
@@ -611,6 +653,8 @@ export class Theater {
   /** Befreit sich selbst aus der Hand */
   slip(t: Thing): void { for (const [id, q] of this.held) if (q === t) { this.held.delete(id); t.grip = null; t.stretch = 0; } }
   touches(ids: Set<number | string>): void { if (this.finger && typeof this.finger.id === "string" && !ids.has(this.finger.id)) this.finger = null; if (this.pull && typeof this.pull.id === "string" && !ids.has(this.pull.id)) this.up(this.pull.id); for (const id of [...this.held.keys()]) if (typeof id === "string" && !ids.has(id)) this.up(id); }
+  /** In eine andere Tiefe schieben, ohne dass es auf dem Schirm wandert */
+  slide(t: Thing, z: number): void { const o = this.cam.position, k = (o.z - z) / (o.z - t.z); t.x = o.x + (t.x - o.x) * k; t.y = o.y + (t.y + t.lift - o.y) * k; t.z = z; t.lift = 0; }
   /** Worauf liegt das Ding gerade, vom Betrachter aus? */
   under(t: Thing): Thing | null { const [x, y] = this.on(t); return this.hit(x, y, t, false); }
 

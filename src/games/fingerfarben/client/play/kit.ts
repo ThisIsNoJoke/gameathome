@@ -68,4 +68,29 @@ export function* windUp(st: Theater, t: Thing, pull: number, home: number): Act 
 }
 /** Steht auf dem Boden */
 export const stand = (t: Thing, x: number, z = 0): void => { t.x = x; t.y = GROUND + t.rest * t.s; t.z = z; };
+/** Ein Platz auf der Bühne */
+export type Spot = { x: number; y: number; z: number; s: number };
+/** Im Bogen zu einem Platz und dabei in die passende Größe. Wer unterwegs zugreift, hält es auf. */
+export function* toss(st: Theater, t: Thing, to: () => Spot, secs: number, h: number, spin = 0): Act {
+  const s = t.s;
+  yield* st.all(st.fly(t, to, secs, h, spin), (function* (): Act { for (let a = 0; a < secs && !t.grip; a += st.dt) { t.s = mix(s, to().s, ease(a / secs)); yield; } if (!t.grip) t.s = to().s; })());
+}
+/** Sonne oder Wolke weit vorn, in Reichweite der Figur. side: wo auf dem Schirm (-1 bis 1), up: wie weit unter dem oberen Rand. */
+export function hang(st: Theater, t: Thing, side: number, s: number, up = 190, z = -170): Spot {
+  const home = { x: st.half(z) * side, y: st.ceiling(z) - up, z, s };
+  Object.assign(t, home); t.grab = true;
+  return home;
+}
+/** Kommt nach vorn in Reichweite, solange ein Finger es hält, und wird wieder so groß wie an seinem Platz */
+export const heldNear = (st: Theater, t: Thing, home: Spot, front = home.z): void => { if (t.grip) { const k = min(1, st.dt * 9); t.z = mix(t.z, front, k); t.s = mix(t.s, home.s, k); } };
+/** Ein Wagen mit Rädern, schaut nach rechts */
+export function vehicle(st: Theater, name: string, tires: string[], radius: number, reach: number, x = 0, z = 0) {
+  const car = st.get(name), list = tires.map((n) => st.get(n)), roll = wheels(car, list, radius);
+  car.grab = true; car.faces = 1; car.reach = reach; car.bounce = 0.15;
+  stand(car, x, z);
+  /** So weit darf er nach links und rechts, ohne aus dem Bild zu fahren */
+  return { car, tires: list, roll, edge: () => max(40, st.half(car.z) - reach * car.s) };
+}
+/** Atmen und leises Wiegen am Himmel */
+export const bob = (st: Theater, t: Thing, home: Spot, n: number): void => { if (!t.grip && t.mode === "rest") t.y = home.y + sin(st.t * 1.3 + n) * 7; };
 export { ease, GROUND, lim, mix };
