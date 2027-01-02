@@ -32,6 +32,7 @@ Mit einer kostenlosen Apple-ID läuft die App sieben Tage, dann neu installieren
 - **Was gratis ist und was verkauft wird:** `FREE_SHEETS`, `WEEKLY`, `PACKS` und `SELL` in `../packs.ts`. Der Preis steht nur in App Store Connect (zum Testen in `Fingerfarben.storekit`), die App zeigt ihn an, wie Apple ihn liefert.
 - **Weg zum Kauf:** verschlossene Bilder unter den freien im Bilderbuch → „Für Erwachsene“ → Rechenaufgabe → Preis → Apples Kaufbestätigung. Vor der Rechenaufgabe steht kein Preis und kein Wort vom Kaufen: Apple verlangt Käufe in Kinder-Apps hinter einer Aufgabe für Erwachsene (Richtlinie 1.3), und Kinder direkt zum Kauf aufzufordern oder ihre Eltern überreden zu lassen ist in der EU verboten.
 - **Bild der Woche:** jeden Montag ist das nächste verschlossene Bild gratis (`WEEKLY`, reihum aus jedem Paket), erkennbar am Stern. Es gilt die Uhr des iPads, es braucht kein Internet.
+- **„Alle 38 Bilder“** (`fingerfarben.alle38`) enthält genau die sechs Pakete vom Start (`IN_ALL`), keine künftigen. Ein neues Paket ist ein neuer Kauf.
 - Schon gemalte Bilder bleiben immer offen, auch wenn das Motiv inzwischen verschlossen ist.
 - Der letzte Stand der Käufe liegt in `kaeufe.json` in der App, damit sie ohne Warten startet. StoreKit prüft ihn gleich danach.
 - **Testen:** aus Xcode gestartet, sind Käufe gespielt. Zurücksetzen: Debug → StoreKit → Manage Transactions. Vom Home-Bildschirm gestartet, gibt es ohne App Store Connect keine Preise. Ohne iPad: `bun run src/games/fingerfarben/offline.ts ziel.html --shop`.

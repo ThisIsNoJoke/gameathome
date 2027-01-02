@@ -3,12 +3,14 @@ import { SHEETS, type SheetId } from "./shared";
 
 /** Gratis. Bilder hier eintragen oder streichen genügt: Was fehlt, ist automatisch verschlossen und wird verkauft. */
 export const FREE_SHEETS: SheetId[] = ["leer", "leer-2", "bagger", "dino", "katze", "rakete", "schmetterling"];
-/** "pakete": kleine Themenpakete und alles zusammen. "alles": nur der eine Kauf für alle Bilder. */
+/** "pakete": kleine Themenpakete und alle 38 Bilder zusammen. "alles": nur der eine Kauf für alle 38. */
 export const SELL = "pakete" as "alles" | "pakete";
 
 const ID = "fingerfarben.";
 /** Diese Kennungen müssen genauso in App Store Connect stehen */
-export const ALL = `${ID}alles`;
+export const ALL = `${ID}alle38`;
+/** Kein Kauf: Fassungen ohne Shop öffnen damit jedes Bild, auch künftige */
+export const OPEN = "*";
 export type Pack = { id: string; name: string; en: string; sheets: SheetId[] };
 /** Jedes Bild steckt in genau einem Paket, auch die freien: So lässt sich oben umsortieren, ohne hier etwas anzufassen */
 export const PACKS: Pack[] = [
@@ -20,11 +22,14 @@ export const PACKS: Pack[] = [
   { id: `${ID}bunt`, name: "Bunte Welt", en: "Colorful World", sheets: ["roboter", "haus", "blume", "eis", "schneemann", "formen"] },
 ];
 
+/** Was „Alle 38 Bilder“ enthält: die Pakete vom Start. Spätere Pakete gehören nicht dazu und kommen hier NICHT hinein, so ist es verkauft. */
+export const IN_ALL = ["baustelle", "einsatz", "flitzer", "reise", "tiere", "bunt"].map((p) => ID + p);
+
 /** Bilder, die mit diesen Käufen offen sind, in der Reihenfolge des Bilderbuchs */
 export function openSheets(owned: Iterable<string>): SheetId[] {
   const have = new Set(owned), open = new Set<SheetId>(FREE_SHEETS);
-  if (have.has(ALL)) return [...SHEETS];
-  for (const p of PACKS) if (have.has(p.id)) for (const s of p.sheets) open.add(s);
+  if (have.has(OPEN)) return [...SHEETS];
+  for (const p of PACKS) if (have.has(p.id) || (have.has(ALL) && IN_ALL.includes(p.id))) for (const s of p.sheets) open.add(s);
   return SHEETS.filter((s) => open.has(s));
 }
 /** Der Rest */

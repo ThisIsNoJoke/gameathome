@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { ALL, closedSheets, FREE_SHEETS, gain, openSheets, PACKS, WEEKLY, weekly } from "../src/games/fingerfarben/packs";
+import { ALL, closedSheets, FREE_SHEETS, gain, IN_ALL, OPEN, openSheets, PACKS, WEEKLY, weekly } from "../src/games/fingerfarben/packs";
 import { STAGED } from "../src/games/fingerfarben/client/play/list";
 import { SHEETS } from "../src/games/fingerfarben/shared";
 
@@ -17,6 +17,13 @@ test("Käufe schalten genau ihr Paket frei, Alles schaltet alles frei", () => {
   expect(openSheets([ALL])).toEqual([...SHEETS]);
   expect(closedSheets([ALL])).toEqual([]);
   expect(openSheets(["unbekannt"])).toHaveLength(free);
+});
+test("Alle 38 Bilder sind genau 38, künftige Pakete gehören nicht dazu", () => {
+  expect(PACKS.filter((p) => IN_ALL.includes(p.id)).flatMap((p) => p.sheets)).toHaveLength(38);
+  PACKS.push({ id: "fingerfarben.neu", name: "Neu", en: "New", sheets: ["neu" as never] });
+  (SHEETS as unknown as string[]).push("neu");
+  try { expect(closedSheets([ALL])).toEqual(["neu" as never]); expect(closedSheets([OPEN])).toEqual([]); }
+  finally { PACKS.pop(); (SHEETS as unknown as string[]).pop(); }
 });
 test("Bild der Woche: wechselt montags, war vorher verschlossen und hat eine neue Geschichte", () => {
   for (const s of WEEKLY) { expect(FREE_SHEETS).not.toContain(s); expect(STAGED.has(s)).toBe(true); }

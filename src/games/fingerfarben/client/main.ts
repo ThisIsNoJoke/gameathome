@@ -11,7 +11,7 @@ import { outline, Paper } from "./paper";
 import { lines } from "./play/cut";
 import * as native from "./native";
 import { Album, strokesOf, type Art } from "./album";
-import { ALL, closedSheets, openSheets, weekly } from "../packs";
+import { closedSheets, OPEN, openSheets, weekly } from "../packs";
 import { adults, counted, gate, guide, note } from "./parents";
 import { PICTURES } from "./pictures";
 import { shop } from "./shop";
@@ -49,7 +49,7 @@ if (!q.has("pid") && !q.has("partyPid")) store.set("ff-pid", own);
 const pid = watch ? "tv" + random(10) : own;
 
 /** Ohne Kauf-Code (Schalter SHOP aus) sind in der App alle Bilder offen */
-const owned = (): string[] => shop ? native.ownedPacks() : [ALL];
+const owned = (): string[] => shop ? native.ownedPacks() : [OPEN];
 const WAND = say("Lebendig machen", "Bring it to life");
 const app = document.createElement("div");
 app.id = "app";

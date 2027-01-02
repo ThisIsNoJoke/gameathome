@@ -1,6 +1,6 @@
 // client/shop.ts — Bilderpakete kaufen. Nur aus dem Bereich für Erwachsene erreichbar, also immer hinter der Rechenaufgabe.
 import { H, W, type SheetId } from "../shared";
-import { ALL, closedSheets, gain, PACKS, SELL } from "../packs";
+import { ALL, gain, IN_ALL, openSheets, PACKS, SELL } from "../packs";
 import { buy, offers, onOwned, ownedPacks, restore, type Offer } from "./native";
 import { closeDialog, dialog } from "./parents";
 import { outline } from "./paper";
@@ -14,9 +14,9 @@ function thumb(id: SheetId): HTMLCanvasElement {
 
 /** null gibt es nur in shop-off.ts */
 export const shop: (() => Promise<void>) | null = async () => {
-  const packs = SELL === "pakete" ? PACKS : [], more = closedSheets([]);
+  const packs = SELL === "pakete" ? PACKS : [], whole = PACKS.filter((p) => IN_ALL.includes(p.id)), more = whole.flatMap(gain), count = whole.reduce((n, p) => n + p.sheets.length, 0);
   const d = dialog(`<h2>${say("Mehr Bilder", "More pictures")}</h2><p>${say("Einmal zahlen, für immer behalten. Kein Abo.", "Pay once, keep them forever. No subscription.")}</p>
-    <article class="whole" data-pack="${ALL}"><div class="thumbs"></div><b>${say("Alle Bilder", "All pictures")}</b><small>${packs.length ? say(`Alle ${more.length} verschlossenen Bilder, jedes Paket ist dabei`, `All ${more.length} closed pictures, every pack included`) : say(`${more.length} weitere Bilder zum Ausmalen`, `${more.length} more pictures to paint`)}</small><button data-buy="${ALL}" disabled>…</button></article>
+    <article class="whole" data-pack="${ALL}"><div class="thumbs"></div><b>${say(`Alle ${count} Bilder`, `All ${count} pictures`)}</b><small>${packs.length ? say(`Die ${more.length} verschlossenen Bilder aus diesen ${whole.length} Paketen`, `The ${more.length} closed pictures from these ${whole.length} packs`) : say(`${more.length} weitere Bilder zum Ausmalen`, `${more.length} more pictures to paint`)}</small><button data-buy="${ALL}" disabled>…</button></article>
     ${packs.length ? `<h3>${say("Oder ein kleines Paket", "Or a small pack")}</h3><div class="packs">` : ""}${packs.map((p) => `<article data-pack="${p.id}"><div class="thumbs"></div><b>${say(p.name, p.en)}</b><small>${gain(p).length} ${say("Bilder", "pictures")}</small><button data-buy="${p.id}" disabled>…</button></article>`).join("")}${packs.length ? "</div>" : ""}
     <p class="state" role="status"></p>
     <button data-restore>${say("Käufe wiederherstellen", "Restore purchases")}</button><button class="main" data-close>${say("Zurück zum Malen", "Back to painting")}</button>`, 180);
@@ -28,7 +28,7 @@ export const shop: (() => Promise<void>) | null = async () => {
   const draw = () => {
     const have = ownedPacks();
     for (const b of d.querySelectorAll<HTMLButtonElement>("[data-buy]")) {
-      const id = b.dataset.buy!, mine = have.includes(id) || !closedSheets(have).length; // auch wer alle Pakete einzeln hat, braucht „Alles“ nicht mehr
+      const id = b.dataset.buy!, open = openSheets(have), mine = have.includes(id) || (id === ALL ? more : gain(PACKS.find((p) => p.id === id)!)).every((s) => open.includes(s)); // auch wer alle Pakete einzeln hat, braucht „Alle 38“ nicht mehr
       const price = list.find((o) => o.id === id)?.price;
       b.textContent = mine ? say("Gekauft", "Purchased") : price ?? "–";
       b.disabled = mine || !price || working;

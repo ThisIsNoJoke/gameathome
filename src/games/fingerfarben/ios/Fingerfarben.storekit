@@ -99,12 +99,12 @@
       "localizations": [
         {
           "description": "Mehr Ausmalbilder",
-          "displayName": "Alle Bilder",
+          "displayName": "Alle 38 Bilder",
           "locale": "de"
         }
       ],
-      "productID": "fingerfarben.alles",
-      "referenceName": "Alle Bilder",
+      "productID": "fingerfarben.alle38",
+      "referenceName": "Alle 38 Bilder",
       "type": "NonConsumable"
     }
   ],

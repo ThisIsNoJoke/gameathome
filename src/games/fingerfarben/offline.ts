@@ -1,7 +1,7 @@
 // offline.ts — Eine einzige HTML-Datei zum Mitnehmen, ohne Server und ohne Internet: bun run src/games/fingerfarben/offline.ts ziel.html [--shop]
 // --shop: Vorführung mit verschlossenen Bildern und einem Kauf, der nur gespielt ist
 import { resolve } from "node:path";
-import { ALL, PACKS } from "./packs";
+import { ALL, OPEN, PACKS } from "./packs";
 const here = import.meta.dir, DEMO = process.argv.includes("--shop"), target = process.argv.slice(2).find((a) => !a.startsWith("--")) ?? "Fingerfarben.html";
 const out = await Bun.build({ entrypoints: [`${here}/client/main.ts`], target: "browser", format: "iife", minify: true, plugins: DEMO ? [] : [{ name: "ohne-shop", setup(b) { b.onResolve({ filter: /^\.\/shop$/ }, () => ({ path: resolve(here, "client/shop-off.ts") })); } }] });
 if (!out.success) { console.error(out.logs.join("\n")); process.exit(1); }
@@ -28,7 +28,7 @@ const DEMO_SHOP = `
 const bridge = `(() => {
   const KEY = "ff-offline${DEMO ? "-shop" : ""}";
   try { window.ffSaved = localStorage.getItem(KEY) || ""; } catch {}
-  window.ffOwned = ${DEMO ? `(() => { try { return JSON.parse(localStorage.getItem(KEY + "-owned") || "[]"); } catch { return []; } })()` : JSON.stringify([ALL])};
+  window.ffOwned = ${DEMO ? `(() => { try { return JSON.parse(localStorage.getItem(KEY + "-owned") || "[]"); } catch { return []; } })()` : JSON.stringify([OPEN])};
   window.ffKeep = (text) => { try { localStorage.setItem(KEY, text); return true; } catch { return false; } };
   window.ffPort = { async postMessage(m) {
     if (m.do === "share") {
