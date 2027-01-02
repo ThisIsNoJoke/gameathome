@@ -81,19 +81,19 @@ jobs:
 
       - name: Signieren und hochladen
         env:
-          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          APPLE_STORE_API_KEY: ${{ secrets.APPLE_STORE_API_KEY }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
-          for NAME in ASC_KEY_P8 ASC_KEY_ID ASC_ISSUER_ID APPLE_TEAM_ID; do
+          for NAME in APPLE_STORE_API_KEY ASC_KEY_ID ASC_ISSUER_ID APPLE_TEAM_ID; do
             if [ -z "${!NAME}" ]; then echo "::error::Secret $NAME fehlt im Environment testflight"; exit 1; fi
           done
           cd "$RUNNER_TEMP"
           tar -xzf archive.tgz
           KEY="$RUNNER_TEMP/asc_key.p8"
           trap 'rm -f "$KEY"' EXIT
-          (umask 077; printf '%s\n' "$ASC_KEY_P8" > "$KEY")
+          (umask 077; printf '%s\n' "$APPLE_STORE_API_KEY" > "$KEY")
 
           plutil -create xml1 export.plist
           plutil -insert method -string app-store-connect export.plist
