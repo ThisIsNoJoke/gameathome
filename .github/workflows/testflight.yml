@@ -40,7 +40,7 @@ jobs:
           xcodebuild archive \
             -project src/games/fingerfarben/ios/Fingerfarben.xcodeproj \
             -scheme Fingerfarben \
-            -configuration Release \
+            -configuration Debug \
             -destination "generic/platform=iOS" \
             -archivePath "$RUNNER_TEMP/Fingerfarben.xcarchive" \
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
