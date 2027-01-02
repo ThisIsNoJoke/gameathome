@@ -66,4 +66,8 @@ test("Himmel wird mit dem eigenen Muster zu Ende gemalt, fast leere Blätter ble
   const empty = make((x, y) => x < 200 && y < 200);
   expect(empty(700, 500)).toEqual(paper);
   expect(empty(400, 400)).toEqual(paper);
+  // Ein Strich läuft am Loch vorbei und hinein: Dahinter kommt Papier, kein abgeschnittenes Stück davon
+  const line = make((x, y) => x > 60 && x < 340 && y > 380 && y < 420);
+  expect(line(200, 400)).toEqual(tone(200, 400));
+  for (let x = 320; x < 480; x += 8) for (let y = 320; y < 480; y += 8) expect(line(x, y)).toEqual(paper);
 });

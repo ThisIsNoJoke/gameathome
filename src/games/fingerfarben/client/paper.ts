@@ -88,6 +88,8 @@ export class Paper {
   private twin: { p: Paper; ids: string[] } | null = null;
   /** In Ruhe die Zwischenstände nachmalen, damit auch das Zurücknehmen nicht warten lässt. false: nichts zu tun. */
   rework(ms: number): boolean {
+    // Auch der erste Strich auf einem Blatt soll nicht warten: das Blatt als Zahlen und der Hintergrund liegen schon bereit
+    if (this.calm && (!this.dry || this.areas.length && !this.stencils.has(-1))) { this.sync(); this.stencil(-1); return true; }
     if (!this.thin) return false;
     if (!this.twin) { const list = this.strokes.slice(0, this.thin), p = new Paper(true); p.open(this.sheet, list.slice(), true); p.hold = false; this.twin = { p, ids: list.map((s) => s.id) }; return true; }
     const { p, ids } = this.twin;
