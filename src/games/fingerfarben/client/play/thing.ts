@@ -47,6 +47,8 @@ export class Thing {
   /** Linien zittern bis zu diesem Zeitpunkt */
   lively = 0;
   hidden = false;
+  /** Kein Stück vom Blatt: gibt es nur auf der Bühne */
+  ghost = false;
   /** Ragt so weit nach links und rechts (Blatteinheiten), für den Bildrand */
   reach = 100;
   readonly wob: IUniform<Vector3>[] = [];
@@ -76,7 +78,7 @@ export class Thing {
     o.position.set(m(at.x, this.x), m(at.y, this.y + this.lift), m(at.z, this.z));
     o.rotation.set(0, this.ry * f, this.r * f * (this.parent ? 1 : Math.cos(this.ry)));
     o.scale.set(s * (1 + q * 0.6) * m(1, this.wx), s * (1 - q) * m(1, this.wy), s * m(1, this.thin) * (this.parent ? 1 : Math.max(0.012, f)));
-    o.visible = !this.hidden || f < 0.5;
+    o.visible = this.ghost ? !this.hidden && f > 0.5 : !this.hidden || f < 0.5;
     const moved = Math.abs(this.x - this.px) + Math.abs(this.y + this.lift - this.py) + Math.abs(this.r - this.pr) * 120;
     if (moved > 25 * dt) this.lively = now + 0.25;
     this.px = this.x; this.py = this.y + this.lift; this.pr = this.r;

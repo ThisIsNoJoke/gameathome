@@ -4,7 +4,7 @@ import { SHEETS, type SheetId } from "./shared";
 /** Gratis. Bilder hier eintragen oder streichen genügt: Was fehlt, ist automatisch verschlossen und wird verkauft. */
 export const FREE_SHEETS: SheetId[] = ["leer", "leer-2", "bagger", "dino", "katze", "rakete", "schmetterling"];
 /** Bild der Woche: Jeden Montag ist das nächste hieraus gratis, danach geht es von vorn los. Nur Bilder mit neuer Geschichte (client/play/list.ts). */
-export const WEEKLY: SheetId[] = ["feuerwehr", "fisch", "rennwagen", "eis", "auto"];
+export const WEEKLY: SheetId[] = ["feuerwehr", "fisch", "polizei", "eis", "rennwagen", "traktor", "auto", "hubschrauber", "krankenwagen", "muellauto"];
 /** "pakete": kleine Themenpakete und alles zusammen. "alles": nur der eine Kauf für alle Bilder. */
 export const SELL = "pakete" as "alles" | "pakete";
 
