@@ -1,6 +1,6 @@
 // client/play/pinguin.ts — Der Hut läuft weg: Darunter friert ein Fisch, und der darf ihn behalten
 import * as sound from "../sound";
-import { GROUND, hang, Jobs, lim, mix, Sky, sunPieces, toss, twirl } from "./kit";
+import { GROUND, hang, Jobs, lim, mix, Sky, sunPieces, toss, twirl, once } from "./kit";
 import type { Act, Script } from "./script";
 import type { Theater } from "./theater";
 import type { Thing } from "./thing";
@@ -115,7 +115,7 @@ export const pinguin: Script = {
         if (still > 3.5) { still = 0; return fetch(); }
         return null;
       },
-      *idle() { if (hat.parent === fish && cover === 0) yield* together(); else { yield* waddle(() => (pen.x > 0 ? -1 : 1) * edge() * 0.35); } },
+      *idle() { if (hat.parent === fish && cover === 0) yield* together(); else { yield* waddle(once((pen.x > 0 ? -1 : 1) * edge() * 0.35)); } },
       taken(t) { if (t === hat || t === fish) cover = 0; cold = 0; if (t === fish) pair = false; if (t === hat || t === scarf) { t.upright = true; still = 0; } },
       drop(t) {
         if (t === sun) return true;

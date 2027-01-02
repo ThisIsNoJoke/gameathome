@@ -665,6 +665,8 @@ if (!watch) {
 theater.onOpen = () => home.classList.add("wink");
 let last = 0;
 requestAnimationFrame(function frame(now) {
+  // Zuerst das nächste Bild bestellen: Ein Fehler in einer Geschichte darf nie die ganze App anhalten
+  requestAnimationFrame(frame);
   for (const s of fingers.values()) paper.draw(s);
   paper.tick();
   if (!cover.hidden && !paper.behind) cover.hidden = true;
@@ -675,7 +677,6 @@ requestAnimationFrame(function frame(now) {
   if (theater.shown) theater.frame(performance.now()); else if (!stage.hidden && !playing) stage.hidden = true;
   camera?.frame();
   if (now - last > 40) { last = now; flush(); }
-  requestAnimationFrame(frame);
 });
 /** Farbmuster und Zauberstab malen dauert einen Moment: in der App erst, wenn die Bilder schon zu sehen sind */
 const dressUp = () => { dressWand($("[data-play]")); tools(); setTimeout(() => { dressSheets($("[data-sheets]")); brushes(); }); setTimeout(() => theater.warm(), 60); };

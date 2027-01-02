@@ -1,6 +1,6 @@
 // client/play/walze.ts — Flach wie Papier: Wer vor die Walze gerät, ist platt. Ein Stups, und plopp, ist er wieder rund.
 import * as sound from "../sound";
-import { drive, GROUND, hang, Jobs, lim, mix, Sky, sunPieces, toss, twirl, vehicle, wheels } from "./kit";
+import { drive, GROUND, hang, Jobs, lim, mix, Sky, sunPieces, toss, twirl, vehicle, wheels, once } from "./kit";
 import type { Act, Script } from "./script";
 import type { Theater } from "./theater";
 import type { Thing } from "./thing";
@@ -125,7 +125,7 @@ export const walze: Script = {
         return null;
       },
       *idle() {
-        if (Math.random() < 0.5) yield* drive(st, car, () => (car.x > 0 ? -0.9 : 0.6) * edge(), 320);
+        if (Math.random() < 0.5) yield* drive(st, car, once((car.x > 0 ? -0.9 : 0.6) * edge()), 320);
         else { const g = guests[Math.random() * 2 | 0]; if (g.is === "sky" && !g.t.grip) yield* lie(g, st.half(0) * 0.3, 1); }
       },
       taken(t) { const g = guests.find((q) => q.t === t); if (g) { g.is = "sky"; g.since = 0; } },

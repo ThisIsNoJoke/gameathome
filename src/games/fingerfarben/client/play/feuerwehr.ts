@@ -1,6 +1,6 @@
 // client/play/feuerwehr.ts — Die Sonne fällt herunter: Sie nickt ein, und die Feuerwehr bringt sie zurück an den Himmel
 import * as sound from "../sound";
-import { drive, GROUND, Jobs, lim, mix, stand, sunny, sunPieces, wheels } from "./kit";
+import { drive, GROUND, Jobs, lim, mix, stand, sunny, sunPieces, wheels, once } from "./kit";
 import type { Act, Script } from "./script";
 import type { Theater } from "./theater";
 import type { Thing } from "./thing";
@@ -128,7 +128,7 @@ export const feuerwehr: Script = {
         return fallen() && sun.mode === "rest" && low(sun.y) ? rescue() : null;
       },
       *idle() {
-        if (Math.random() < 0.5) { yield* drive(st, car, () => (car.x > 0 ? -1 : 1) * room() * 0.3, 380, -40); alarm = 1.2; }
+        if (Math.random() < 0.5) { yield* drive(st, car, once((car.x > 0 ? -1 : 1) * room() * 0.3), 380, -40); alarm = 1.2; }
         else { sun.stretch = 0; yield* st.tween(0.9, (_, a) => { if (!sun.grip) { sun.r = sin(a * PI * 3) * 0.16; } }); alarm = 0.8; yield* st.hop(car, 40, 0.3); }
       },
       drop(t: Thing) {

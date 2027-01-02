@@ -1,6 +1,6 @@
 // client/play/bus.ts — Einer geht noch rein: Sonne und Wolke fahren mit, und dann tragen sie den Bus
 import * as sound from "../sound";
-import { drive, GROUND, hang, Jobs, lim, mix, sunPieces, twirl, vehicle, type Spot } from "./kit";
+import { once, drive, GROUND, hang, Jobs, lim, mix, sunPieces, twirl, vehicle, type Spot } from "./kit";
 import type { Act, Script } from "./script";
 import type { Theater } from "./theater";
 import type { Thing } from "./thing";
@@ -32,16 +32,21 @@ export const bus: Script = {
     const pane = (i: number, up = 0) => { const p = st.point(car, [WINDOWS[i], 470 - up]); return { x: p.x, y: p.y, z: 92 }; };
     /** Quetscht sich durch die Tür */
     function* board(g: Guest): Act {
+      if (g.busy || g.aboard) return;
       const t = g.t; g.busy = true; t.mode = "rest"; t.upright = false;
+      const shut = () => jobs.add(st.tween(0.25, (k) => { open = 1 - k; }));
+      /** Jemand hat es wieder herausgeholt */
+      const caught = () => { if (!t.grip) return false; g.busy = false; t.wx = t.wy = 1; shut(); return true; };
       jobs.add(st.tween(0.3, (k) => { open = k; })); sound.blip("whoosh");
       const s0 = t.s, { x, y, z } = t;
       yield* st.tween(0.75, (k, a) => { if (t.grip) return; const p = entry(); t.x = mix(x, p.x + 70, k); t.y = mix(y, p.y, k) + sin(a * PI) * 70; t.z = mix(z, p.z, k); t.s = mix(s0, 0.62, k); });
-      if (t.grip) { g.busy = false; return; }
+      if (caught()) return;
       // Passt nicht ganz. Doch!
-      for (let i = 0; i < 2; i++) { yield* st.tween(0.16, (k, a) => { const p = entry(); t.x = p.x + 70 - sin(a * PI) * 40; t.wx = 1 - sin(a * PI) * 0.25; }); car.plop(1.5); sound.blip("plop"); }
-      yield* st.tween(0.3, (k) => { const p = entry(); t.x = mix(p.x + 70, p.x, k); t.y = p.y; t.wx = mix(1, 0.35, k); t.wy = mix(1, 1.15, k); t.s = mix(0.62, 0.5, k); });
+      for (let i = 0; i < 2; i++) { yield* st.tween(0.16, (k, a) => { if (t.grip) return; const p = entry(); t.x = p.x + 70 - sin(a * PI) * 40; t.wx = 1 - sin(a * PI) * 0.25; }); if (caught()) return; car.plop(1.5); sound.blip("plop"); }
+      yield* st.tween(0.3, (k) => { if (t.grip) return; const p = entry(); t.x = mix(p.x + 70, p.x, k); t.y = p.y; t.wx = mix(1, 0.35, k); t.wy = mix(1, 1.15, k); t.s = mix(0.62, 0.5, k); });
+      if (caught()) return;
       t.hidden = true; t.wx = t.wy = 1; g.aboard = true; g.busy = false; g.at = -1; g.out = 0; car.plop(4); sound.blip("plop", 3);
-      jobs.add(st.tween(0.25, (k) => { open = 1 - k; }));
+      shut();
       if (g === sol) jobs.add((function* (): Act { for (const i of [3, 2, 1, 0]) { jobs.add(st.tween(0.25, (k) => { light[i] = k; })); panes[i].plop(3); sound.blip("chime", 3 - i); yield* st.wait(0.17); } })());
       else jobs.add((function* (): Act { yield* st.wait(0.15); yield* st.tween(0.5, (k) => { puffed = k; }); })());
     }
@@ -73,14 +78,14 @@ export const bus: Script = {
       lead: car,
       *film() {
         yield* drive(st, car, () => -st.half(0) * 0.14, 420); sound.blip("horn"); yield* st.wait(0.15);
-        if (!sun.grip) yield* board(sol);
+        if (!sun.grip) yield* jobs.wait(board(sol));
         yield* st.wait(0.75);
         jobs.add(drive(st, car, () => st.half(0) * 0.02, 260)); yield* st.wait(0.7);
-        if (!cloud.grip) yield* board(puff);
+        if (!cloud.grip) yield* jobs.wait(board(puff));
         yield* st.wait(0.9);
         // So voll! Er schwankt und bleibt stehen.
         wobble = 1; yield* drive(st, car, () => st.half(0) * 0.14, 110); sound.blip("thud"); yield* st.wait(0.25);
-        yield* carry(); film = false;
+        yield* jobs.wait(carry()); film = false;
       },
       update(dt) {
         jobs.run(); roll(dt);
@@ -106,8 +111,8 @@ export const bus: Script = {
         }
       },
       watch: () => null,
-      *idle() { if (guests.every((g) => g.aboard)) yield* carry(); else { const g = guests.find((u) => !u.aboard && !u.busy); if (g) yield* board(g); yield* drive(st, car, () => (car.x > 0 ? -1 : 1) * edge() * 0.4, 300); } },
-      taken(t) { film = false; if (t === car) { carried = false; airTo = 0; air = 0; car.lift = 0; } for (const g of guests) if (g.t === t) { if (g.aboard) { g.aboard = false; g.at = -1; if (g === sol) jobs.add(st.tween(0.4, (k) => { for (const i of [0, 1, 2, 3]) light[i] = min(light[i], 1 - k); })); else jobs.add(st.tween(0.3, (k) => { puffed = min(puffed, 1 - k); })); } carried = false; airTo = 0; t.wx = t.wy = 1; } },
+      *idle() { if (guests.every((g) => g.aboard)) yield* jobs.wait(carry()); else { const g = guests.find((u) => !u.aboard && !u.busy); if (g) yield* jobs.wait(board(g)); yield* drive(st, car, once((car.x > 0 ? -1 : 1) * edge() * 0.4), 300); } },
+      taken(t) { film = false; if (t === car) { carried = false; wobble = 0; airTo = 0; air = 0; car.lift = 0; } for (const g of guests) if (g.t === t) { if (g.aboard) { g.aboard = false; g.at = -1; if (g === sol) jobs.add(st.tween(0.4, (k) => { for (const i of [0, 1, 2, 3]) light[i] = min(light[i], 1 - k); })); else jobs.add(st.tween(0.3, (k) => { puffed = min(puffed, 1 - k); })); } carried = false; airTo = 0; t.wx = t.wy = 1; } },
       drop(t) {
         const g = guests.find((u) => u.t === t);
         if (!g) return false;
@@ -122,7 +127,7 @@ export const bus: Script = {
           if (i >= 0) { panes[i].plop(3); const q = g.find((u) => u.at < 0) ?? g[0]; if (q) { q.at = q.at === i ? -1 : i; q.out = 0; sound.blip("plop", i + 1); } else { light[i] = 1; jobs.add(st.tween(0.8, (k) => { light[i] = 1 - k; })); sound.blip("chime", i); } return; }
           sound.blip("horn"); car.plop(3);
           if (g.length) { g.forEach((u, k) => jobs.add(st.after(k * 0.25, leave(u, () => u.first)))); for (const u of g) Object.assign(u.home, u.first); return; }
-          return drive(st, car, () => lim(car.x > 0 ? -edge() * 0.5 : edge() * 0.5, -edge(), edge()), 380);
+          return drive(st, car, once(lim(car.x > 0 ? -edge() * 0.5 : edge() * 0.5, -edge(), edge())), 380);
         }
         const g = guests.find((u) => u.t === t); if (g?.aboard) { g.at = -1; return; }
         t.plop(4); if (t === sun) twirl(st, jobs, rays);

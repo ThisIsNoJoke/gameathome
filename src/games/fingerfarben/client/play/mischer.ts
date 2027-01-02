@@ -1,6 +1,6 @@
 // client/play/mischer.ts — Ganz schwindelig: Die Trommel dreht sich immer schneller, und dann dreht sich alles
 import * as sound from "../sound";
-import { drive, GROUND, hang, Jobs, lim, mix, Sky, sunPieces, twirl, vehicle } from "./kit";
+import { drive, GROUND, hang, Jobs, lim, mix, Sky, sunPieces, twirl, vehicle, once } from "./kit";
 import type { Act, Script } from "./script";
 import type { Theater } from "./theater";
 
@@ -103,7 +103,7 @@ export const mischer: Script = {
         if (dizzy > 0.45 && abs(spin) < 3.5) return (function* (): Act { yield* st.wait(0.5); yield* wobbly((car.x > 0 ? -0.8 : 0.8) * edge()); yield* wobbly((car.x > 0 ? -0.5 : 0.5) * edge()); if (dizzy > 0.8) { yield* wobbly(edge() * 0.1); yield* cushion(); yield* st.wait(0.4); yield* off(); } dizzy = min(dizzy, 0.3); })();
         return null;
       },
-      *idle() { if (Math.random() < 0.5) { yield* revs(11, 1.2); yield* st.wait(0.8); yield* revs(1.1, 0.3); } else yield* drive(st, car, () => (car.x > 0 ? -0.7 : 0.7) * edge(), 380); },
+      *idle() { if (Math.random() < 0.5) { yield* revs(11, 1.2); yield* st.wait(0.8); yield* revs(1.1, 0.3); } else yield* drive(st, car, once((car.x > 0 ? -0.7 : 0.7) * edge()), 380); },
       taken(t) { if (t === car) { car.upright = true; zig = 0; if (leaning) jobs.add(off()); } },
       drop(t) { if (t === drum) { sound.blip("whoosh"); return true; } if (t === car) { car.upright = false; return false; } return true; },
       tap(t) {

@@ -1,6 +1,6 @@
 // client/play/muellauto.ts — Sonne verschluckt: Das Müllauto frisst die Wolke und die Sonne, dann ist es dunkel und sein Herz leuchtet
 import * as sound from "../sound";
-import { bob, drive, GROUND, hang, heldNear, Jobs, lim, mix, sunPieces, toss, vehicle, type Spot } from "./kit";
+import { once, bob, drive, GROUND, hang, heldNear, Jobs, lim, mix, sunPieces, toss, vehicle, type Spot } from "./kit";
 import type { Act, Script } from "./script";
 import type { Theater } from "./theater";
 import type { Thing } from "./thing";
@@ -128,7 +128,7 @@ export const muellauto: Script = {
       watch: () => null,
       *idle() {
         if (inside.length) { yield* hick(); yield* empty(); return; }
-        if (Math.random() < 0.5) { rumble = 0.9; sound.blip("purr"); yield* st.wait(0.9); want = 1; yield* st.wait(0.4); want = 0; yield* st.wait(0.3); } else yield* drive(st, car, () => (car.x > 0 ? -0.6 : 0.6) * edge(), 360);
+        if (Math.random() < 0.5) { rumble = 0.9; sound.blip("purr"); yield* st.wait(0.9); want = 1; yield* st.wait(0.4); want = 0; yield* st.wait(0.3); } else yield* drive(st, car, once((car.x > 0 ? -0.6 : 0.6) * edge()), 360);
       },
       drop(t) {
         if (!homes.has(t)) return false;
