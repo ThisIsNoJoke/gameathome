@@ -1,6 +1,6 @@
 // client/play/kipper.ts — Noch mal, noch mal! Die Ladung rutscht herunter und klettert gleich wieder hinein
 import * as sound from "../sound";
-import { drive, GROUND, hang, Jobs, lim, mix, Sky, sunPieces, toss, twirl, vehicle } from "./kit";
+import { drive, GROUND, hang, Jobs, lim, mix, Sky, sunPieces, toss, twirl, vehicle, once } from "./kit";
 import type { Act, Script } from "./script";
 import type { Theater } from "./theater";
 import type { Thing } from "./thing";
@@ -120,7 +120,7 @@ export const kipper: Script = {
         if (ground(heap) && heap.still > 0.9) return climb(heap);
         return null;
       },
-      *idle() { if (Math.random() < 0.6) yield* dump(0.75, 0.6); else yield* drive(st, car, () => (car.x > 0 ? -0.6 : 0.8) * edge(), 380, -40); },
+      *idle() { if (Math.random() < 0.6) yield* dump(0.75, 0.6); else yield* drive(st, car, once((car.x > 0 ? -0.6 : 0.8) * edge()), 380, -40); },
       taken(t) { const r = riders.find((q) => q.t === t); if (r) { r.is = r === heap ? "gone" : "wait"; r.still = 0; } if (t === car) { car.upright = true; sit = 0; } },
       drop(t) {
         if (t === bed) return true;

@@ -1,6 +1,6 @@
 // client/play/monstertruck.ts — Noch ein bisschen größer: Die Räder werden aufgepumpt, bis der Truck davonzischt wie ein Ballon
 import * as sound from "../sound";
-import { drive, GROUND, hang, Jobs, lim, mix, Sky, sunPieces, twirl } from "./kit";
+import { drive, GROUND, hang, Jobs, lim, mix, Sky, sunPieces, twirl, once } from "./kit";
 import type { Act, Script } from "./script";
 import type { Theater } from "./theater";
 
@@ -74,7 +74,7 @@ export const monstertruck: Script = {
         if (!flying && !cloud.grip && bumped < 0 && hypot(top.x - cloud.x, top.y - cloud.y) < 95) { bumped = 0.7; cloud.plop(4); over.y += 40; over.x += (cloud.x > truck.x ? 1 : -1) * 60; sound.blip("plop", 4); }
       },
       watch: () => !flying && !truck.grip && truck.mode === "rest" && Math.max(...to) > TOP ? whizz() : null,
-      *idle() { const i = to[0] > to[1] ? 1 : 0; pump(i); yield* st.wait(0.5); pump(1 - i); yield* st.wait(0.4); yield* drive(st, truck, () => (truck.x > 0 ? -1 : 1) * edge() * 0.35, 420); },
+      *idle() { const i = to[0] > to[1] ? 1 : 0; pump(i); yield* st.wait(0.5); pump(1 - i); yield* st.wait(0.4); yield* drive(st, truck, once((truck.x > 0 ? -1 : 1) * edge() * 0.35), 420); },
       taken(t) { if (t === truck) { flying = false; jolt = 0; } },
       drop: (t) => t !== truck,
       floor: (t) => t === truck ? low() : undefined,

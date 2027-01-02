@@ -58,15 +58,17 @@ export const roboter: Script = {
     }
     /** Spielt ab, was das Kind ihm beigebracht hat, zweimal und mit allen zusammen */
     function* replay(): Act {
-      const list = all.filter((j) => j.tape); if (!list.length) return;
-      const long = max(1.2, ...list.map((j) => j.tape!.at(-1)![0])), loop = Math.ceil(long / BEAT / 2) * BEAT * 2, rounds = loop < 2.2 ? 3 : 2;
+      const list = all.filter((j) => j.tape?.length).map((j) => ({ j, tape: j.tape! })); if (!list.length) return;
+      const long = max(1.2, ...list.map((q) => q.tape.at(-1)![0])), loop = Math.ceil(long / BEAT / 2) * BEAT * 2, rounds = loop < 2.2 ? 3 : 2;
       for (const j of all) j.fresh = false;
       robo.plop(-3); sound.blip("chime", 3); yield* st.wait(0.3); grooveTo = 1; dancing = true; let beat = -1;
-      for (let a = 0; a < loop * rounds; a += st.dt) {
-        const u = a % loop; for (const j of list) { const tape = j.tape!; let i = 0; while (i < tape.length - 1 && tape[i + 1][0] < u) i++; const [t0, r0] = tape[i], [t1, r1] = tape[min(i + 1, tape.length - 1)]; j.to = u > t1 ? r1 * max(0, 1 - (u - t1) * 3) : mix(r0, r1, lim((u - t0) / (t1 - t0 || 1))); }
-        const b = Math.floor(a / BEAT); if (b !== beat) { beat = b; sound.blip("beat"); sound.blip("plop", [0, 2, 4, 2, 5, 4, 2, 0][b % 8]); if (!list.includes(legL)) legL.to = b % 2 ? 0 : -0.35; if (!list.includes(legR)) legR.to = b % 2 ? 0.35 : 0; }
+      // Greift jemand hinein, hört er auf und lernt neu
+      for (let a = 0; a < loop * rounds && dancing; a += st.dt) {
+        const u = a % loop; for (const { j, tape } of list) { let i = 0; while (i < tape.length - 1 && tape[i + 1][0] < u) i++; const [t0, r0] = tape[i], [t1, r1] = tape[min(i + 1, tape.length - 1)]; j.to = u > t1 ? r1 * max(0, 1 - (u - t1) * 3) : mix(r0, r1, lim((u - t0) / (t1 - t0 || 1))); }
+        const b = Math.floor(a / BEAT); if (b !== beat) { beat = b; sound.blip("beat"); sound.blip("plop", [0, 2, 4, 2, 5, 4, 2, 0][b % 8]); if (!list.some((q) => q.j === legL)) legL.to = b % 2 ? 0 : -0.35; if (!list.some((q) => q.j === legR)) legR.to = b % 2 ? 0.35 : 0; }
         yield;
       }
+      if (!dancing) return;
       dancing = false; grooveTo = 0; rest(); neck.to = 0; yield* st.wait(0.3); yield* st.hop(robo, 70, 0.4);
     }
 

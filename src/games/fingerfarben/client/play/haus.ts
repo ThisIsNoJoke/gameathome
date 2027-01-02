@@ -64,7 +64,7 @@ export const haus: Script = {
       away = 1; up = 1; sound.blip("boing"); yield* st.wait(0.4); gaze = tree;
       yield* sneak(() => tree.x + 470 * K, 210); yield* st.wait(0.2);
       yield* st.tween(0.5, (k) => { lean = k * 0.2; }); tree.sway(1.2); yield* st.wait(0.25);
-      if (!f.grip && f.parent) yield* munch(f);
+      if (!f.grip && f.parent) yield* jobs.wait(munch(f));
       yield* st.tween(0.35, (k) => { lean = 0.2 * (1 - k); }); lidTo = 0.5; yield* st.wait(0.3); lidTo = 1; gaze = null;
       yield* sneak(() => HOME, 330); up = 0; away = 0; yield* st.wait(0.15); house.plop(5); sound.blip("thud"); yield* st.wait(0.2);
       roofJump = 1; sound.blip("boing"); yield* st.wait(0.5);

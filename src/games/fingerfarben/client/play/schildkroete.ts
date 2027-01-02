@@ -1,6 +1,6 @@
 // client/play/schildkroete.ts — Wo kommt was heraus? Im Panzer gerät alles durcheinander
 import * as sound from "../sound";
-import { GROUND, hang, Jobs, lim, mix, Sky, sunPieces, twirl } from "./kit";
+import { GROUND, hang, Jobs, lim, mix, Sky, sunPieces, twirl, once } from "./kit";
 import type { Act, Script } from "./script";
 import type { Theater } from "./theater";
 import type { Thing } from "./thing";
@@ -94,7 +94,7 @@ export const schildkroete: Script = {
         still = back && !spin && turned > 0.95 && !kit.grip ? still + dt : 0;
       },
       watch: () => still > 1.3 ? recover() : null,
-      *idle() { if (back) return; yield* Math.random() < 0.5 ? surprise() : walk(() => (kit.x > 0 ? -1 : 1) * edge() * 0.5); },
+      *idle() { if (back) return; yield* Math.random() < 0.5 ? surprise() : walk(once((kit.x > 0 ? -1 : 1) * edge() * 0.5)); },
       taken(t) { if (t === kit) { spin = 0; pace = 0; rattle = 0; if (!all.every((q) => q.out && !q.alt) && !back) show(all, false); } },
       drop(t) {
         if (t !== kit) return true;

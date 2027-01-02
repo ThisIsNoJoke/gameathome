@@ -28,13 +28,13 @@ export const zug: Script = {
       return { t, wheels: R.map(([n, r]) => [get(n), r] as [Thing, number]), s: s * fit, x: 0, on: i === 0, still: 0, hop: 0 };
     }), first = locos[0], late = locos[5];
     /** Der Zug von vorn nach hinten. nose: wo vorne ist. v: so schnell fährt er. */
-    let train: Loco[] = [first], nose = -st.half(0) * 0.1, v = 0, want = 0, lapping = false, calm = 0, changed = false;
+    let train: Loco[] = [first], nose = -st.half(0) * 0.1, v = 0, want = 0, lapping = false, calm = 0, changed = false, film = true;
     const len = (q: Loco) => LONG * q.s, total = () => train.reduce((a, q) => a + len(q), 0), edge = () => st.half(0);
     /** Mitte jeder Lok im Zug */
     const slot = (k: number) => { let x = nose; for (let i = 0; i < k; i++) x -= len(train[i]); return x - len(train[k]) / 2; };
     const snap = () => train.forEach((q, k) => { q.x = q.t.x = slot(k); });
     /** Je kleiner die Erste, desto langsamer und stolzer */
-    const pace = () => mix(150, 640, lim((train[0].s / fit - 0.09) / 0.36));
+    const pace = () => mix(150, 640, lim(((train[0] ?? first).s / fit - 0.09) / 0.36));
     function* run(to: number, speed: number): Act {
       for (let n = 0; n < 30; n += st.dt) { const d = to - nose; if (abs(d) < 4) break; want = Math.sign(d) * speed * lim(abs(d) / 190, 0.12, 1); yield; }
       want = 0;
@@ -42,14 +42,17 @@ export const zug: Script = {
     /** Rechts hinaus, links wieder herein und in der Mitte stehen bleiben */
     const park = () => min(edge() - 40, total() / 2);
     function* lap(): Act {
+      if (!train.length) return;
       lapping = true; toot(train[0]); yield* st.wait(0.25);
       yield* leave(pace());
+      // Unterwegs heruntergenommen: Es fährt niemand mehr, watch holt sie zurück
+      if (!train.length) { lapping = false; return; }
       nose = -edge() - 60; snap();
       yield* run(park(), pace());
       lapping = false; calm = 0;
       yield* ripple();
     }
-    function* leave(speed: number): Act { while (nose - total() < edge() + 40) { want = speed; yield; } want = v = 0; }
+    function* leave(speed: number): Act { while (train.length && nose - total() < edge() + 40) { want = speed; yield; } want = v = 0; }
     function toot(q: Loco): void { sound.blip("horn"); q.t.plop(-3); }
     /** Ein Hüpfer läuft durch den ganzen Zug */
     function* ripple(): Act { for (const q of train) { q.hop = 1; sound.blip("plop", locos.indexOf(q)); yield* st.wait(0.12); } yield* st.wait(0.4); }
@@ -77,20 +80,20 @@ export const zug: Script = {
         yield* st.wait(0.7);
         const q = late.t; q.hidden = false; late.on = false; late.x = q.x = -edge() - 80; q.y = high;
         const stop = -total() / 2 - len(late) * 0.2;
-        for (let u = 0; q.x < stop && !q.grip; u += st.dt) { const d = stop - q.x; q.x += min(d, max(40, 560 * lim(d / 130, 0.1, 1)) * st.dt); q.lift = abs(sin(u * 17)) * 9; if (d < 3) break; yield; }
+        for (let u = 0; q.x < stop && !q.grip && !late.on; u += st.dt) { const d = stop - q.x; q.x += min(d, max(40, 560 * lim(d / 130, 0.1, 1)) * st.dt); q.lift = abs(sin(u * 17)) * 9; if (d < 3) break; yield; }
         q.lift = 0;
         yield* st.wait(0.45); q.plop(3); sound.blip("sniff"); yield* st.wait(0.7);
         // Alle kommen zurück und warten
         sound.blip("horn");
         yield* run(nose = edge() + total() + 60, 1); snap();
-        const back = () => (q.grip ? -edge() + 200 : q.x) + len(late) / 2 + total() + 4;
+        const back = () => late.on ? park() : (q.grip ? -edge() + 200 : q.x) + len(late) / 2 + total() + 4;
         for (let n = 0; n < 8; n += st.dt) { const d = back() - nose; if (abs(d) < 5) break; want = Math.sign(d) * 720 * lim(abs(d) / 260, 0.09, 1); yield; }
         want = 0; v = 0;
         yield* st.wait(0.35);
         if (!q.grip && !late.on) { yield* st.tween(0.35, (_, a) => { q.lift = sin(a * PI) * 46; }); q.lift = 0; couple(late, train.length); }
         yield* st.wait(0.35); yield* ripple();
         // Und gleich geht die große Runde los
-        changed = true; calm = 0.9;
+        changed = true; calm = 0.9; film = false;
       },
       update(dt) {
         jobs.run(); sky.update(dt);
@@ -131,6 +134,8 @@ export const zug: Script = {
       tap(t) {
         const q = locos.find((u) => u.t === t);
         if (!q) { sky.spin(); return; }
+        // Im Film hüpft sie nur: Eine Runde bräche ihn ab, und die übrigen Loks kämen nie
+        if (film) { if (q !== late) couple(q); toot(q); q.hop = 1; return; }
         changed = false; couple(q); toot(q); q.hop = 1;
         return lap();
       },

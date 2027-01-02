@@ -11,6 +11,8 @@ export class Jobs {
   private readonly list: Act[] = [];
   get busy(): boolean { return this.list.length > 0; }
   add(a: Act): void { this.list.push(a); }
+  /** Darauf warten, aber zu Ende geht es auch dann, wenn ein Tipp die Geschichte abbricht: für alles, was sonst halb verschluckt liegen bliebe */
+  *wait(a: Act): Act { let on = true; this.add((function* (): Act { yield* a; on = false; })()); while (on) yield; }
   run(): void { for (const a of [...this.list]) if (a.next().done) this.list.splice(this.list.indexOf(a), 1); }
 }
 export const sunPieces = (i: number, pivot: [number, number]): Record<string, Piece> => ({ sonne: { areas: [i], part: "first", pivot, kind: "sky" }, strahlen: { areas: [i], part: "rest", pivot, on: "sonne", thick: 30, step: 5 } });
@@ -66,6 +68,8 @@ export function* windUp(st: Theater, t: Thing, pull: number, home: number): Act 
   yield* drive(st, t, () => home, 500 + 700 * power);
   yield* st.hop(t, 40, 0.3);
 }
+/** Ziel, das beim Losfahren feststeht. Hinge es davon ab, wo jemand gerade ist, pendelte er um die Mitte. */
+export const once = (x: number) => () => x;
 /** Steht auf dem Boden */
 export const stand = (t: Thing, x: number, z = 0): void => { t.x = x; t.y = GROUND + t.rest * t.s; t.z = z; };
 /** Ein Platz auf der Bühne */

@@ -1,6 +1,6 @@
 // client/play/marienkaefer.ts — Fliegen ist schwer: Die Blume hilft und schleudert den Käfer in die Luft
 import * as sound from "../sound";
-import { GROUND, Jobs, lim, mix } from "./kit";
+import { GROUND, Jobs, lim, mix, once } from "./kit";
 import type { Act, Script } from "./script";
 import { Stalk } from "./stalk";
 import type { Theater } from "./theater";
@@ -89,7 +89,7 @@ export const marienkaefer: Script = {
         if (!bug.grip && !on && !air && bug.mode === "rest") { bug.y += (GROUND + LOW * S - bug.y) * min(1, dt * 12); bug.z += (30 - bug.z) * min(1, dt * 4); }
       },
       watch: () => null,
-      *idle() { if (on) { at.vy = -900; yield* st.wait(0.3); if (on) { at.vy = 1500; } } else { yield* crawl(() => (bug.x > 0 ? -0.4 : 0.15) * edge(), 200); } },
+      *idle() { if (on) { at.vy = -900; yield* st.wait(0.3); if (on) { at.vy = 1500; } } else { yield* crawl(once((bug.x > 0 ? -0.4 : 0.15) * edge()), 200); } },
       taken(t) { pull = null; if (t === bug) { on = false; air = null; walking = 0; } },
       drop(t) {
         if (t === bloom) { const d = hypot(bloom.x - head0.x, bloom.y - head0.y); at.vx = (head0.x - bloom.x) * 9; at.vy = (head0.y - bloom.y) * 9; if (on && d > 110) fling(lim(at.vx * 0.55, -900, 900), lim(at.vy * 0.5 + 300, 500, 1500)); sound.blip(d > 110 ? "boing" : "plop"); return true; }

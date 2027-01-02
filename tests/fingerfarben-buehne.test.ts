@@ -12,6 +12,7 @@ const world = globalThis as { window?: unknown }, had = "window" in world;
 if (!had) world.window = {};
 const { lines } = await import("../src/games/fingerfarben/client/play/cut");
 const { SCRIPTS } = await import("../src/games/fingerfarben/client/play");
+const { Jobs, once } = await import("../src/games/fingerfarben/client/play/kit");
 if (!had) delete world.window;
 
 test("Jedes freie Bild hat eine Geschichte auf der großen Bühne", () => {
@@ -71,4 +72,25 @@ test("Himmel wird mit dem eigenen Muster zu Ende gemalt, fast leere Blätter ble
   // Ein paar Striche: hinter der Figur genau das, was dort wirklich gemalt ist
   const line = (x: number, y: number) => x > 60 && x < 740 && y > 380 && y < 420, few = make(line, true);
   for (let x = 24; x < 800; x += 8) for (let y = 300; y < 500; y += 8) expect(few(x, y)).toEqual(line(x, y) ? tone(x, y) : paper);
+});
+
+test("Was läuft, geht zu Ende, auch wenn ein Tipp die Geschichte abbricht", () => {
+  const jobs = new Jobs();
+  let eaten = false, after = false;
+  const munch = function* () { eaten = true; yield; yield; eaten = false; };
+  const story = (function* () { yield* jobs.wait(munch()); after = true; })();
+  story.next(); jobs.run();
+  expect(eaten).toBe(true);
+  // Ab hier führt niemand die Geschichte weiter
+  for (let i = 0; i < 4; i++) jobs.run();
+  expect(eaten).toBe(false); expect(jobs.busy).toBe(false);
+  // Ohne Tipp wartet sie, bis es fertig ist
+  story.next();
+  expect(after).toBe(true);
+});
+
+test("Ein Ziel bleibt, wo es beim Losfahren war", () => {
+  const car = { x: 5 }, to = once(car.x > 0 ? -100 : 100);
+  car.x = -5;
+  expect(to()).toBe(-100);
 });

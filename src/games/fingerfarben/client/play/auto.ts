@@ -1,6 +1,6 @@
 // client/play/auto.ts — Die Wolke kommt mit: Sie folgt dem Auto wie ein kleiner Hund und nimmt es mit in die Luft
 import * as sound from "../sound";
-import { drive, GROUND, Jobs, lim, mix, stand, sunny, sunPieces, wheels, windUp } from "./kit";
+import { drive, GROUND, Jobs, lim, mix, stand, sunny, sunPieces, wheels, windUp, once } from "./kit";
 import type { Act, Script } from "./script";
 import type { Theater } from "./theater";
 import type { Thing } from "./thing";
@@ -89,7 +89,7 @@ export const auto: Script = {
       },
       watch() { return riding() && !cloud.grip ? flight() : null; },
       *idle() {
-        if (Math.random() < 0.5) yield* drive(st, car, () => (car.x > 0 ? -0.5 : 0.5) * edge(), 330);
+        if (Math.random() < 0.5) yield* drive(st, car, once((car.x > 0 ? -0.5 : 0.5) * edge()), 330);
         else { tame = false; yield* st.fly(cloud, () => { const p = roof(); return { x: p.x, y: p.y + 20, z: p.z }; }, 0.8, 30); cloud.plop(3); car.plop(1.2); yield* st.fly(cloud, () => beside(), 0.8, 90); tame = true; yield* st.hop(car, 30, 0.3); }
       },
       drop(t: Thing) {
