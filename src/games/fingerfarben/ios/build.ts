@@ -1,5 +1,5 @@
 // ios/build.ts — Packt Fingerfarben für die iPad-App: bun run src/games/fingerfarben/ios/build.ts
-// Ob Käufe drin sind, entscheidet allein der Schalter SHOP im Xcode-Projekt (README). Ohne ihn entsteht eine Fassung ganz ohne Kauf-Code.
+// Ob Käufe drin sind, entscheidet allein der Schalter SHOP im Xcode-Projekt (README). Ohne ihn entsteht eine Fassung ganz ohne Kauf-Code, in der alle Bilder offen sind.
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 const here = import.meta.dir, web = `${here}/Fingerfarben/web`, page = `${here}/../../../../public/games/fingerfarben`;

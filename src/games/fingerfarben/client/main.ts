@@ -11,7 +11,7 @@ import { outline, Paper } from "./paper";
 import { lines } from "./play/cut";
 import * as native from "./native";
 import { Album, strokesOf, type Art } from "./album";
-import { closedSheets, openSheets, weekly } from "../packs";
+import { ALL, closedSheets, openSheets, weekly } from "../packs";
 import { adults, counted, gate, guide, note } from "./parents";
 import { PICTURES } from "./pictures";
 import { shop } from "./shop";
@@ -48,6 +48,8 @@ const own = q.get("pid") ?? q.get("partyPid") ?? store.get("ff-pid") ?? random(1
 if (!q.has("pid") && !q.has("partyPid")) store.set("ff-pid", own);
 const pid = watch ? "tv" + random(10) : own;
 
+/** Ohne Kauf-Code (Schalter SHOP aus) sind in der App alle Bilder offen */
+const owned = (): string[] => shop ? native.ownedPacks() : [ALL];
 const WAND = say("Lebendig machen", "Bring it to life");
 const app = document.createElement("div");
 app.id = "app";
@@ -237,7 +239,7 @@ function fresh(): void {
 /** Seit wann ist Ruhe? Vorgearbeitet wird nur, wenn kein Finger malt und niemand gerade blättert. */
 let still = 0, called = 0;
 /** In der App gerade zu malen: gratis, gekauft und das Bild der Woche */
-const playable = (): SheetId[] => { const have = native.ownedPacks(), week = shop && weekly(have); return week ? [...openSheets(have), week] : openSheets(have); };
+const playable = (): SheetId[] => { const have = owned(), week = shop && weekly(have); return week ? [...openSheets(have), week] : openSheets(have); };
 const CALM_MS = 350;
 function ahead(now: number): void {
   if (fingers.size || lives() || theater.shown || playing || camera || !paper.calm) { if (fingers.size) still = now; return; }
@@ -370,7 +372,7 @@ function star(b: HTMLElement, on: boolean): void {
 function pick(): void {
   keep();
   picker.replaceChildren();
-  const week = native.app && shop ? weekly(native.ownedPacks()) : null, rest = native.app && shop && !trash ? closedSheets(native.ownedPacks()).filter((s) => s !== week) : [];
+  const week = native.app && shop ? weekly(owned()) : null, rest = native.app && shop && !trash ? closedSheets(owned()).filter((s) => s !== week) : [];
 
   const part = (title: string, kind: string) => { const h = document.createElement("h2"), box = document.createElement("div"); h.textContent = title; box.className = kind; picker.append(h, box); return box; };
   const shut = document.createElement("button");
@@ -390,7 +392,7 @@ function pick(): void {
   if (!trash) {
     const grid = part(den ? say("Neues Bild", "New picture") : say("Bild aussuchen", "Choose a picture"), "fresh");
     // Das Bild der Woche kommt gleich nach dem leeren Blatt
-    const list = native.app ? openSheets(native.ownedPacks()) : [...SHEETS];
+    const list = native.app ? openSheets(owned()) : [...SHEETS];
     if (week) list.splice(list.findIndex((s) => !s.startsWith("leer")), 0, week);
     for (const id of list) {
       if (den && id === "leer-2") continue; // Jedes neue Bild ist ein eigenes, da genügt ein leeres Blatt
@@ -740,7 +742,7 @@ if (native.app) {
   addEventListener("pointerdown", native.hurry, { capture: true, once: true });
   document.addEventListener("visibilitychange", () => { if (document.hidden) sound.quiet(); });
   // Nur gekaufte Bilder brauchen noch die andere Art von Figuren
-  setTimeout(() => { if (openSheets(native.ownedPacks()).some((s) => PICTURES[s].areas.length && !STAGED.has(s))) alive.warm(); }, 6000);
+  setTimeout(() => { if (openSheets(owned()).some((s) => PICTURES[s].areas.length && !STAGED.has(s))) alive.warm(); }, 6000);
   setInterval(() => { if (performance.now() - still > 500 && !fingers.size && !busy && !lives()) keep(true); }, 15_000);
   // Nur für die Vorführung (offline.ts --shop): Bilderbuch neu zeigen, nachdem dort umgeschaltet wurde
   if (native.file) Object.assign(window, { ffShow: () => pick() });
