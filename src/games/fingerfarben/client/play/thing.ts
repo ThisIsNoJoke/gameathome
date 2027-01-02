@@ -5,7 +5,7 @@ import type { P2 } from "./cut";
 /** Wie es sich verhält, wenn niemand es führt: walk und loose fallen auf den Boden, plant wächst dort, sky bleibt in der Luft stehen */
 export type Kind = "walk" | "loose" | "plant" | "sky";
 /** fall: fällt. drift: segelt wie ein Blatt. float: sinkt sanft. roll: rollt aus. coast: gleitet durch die Luft. */
-export type Mode = "rest" | "fall" | "drift" | "float" | "roll" | "coast";
+export type Mode = "rest" | "fall" | "drift" | "float" | "roll" | "coast" | "glide";
 export type Grip = { /** Bildschirmpunkt des Fingers */ px: number; py: number; /** Griff, vom Drehpunkt aus */ gx: number; gy: number; /** zuletzt */ x: number; y: number; vx: number; vy: number; since: number; moved: number; /** Pflanze: noch angewachsen */ root: boolean };
 
 export class Thing {
@@ -26,6 +26,8 @@ export class Thing {
   wx = 1; wy = 1;
   vx = 0; vy = 0;
   mode: Mode = "rest";
+  /** Fahrzeug: wie leicht es weiterrollt, wenn ihm jemand einen Schubs gibt. 0 = gar nicht, 1 = Auto, darunter schwerer. push: So schnell war der Finger beim Loslassen. */
+  rolls = 0; push = 0;
   /** Abstand vom Drehpunkt bis zum Boden */
   rest = 0;
   bounce = 0.25;

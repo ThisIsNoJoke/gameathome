@@ -2,6 +2,7 @@
 import * as sound from "../sound";
 import { drive, GROUND, Jobs, lap, lim, mix, stand, sunny, sunPieces, wheels, windUp } from "./kit";
 import type { Act, Script } from "./script";
+import { NUDGE } from "./glide";
 import type { Theater } from "./theater";
 import type { Thing } from "./thing";
 
@@ -19,7 +20,7 @@ export const rennwagen: Script = {
   },
   setup(st: Theater) {
     const car = st.get("wagen"), driver = st.get("fahrer"), body = st.get("korpus"), cloud = st.get("wolke"), back = st.get("radH"), front = st.get("radV"), tires = [back, front], jobs = new Jobs(), sky = sunny(st, jobs, 1), roll = wheels(car, tires, 140);
-    car.grab = cloud.grab = true; car.faces = 1; car.reach = 690; car.bounce = 0.15; driver.upright = false;
+    car.grab = cloud.grab = true; car.faces = 1; car.reach = 690; car.rolls = 1.3; car.bounce = 0.15; driver.upright = false;
     for (const w of tires) { w.grab = w.peel = true; w.upright = false; w.rest = w.round = 140; w.bounce = 0.55; }
     stand(car, 0, 20);
     cloud.x = -st.half(-850) * 0.2; cloud.y = sky.home.y; cloud.z = -850; cloud.s = 1.1;
@@ -116,6 +117,8 @@ export const rennwagen: Script = {
         }
         if (t === car && car.y < GROUND + 70) {
           const pull = from - car.x;
+          // Ein Schubs. Langsam zurückgezogen ist es aufgezogen.
+          if (!lost().length && abs(t.push) > (pull > 60 ? 420 : NUDGE)) { st.shove(t); return true; }
           car.y = GROUND; car.r = 0; car.mode = "rest";
           if (pull > 60 && !lost().length) st.begin(windUp(st, car, pull * 1.25, lim(from, -room() * 0.5, room() * 0.5)));
           return true;

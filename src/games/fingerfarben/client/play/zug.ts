@@ -2,6 +2,7 @@
 import * as sound from "../sound";
 import { GROUND, Jobs, lim, mix, sunny, sunPieces } from "./kit";
 import type { Act, Script } from "./script";
+import { NUDGE } from "./glide";
 import type { Theater } from "./theater";
 import type { Thing } from "./thing";
 
@@ -28,7 +29,7 @@ export const zug: Script = {
       return { t, wheels: R.map(([n, r]) => [get(n), r] as [Thing, number]), s: s * fit, x: 0, on: i === 0, still: 0, hop: 0 };
     }), first = locos[0], late = locos[5];
     /** Der Zug von vorn nach hinten. nose: wo vorne ist. v: so schnell fährt er. */
-    let train: Loco[] = [first], nose = -st.half(0) * 0.1, v = 0, want = 0, lapping = false, calm = 0, changed = false, film = true;
+    let train: Loco[] = [first], nose = -st.half(0) * 0.1, v = 0, want = 0, lapping = false, calm = 0, changed = false, film = true, free = false;
     const len = (q: Loco) => LONG * q.s, total = () => train.reduce((a, q) => a + len(q), 0), edge = () => st.half(0);
     /** Mitte jeder Lok im Zug */
     const slot = (k: number) => { let x = nose; for (let i = 0; i < k; i++) x -= len(train[i]); return x - len(train[k]) / 2; };
@@ -97,7 +98,10 @@ export const zug: Script = {
       },
       update(dt) {
         jobs.run(); sky.update(dt);
-        v += lim(want - v, -1500 * dt, 1500 * dt); nose += v * dt;
+        // Angeschubst rollt der Zug aus, am Rand prallt er sanft zurück
+        if (want || lapping) free = false;
+        const brake = free ? 190 + abs(v) * 0.4 : 1500; v += lim(want - v, -brake * dt, brake * dt); nose += v * dt;
+        if (free && ((v > 0 && nose > edge()) || (v < 0 && nose - total() < -edge()))) { if (abs(v) > 150) { sound.blip("thud"); for (const q of train) q.t.plop(2); } v *= -0.4; }
         if (!want && abs(v) < 20) v = 0;
         for (const q of locos) {
           const t = q.t, was = q.x;
@@ -126,7 +130,7 @@ export const zug: Script = {
         const q = locos.find((u) => u.t === t);
         if (!q) { sky.home.x = lim(sky.sun.x, -700, 700); return true; }
         calm = 0; changed = true;
-        if (t.y < high + 190 && abs(t.z) < 260) { couple(q); return true; }
+        if (t.y < high + 190 && abs(t.z) < 260) { couple(q); if (abs(t.push) > NUDGE) { v = lim(t.push, -1300, 1300) * mix(0.5, 1, len(q) / total()); free = true; sound.blip("whoosh"); } return true; }
         return false;
       },
       floor: (t) => locos.some((q) => q.t === t) ? high : undefined,

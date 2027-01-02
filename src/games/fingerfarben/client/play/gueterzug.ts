@@ -2,6 +2,7 @@
 import * as sound from "../sound";
 import { GROUND, Jobs, lim, mix, sunny, sunPieces } from "./kit";
 import type { Act, Script } from "./script";
+import { NUDGE } from "./glide";
 import type { Theater } from "./theater";
 import type { Thing } from "./thing";
 
@@ -33,7 +34,8 @@ export const gueterzug: Script = {
     const rolls = [1, 2, 3, 4, 5, 6, 7].map((n) => [st.get(`r${n}`), n < 5 ? 60 : 65] as const);
     const load: Box[] = [["rund1", 72], ["rund2", 84], ["rund3", 70], ["eck1", 100], ["eck2", 80], ["eck3", 110]].map(([n, half], i) => { const t = st.get(n as string); t.grab = t.peel = true; t.upright = false; t.reach = 90; t.rest = half as number; t.bounce = 0.3; if (i < 3) t.round = half as number; return { t, seat: i, half: half as number, away: false, wob: 0, still: 0 }; });
     /** v: Tempo. party: So wild tanzen sie. look: Die Lok schaut zurück. */
-    let v = 0, want = 0, party = 0, look = 0, going = false, knows = 0;
+    let v = 0, want = 0, party = 0, look = 0, going = false, knows = 0, free = false;
+    function roll(k: number): void { if (abs(train.push) < NUDGE) return; v = lim(train.push, -1300, 1300) * k; free = true; sound.blip("whoosh"); }
     const edge = () => st.half(0), out = () => edge() + 780 * S, place = (q: Box) => ({ x: SEATS[q.seat] - 840, y: 1000 - BED + q.half });
     function* run(to: () => number, speed: number): Act { for (let n = 0; n < 25; n += st.dt) { const d = to() - train.x; if (abs(d) < 4) break; want = Math.sign(d) * speed * lim(abs(d) / 150, 0.12, 1); yield; } want = 0; }
     /** Alle stehen auf einmal still. Aber eins wackelt noch. */
@@ -89,7 +91,10 @@ export const gueterzug: Script = {
       },
       update(dt) {
         jobs.run(); sky.update(dt);
-        v += lim(want - v, -1100 * dt, 1100 * dt); if (!want && abs(v) < 15) v = 0;
+        // Angeschubst rollt er aus, am Rand prallt er sanft zurück
+        if (want) free = false;
+        const brake = free ? 190 + abs(v) * 0.4 : 1100; v += lim(want - v, -brake * dt, brake * dt);
+        if (free && train.x * v > 0 && abs(train.x) > edge() * 0.5) { if (abs(v) > 150) { sound.blip("thud"); train.plop(2); } v *= -0.4; } if (!want && abs(v) < 15) v = 0;
         const was = train.x; if (!train.grip) train.x += v * dt;
         const d = train.grip ? dt * 200 : train.x - was; if (abs(d) < 200) for (const [w, r] of rolls) w.r -= d / (r * S);
         // Getanzt wird nur, solange der Zug fährt
@@ -125,12 +130,12 @@ export const gueterzug: Script = {
           if (near[k] < 190) { const other = load.find((u) => u.seat === k && u !== q); if (other) { other.seat = q.seat; if (other.t.parent === train) jobs.add(leap(other, 170)); } q.seat = k; jobs.add(home(q)); return true; }
           q.still = 0; t.upright = !t.round; return false;
         }
-        if (t === train) { if (t.y > high + 8) return false; return true; }
+        if (t === train) { if (t.y > high + 8) return false; roll(1); return true; }
         if (t === sky.sun) { sky.home.x = lim(t.x, -700, 700); }
         return true;
       },
       floor: (t) => t === train ? high : undefined,
-      landed(t) { sound.blip(t === train ? "thud" : "plop"); },
+      landed(t) { sound.blip(t === train ? "thud" : "plop"); if (t === train) roll(0.8); },
       tap(t) {
         const q = load.find((u) => u.t === st.touched);
         if (q && q.t.parent === null && t === q.t) { q.still = 1; t.mode = "rest"; jobs.add(home(q)); return; }

@@ -22,7 +22,7 @@ export const motorrad: Script = {
   setup(st: Theater) {
     const bike = st.get("maschine"), rear = st.get("hinten"), front = st.get("vorn"), rider = st.get("fahrer"), helmet = st.get("helm"), frame = st.get("rahmen"), cloud = st.get("wolke"), sun = st.get("sonne"), rays = st.get("strahlen"), jobs = new Jobs(), edge = () => st.half(0), K = S * min(1, edge() / 590), MID = 415 * K, R = 155;
     const sky = new Sky(st, (t) => t === cloud && pillow); sky.add(sun, hang(st, sun, -0.18, 0.95, 190, -300)); const spot = sky.add(cloud, hang(st, cloud, 0.5, 1.25, 260, -60));
-    bike.s = K; bike.faces = 1; bike.grab = true; bike.upright = false; bike.rest = R; bike.reach = 420; bike.y = GROUND + R * K; bike.x = -edge() * 0.55 - MID; bike.bounce = 0.12;
+    bike.s = K; bike.faces = 1; bike.grab = true; bike.upright = false; bike.rest = R; bike.reach = 420; bike.rolls = 1.1; bike.y = GROUND + R * K; bike.x = -edge() * 0.55 - MID; bike.bounce = 0.12;
     const fork = st.get("gabel"); for (const t of [front, fork]) { t.grab = t.handle = true; t.reach = 170; } rider.grab = rider.peel = true; rider.upright = false; rider.reach = 260; rider.rest = 245; rider.bounce = 0.15;
     /** tilt: wie hoch das Vorderrad ist. v: Tempo. pillow: Die Wolke fängt gerade auf. */
     let tilt = 0, tiltTo = 0, tv = 0, v = 0, want = 0, rev = 0, pillow = false, film = true, seen = 0, glance = 0, riding = false, lonely = 0;
@@ -90,7 +90,7 @@ export const motorrad: Script = {
           const a = (tiltTo - tilt) * (tiltTo > tilt ? 110 : 75) - tv * (tiltTo > tilt ? 15 : 6); tv += a * dt; tilt += tv * dt;
           if (tilt < 0) { if (tv < -1.2) { sound.blip("thud"); bike.plop(3.5); helmet.plop(2); } tilt = 0; tv = tv < -1.6 ? -tv * 0.22 : 0; }
         }
-        if (bike.grip || bike.mode !== "rest") { want = v = 0; rear.r -= dt * 9; front.r -= dt * 9; bike.r += (sin(st.t * 5) * 0.06 - bike.r) * min(1, dt * 8); tilt = tiltTo = 0; riding = false; }
+        if (bike.grip || bike.mode !== "rest") { want = v = 0; const turn = bike.mode === "glide" ? bike.vx * dt / (R * K) : dt * 9; rear.r -= turn; front.r -= turn; if (bike.mode !== "glide") bike.r += (sin(st.t * 5) * 0.06 - bike.r) * min(1, dt * 8); tilt = tiltTo = 0; riding = false; }
         else { bike.x += v * dt; bike.y += (GROUND + R * K - bike.y) * min(1, dt * 16); bike.z += (0 - bike.z) * min(1, dt * 5); bike.r = tilt + rev * sin(st.t * 60) * 0.008; rear.r -= v * dt / (R * K) + rev * dt * 20; front.r -= tilt > 0.05 ? dt * 3 : v * dt / (R * K); frame.lift = rev * abs(sin(st.t * 50)) * 6; }
         helmet.r += ((glance ? -0.55 : lim(-v * 0.0002, -0.12, 0.12) + (on() ? tilt * -0.35 : 0)) - helmet.r) * min(1, dt * 9);
         // Die Wolke sinkt unter seinem Gewicht
