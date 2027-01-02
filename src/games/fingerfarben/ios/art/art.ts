@@ -115,8 +115,11 @@ export const ground = (): HTMLCanvasElement => sheet(wash(6, -20, 1220, 4, 20), 
 export function drop(g: CanvasRenderingContext2D, c: HTMLCanvasElement): void { g.save(); g.shadowColor = "#1e2a3a88"; g.shadowBlur = 34; g.shadowOffsetX = 20; g.shadowOffsetY = 26; g.drawImage(c, 0, 0); g.restore(); }
 export function icon(size: number): HTMLCanvasElement {
   const [c, g] = canvas(), [o, q] = canvas(size, size), parts = hand(LOOK), box = rest(parts), s = box.h * 1.26;
-  g.drawImage(ground(), -120, -90, W + 240, H + 180); drop(g, pose(parts, 0, box)); // der Grund reicht über den Ausschnitt hinaus
-  q.imageSmoothingQuality = "high"; q.drawImage(c, box.x + box.w / 2 - s / 2, box.y + box.h / 2 - s / 2, s, s, 0, 0, size, size);
+  drop(g, pose(parts, 0, box));
+  q.imageSmoothingQuality = "high";
+  // Der Ausschnitt um die Hand reicht über das Blatt hinaus, darum der Grund für sich
+  q.drawImage(ground(), (W - H) / 2, 0, H, H, 0, 0, size, size);
+  q.drawImage(c, box.x + box.w / 2 - s / 2, box.y + box.h / 2 - s / 2, s, s, 0, 0, size, size);
   return o;
 }
 /** Kleinster Ausschnitt, in dem etwas zu sehen ist */
