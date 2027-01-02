@@ -18,7 +18,7 @@ export const monstertruck: Script = {
   setup(st: Theater) {
     const truck = st.get("truck"), body = st.get("aufbau"), tires = [st.get("radH"), st.get("radV")], cloud = st.get("wolke"), sun = st.get("sonne"), rays = st.get("strahlen"), jobs = new Jobs(), edge = () => st.half(0), K = S;
     const sky = new Sky(st); sky.add(sun, hang(st, sun, -0.18, 0.95, 185, -300)); const over = sky.add(cloud, hang(st, cloud, 0.3, 1.2, 190, -40)); over.y = cloud.y = min(over.y, GROUND + 590);
-    truck.s = K; truck.faces = 1; truck.grab = true; truck.upright = false; truck.rest = 215; truck.reach = 660; truck.x = -edge() * 0.45; truck.bounce = 0.25; for (const t of tires) t.grab = true;
+    truck.s = K; truck.faces = 1; truck.grab = true; truck.upright = false; truck.rest = 215; truck.reach = 660; truck.rolls = 0.9; truck.x = -edge() * 0.45; truck.bounce = 0.25; for (const t of tires) t.grab = true;
     /** Radgröße: soll, ist, Tempo. soft: So schlapp ist der Reifen. */
     const to = [1, 1], big = [1, 1], bv = [0, 0]; let soft = 0, px = truck.x, flying = false, bumped = 0, jolt = 0;
     const low = () => GROUND + 215 * min(big[0], big[1]) * (1 - soft * 0.25) * K;
@@ -68,7 +68,7 @@ export const monstertruck: Script = {
         const h = (big[0] + big[1]) / 2 - min(big[0], big[1]);
         body.y = body.spot.y + 215 * (h + Math.max(0, min(big[0], big[1]) - 1) * 0.62) + jolt * sin(st.t * 60) * 10 + sin(st.t * 2) * 2; body.r = atan2(215 * (big[1] - big[0]), 730);
         if (!truck.grip && truck.mode === "rest" && !flying) { truck.y += (low() - truck.y) * min(1, dt * 25); truck.z += (0 - truck.z) * min(1, dt * 5); truck.r *= 1 - min(1, dt * 8); }
-        const d = truck.grip ? dt * 260 : flying ? dt * 500 : truck.x - px; px = truck.x; if (abs(d) < 300) for (const i of [0, 1]) tires[i].r -= d / (215 * big[i] * K);
+        const d = truck.grip && truck.y > low() + 15 ? dt * 260 : flying ? dt * 500 : truck.x - px; px = truck.x; if (abs(d) < 300) for (const i of [0, 1]) tires[i].r -= d / (215 * big[i] * K);
         // Wer so groß ist, stößt an die Wolke
         bumped -= dt; const top = st.point(body, [840, 250]);
         if (!flying && !cloud.grip && bumped < 0 && hypot(top.x - cloud.x, top.y - cloud.y) < 95) { bumped = 0.7; cloud.plop(4); over.y += 40; over.x += (cloud.x > truck.x ? 1 : -1) * 60; sound.blip("plop", 4); }

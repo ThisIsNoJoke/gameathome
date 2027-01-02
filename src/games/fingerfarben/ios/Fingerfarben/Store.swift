@@ -1,12 +1,12 @@
 // Nur in der Fassung mit Käufen (Schalter SHOP, siehe README)
-#if SHOP
+#if SHOP && !PROBE
 import StoreKit
 import UIKit
 
-/// Bilderpakete als Einmalkäufe über den App Store. Kein eigener Server, kein Konto.
+/// Das Abo über den App Store, monatlich oder jährlich. Kein eigener Server, kein Konto.
 @MainActor
 final class Store {
-    static let ids = ["fingerfarben.baustelle", "fingerfarben.einsatz", "fingerfarben.flitzer", "fingerfarben.reise", "fingerfarben.tiere", "fingerfarben.bunt", "fingerfarben.alle38"]
+    static let ids = ["fingerfarben.abo.jahr", "fingerfarben.abo.monat"]
 
     var changed: () -> Void = {}
     /// Zuletzt bekannter Stand aus einer Datei: So geht die App sofort auf, ohne auf StoreKit zu warten
@@ -20,7 +20,7 @@ final class Store {
     private var updates: Task<Void, Never>?
 
     init() {
-        // Käufe von anderen Geräten, Freigaben durch Eltern, Erstattungen
+        // Abos von anderen Geräten, Freigaben durch Eltern, Verlängerungen, Erstattungen
         updates = Task { [weak self] in
             for await result in Transaction.updates {
                 if case .verified(let transaction) = result { await transaction.finish() }
@@ -31,6 +31,7 @@ final class Store {
 
     deinit { updates?.cancel() }
 
+    /// Das Ende eines Abos meldet StoreKit nicht von selbst: Bridge fragt deshalb jedes Mal nach, wenn die App nach vorn kommt
     func refresh() async {
         var now: Set<String> = []
         for await result in Transaction.currentEntitlements {
@@ -47,7 +48,16 @@ final class Store {
         if products.count < Self.ids.count, let found = try? await Product.products(for: Self.ids) {
             for product in found { products[product.id] = product }
         }
-        return Self.ids.compactMap { id in products[id].map { ["id": id, "price": $0.displayPrice] } }
+        return Self.ids.compactMap { id in products[id].map(Self.offer) }
+    }
+
+    private static func offer(_ product: Product) -> [String: String] {
+        var offer = ["id": product.id, "price": product.displayPrice]
+        // Jahrespreis auf den Monat umgerechnet, in Währung und Schreibweise des Stores
+        if let period = product.subscription?.subscriptionPeriod, period.unit == .year {
+            offer["month"] = (product.price / Decimal(12 * period.value)).formatted(product.priceFormatStyle)
+        }
+        return offer
     }
 
     func buy(_ id: String, in scene: UIWindowScene) async -> String {
@@ -66,6 +76,13 @@ final class Store {
         } catch {
             return "failed"
         }
+    }
+
+    /// Apples eigene Ansicht zum Wechseln und Kündigen
+    func manage(in scene: UIWindowScene) async -> Bool {
+        do { try await AppStore.showManageSubscriptions(in: scene) } catch { return false }
+        await refresh()
+        return true
     }
 
     func restore() async -> Bool {

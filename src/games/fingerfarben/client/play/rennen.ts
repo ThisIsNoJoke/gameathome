@@ -28,7 +28,7 @@ export const rennen: Script = {
     const LANES = [-330, -90, 150], S = [0.66, 0.62, 0.57].map((s) => s * min(1, edge() / 620));
     const cars = [1, 2, 3].map((n, i) => {
       const t = st.get(`auto${n}`), list = [st.get(`hinten${n}`), st.get(`vorn${n}`)];
-      t.s = S[i]; t.faces = 1; t.grab = true; t.reach = half; t.bounce = 0.15; stand(t, -edge() * 0.5 - i * 30, LANES[i]);
+      t.s = S[i]; t.faces = 1; t.grab = true; t.reach = half; t.rolls = 1.2; t.bounce = 0.15; stand(t, -edge() * 0.5 - i * 30, LANES[i]);
       return { t, body: st.get(`blech${n}`), roll: wheels(t, list, 66 * (1 + i * 0.05)), home: -edge() * [0.36, 0.44, 0.52][i], last: t.x, from: 0, rough: 0, busy: false };
     });
     type Car = typeof cars[number];
@@ -109,7 +109,7 @@ export const rennen: Script = {
         const c = cars.find((q) => q.t === t);
         if (!c) { if (flags.some((f) => f.t === t)) return false; return true; }
         // Zurückgezogen und losgelassen
-        if (t.y < GROUND + 90) { const pull = c.from - t.x; if (pull > 40) { stand(t, t.x, t.z); c.busy = true; jobs.add((function* (): Act { sound.blip("whoosh"); yield* windUp(st, t, lim(pull * 1.5, 120, 400), c.home); c.busy = false; })()); return true; } }
+        if (t.y < GROUND + 90) { const pull = c.from - t.x; if (pull > 40 && abs(t.push) < 420) { stand(t, t.x, t.z); c.busy = true; jobs.add((function* (): Act { sound.blip("whoosh"); yield* windUp(st, t, lim(pull * 1.5, 120, 400), c.home); c.busy = false; })()); return true; } }
         return false;
       },
       landed() { sound.blip("thud"); },

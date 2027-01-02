@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0d332c" />
+  <title>Spieleabend: Diagnose</title>
+  <style>
+    :root { color-scheme: dark; --card: #14463d; --ink: #fff6e3; --soft: #b9d3ca; --good: #7be06a; --warn: #f2b134; --bad: #ff8a6b; font-family: ui-rounded, "Nunito", "Segoe UI", system-ui, sans-serif; }
+    * { box-sizing: border-box; }
+    body { margin: 0 auto; max-width: 980px; padding: max(18px, env(safe-area-inset-top)) 16px 40px; background: #0d332c; color: var(--ink); line-height: 1.4; }
+    h1 { margin: 0 0 4px; font-size: 1.7rem; } h2 { margin: 28px 0 10px; font-size: 1.15rem; } p { margin: 0; color: var(--soft); }
+    a { color: var(--ink); } button { font: inherit; font-weight: 700; padding: 10px 16px; border: 0; border-radius: 99px; background: #2b6a5c; color: var(--ink); cursor: pointer; } :focus-visible { outline: 3px solid var(--warn); outline-offset: 2px; }
+    #top { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; } #top div { min-width: 0; }
+    #devices { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 10px; }
+    .dev { background: var(--card); border-radius: 16px; padding: 12px 14px; } .dev header { display: flex; justify-content: space-between; gap: 10px; font-weight: 800; } .dev small { display: block; color: var(--soft); font-size: .86rem; margin-top: 2px; }
+    .dev header span { white-space: nowrap; } .da { color: var(--good); } .hintergrund, .still { color: var(--warn); } .weg, .bad { color: var(--bad); }
+    ol { list-style: none; margin: 0; padding: 0; font-size: .92rem; } li { display: grid; grid-template-columns: 5.2em 8.5em 1fr; gap: 10px; padding: 7px 0; border-top: 1px solid #ffffff1f; overflow-wrap: anywhere; } li time { color: var(--soft); font-variant-numeric: tabular-nums; } li b { overflow: hidden; text-overflow: ellipsis; }
+    @media (max-width: 560px) { li { grid-template-columns: 5em 1fr; } li span { grid-column: 1 / -1; } }
+  </style>
+</head>
+<body>
+  <div id="top"><div><h1 id="state">Verbinde …</h1><p id="host"></p></div><button id="copy" type="button">Bericht kopieren</button></div>
+  <h2>Geräte</h2><div id="devices"></div>
+  <h2>Was passiert ist</h2><ol id="log"></ol>
+  <p style="margin-top: 24px"><a href="/">Zur Spielauswahl</a></p>
+  <script>
+    const el = (id) => document.getElementById(id), make = (tag, cls, ...kids) => { const n = document.createElement(tag); n.className = cls; n.append(...kids); return n; };
+    const STATE = { da: "da", hintergrund: "im Hintergrund", still: "antwortet nicht", weg: "weg" }, clock = (at) => new Date(at).toLocaleTimeString("de-DE");
+    const span = (s) => (s < 90 ? `${s} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1).replace(".", ",")} h`);
+    const facts = (d) => [`${d.screen ? "Bildschirm" : "Handy"}: ${d.model}${d.app ? ", vom Home-Bildschirm" : ""}`, d.game && d.game !== "party" ? `Spiel: ${d.game}` : "Auf der Auswahl", `Antwort in ${d.rtt} ms, ${d.fps || "?"} Bilder/s`, `${d.drops} Aussetzer, ${d.errors} Meldungen`];
+    let last = null, info = null;
+    const status = (d) => STATE[d.state] + (d.state === "still" || d.state === "weg" ? ` seit ${span(d.quiet)}` : "");
+    function draw() {
+      const { devices, log, up } = last;
+      el("state").textContent = "Server läuft";
+      el("host").textContent = `${info?.advertisedHost ?? location.host}, seit ${span(Math.round(up / 1000))} an. Adressen: ${info?.ipAddresses?.join(", ") || "unbekannt"}`;
+      el("devices").replaceChildren(...(devices.length ? devices.map((d) => make("article", "dev", make("header", "", `${d.name} (${d.n})`, make("span", d.state, status(d))), ...facts(d).map((t) => make("small", "", t)))) : [make("p", "", "Noch kein Gerät verbunden.")]));
+      el("log").replaceChildren(...[...log].reverse().map((e) => make("li", "", make("time", "", clock(e.at)), make("b", "", e.who), make("span", e.bad ? "bad" : "", e.text))));
+    }
+    async function load() {
+      try {
+        info ??= await fetch("/api/info").then((r) => r.json());
+        last = await fetch("/api/diag", { cache: "no-store" }).then((r) => r.json());
+        draw();
+      } catch { el("state").textContent = "Server nicht erreichbar"; }
+      setTimeout(load, 2000);
+    }
+    el("copy").onclick = () => {
+      if (!last) return;
+      const t = document.createElement("textarea"); // navigator.clipboard braucht HTTPS
+      t.value = ["Spieleabend, Diagnose " + new Date(last.now).toLocaleString("de-DE"), "", ...last.devices.map((d) => `${d.name} (${d.n}), ${status(d)}. ${facts(d).join(". ")}`), "", ...last.log.map((e) => `${clock(e.at)} ${e.bad ? "!" : " "} ${e.who}: ${e.text}`)].join("\n");
+      document.body.append(t); t.select();
+      const ok = document.execCommand("copy");
+      t.remove();
+      el("copy").textContent = ok ? "Kopiert" : "Kopieren geht hier nicht";
+      setTimeout(() => { el("copy").textContent = "Bericht kopieren"; }, 2500);
+    };
+    load();
+  </script>
+</body>
+</html>

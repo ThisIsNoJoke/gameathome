@@ -101,6 +101,8 @@ export class RoomManager {
     if (role === "screen") {
       room.screens.delete(ws);
     } else {
+      // Alte Verbindung eines Spielers, der längst neu verbunden ist
+      if (room.pads.get(id) !== ws) return;
       room.pads.delete(id);
 
       // Spieler-Slot kurz für WLAN-Wackler / Display-Lock behalten

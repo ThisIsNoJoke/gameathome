@@ -2,6 +2,7 @@
 import * as sound from "../sound";
 import { hang, heldNear, Jobs, lim, mix, sunPieces, twirl, type Spot } from "./kit";
 import type { Act, Script } from "./script";
+import { NUDGE } from "./glide";
 import type { Theater } from "./theater";
 import type { Thing } from "./thing";
 
@@ -37,7 +38,7 @@ export const flugzeug: Script = {
     let writing = false;
     /** Wo es war: Die Spur kommt hinten aus dem Heck und folgt genau dem geflogenen Weg */
     const flown: { x: number; y: number; d: boolean; way: number }[] = [];
-    let gone = 0, inked = false;
+    let gone = 0, climb = 0, inked = false;
     /** Fliegt Punkt für Punkt die Linie ab. f bekommt 0 bis 1. */
     function* along(f: (k: number) => At, secs: number): Act {
       draw = true;
@@ -124,7 +125,8 @@ export const flugzeug: Script = {
           while (path.length && go > 0) { const p = path[0], d = hypot(p.x - ship.x, p.y - ship.y); if (d <= go) { ship.x = p.x; ship.y = p.y; go -= d; path.shift(); draw = d < 90; } else { ship.x += (p.x - ship.x) / d * go; ship.y += (p.y - ship.y) / d * go; draw = d < 90; go = 0; } }
           if (!path.length && !writing) { draw = false; }
         }
-        if (ship.grip) { path.length = 0; draw = true; }
+        if (ship.grip) { path.length = 0; draw = true; climb = lim(ship.grip.vy, -900, 900); }
+        if (path.length && ship.mode === "coast") ship.mode = "rest";
         const dx = ship.x - px, dy = ship.y - py, far = hypot(dx, dy); px = ship.x; py = ship.y;
         const idle = far < 20 * dt;
         if (!idle && far < 400) { const a = atan2(dy, dx), d = atan2(sin(a - head), cos(a - head)); head += d * min(1, dt * 13); }
@@ -147,7 +149,8 @@ export const flugzeug: Script = {
         draw = true; const a = { x: (ship.x > 0 ? -1 : 1) * wide() * 0.55, y: (Math.random() - 0.5) * high() }; yield* fly(() => a, 560, 80, 4); draw = false;
       },
       taken() {},
-      drop(t) { if (t === ship) { draw = false; } return true; },
+      drop(t) { if (t === ship) { draw = false; // Angeschubst segelt es weiter
+        if (hypot(t.push, climb) > NUDGE) { t.vx = lim(t.push, -1400, 1400); t.vy = climb; t.mode = "coast"; sound.blip("whoosh"); } } return true; },
       tap(t) {
         if (t === ship) { path.length = 0; const c = { x: ship.x, y: ship.y }, r = 130 * fit, a0 = cos(head) < 0 ? 1 : -1; sound.blip("whoosh"); return (function* (): Act { yield* along((k) => ({ x: c.x - a0 * sin(k * PI * 2) * r, y: c.y + (1 - cos(k * PI * 2)) * r * (c.y > 0 ? -1 : 1) }), 1.1); draw = false; })(); }
         t.plop(4); if (t === sun) twirl(st, jobs, rays);

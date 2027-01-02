@@ -1,54 +1,64 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { ALL, closedSheets, FREE_SHEETS, gain, IN_ALL, OPEN, openSheets, PACKS, WEEKLY, weekly } from "../src/games/fingerfarben/packs";
+import { closedSheets, FREE_SHEETS, OPEN, openSheets, planOf, PLANS, WEEKLY, weekly } from "../src/games/fingerfarben/packs";
 import { STAGED } from "../src/games/fingerfarben/client/play/list";
 import { SHEETS } from "../src/games/fingerfarben/shared";
 
-test("Jedes Ausmalbild steckt in genau einem Paket, leere Blätter sind immer gratis", () => {
-  expect(PACKS.flatMap((p) => p.sheets).toSorted()).toEqual(SHEETS.filter((s) => !s.startsWith("leer")).toSorted());
+const dir = "src/games/fingerfarben/ios/", read = (f: string) => readFileSync(dir + f, "utf8");
+
+test("Ohne Abo sind nur die freien Bilder offen, mit jedem Abo alle, auch künftige", () => {
   for (const s of ["leer", "leer-2"] as const) expect(FREE_SHEETS).toContain(s);
-  expect(new Set(FREE_SHEETS).size).toBe(FREE_SHEETS.length);
-});
-test("Käufe schalten genau ihr Paket frei, Alles schaltet alles frei", () => {
-  const free = FREE_SHEETS.length;
-  expect(openSheets([])).toHaveLength(free);
-  expect(closedSheets([])).toHaveLength(SHEETS.length - free);
-  for (const p of PACKS) expect(openSheets([p.id])).toHaveLength(free + gain(p).length);
-  expect(openSheets([ALL])).toEqual([...SHEETS]);
-  expect(closedSheets([ALL])).toEqual([]);
-  expect(openSheets(["unbekannt"])).toHaveLength(free);
-});
-test("Alle 38 Bilder sind genau 38, künftige Pakete gehören nicht dazu", () => {
-  expect(PACKS.filter((p) => IN_ALL.includes(p.id)).flatMap((p) => p.sheets)).toHaveLength(38);
-  PACKS.push({ id: "fingerfarben.neu", name: "Neu", en: "New", sheets: ["neu" as never] });
+  expect(openSheets([]).toSorted()).toEqual(FREE_SHEETS.toSorted());
+  expect(closedSheets([])).toHaveLength(SHEETS.length - FREE_SHEETS.length);
+  expect(openSheets(["unbekannt", "fingerfarben.alle38"])).toHaveLength(FREE_SHEETS.length);
   (SHEETS as unknown as string[]).push("neu");
-  try { expect(closedSheets([ALL])).toEqual(["neu" as never]); expect(closedSheets([OPEN])).toEqual([]); }
-  finally { PACKS.pop(); (SHEETS as unknown as string[]).pop(); }
+  try { for (const id of [...PLANS.map((p) => p.id), OPEN]) expect(closedSheets([id])).toEqual([]); expect(closedSheets([])).toContain("neu" as never); }
+  finally { (SHEETS as unknown as string[]).pop(); }
+});
+test("Zwei Abos: monatlich und im Jahr, das im Jahr ist günstiger", () => {
+  const [year, month] = PLANS;
+  expect([year.months, month.months]).toEqual([12, 1]);
+  expect(year.price).toBeLessThan(month.price * 12);
+  expect(planOf([month.id])).toBe(month);
+  expect(planOf([OPEN])).toBeUndefined();
 });
 test("Bild der Woche: wechselt montags, war vorher verschlossen und hat eine neue Geschichte", () => {
-  for (const s of WEEKLY) { expect(FREE_SHEETS).not.toContain(s); expect(STAGED.has(s)).toBe(true); }
+  // Jedes verschlossene Bild kommt genau einmal dran. Fehlt hier ein neues, gehört es hinten in ROUND.
+  expect(WEEKLY.toSorted()).toEqual(closedSheets([]).toSorted());
+  for (const s of WEEKLY) expect(STAGED.has(s)).toBe(true);
   const day = (d: number, h = 12) => new Date(2027, 0, d, h).getTime(); // 4.1.2027 ist ein Montag
   expect(weekly([], day(4, 0))).toBe(weekly([], day(10, 23)));
   expect(weekly([], day(3, 23))).not.toBe(weekly([], day(4, 0)));
   expect(new Set(WEEKLY.map((_, i) => weekly([], day(4 + 7 * i)))).size).toBe(WEEKLY.length);
-  // Was schon gekauft ist, wird übersprungen
-  for (let i = 0; i < 5; i++) expect(openSheets([PACKS[1].id])).not.toContain(weekly([PACKS[1].id], day(4 + 7 * i))!);
-  expect(weekly([ALL])).toBeNull();
+  for (const p of PLANS) expect(weekly([p.id])).toBeNull();
 });
-test("Die App kennt dieselben Kennungen", () => {
-  const ids = [...PACKS.map((p) => p.id), ALL], dir = "src/games/fingerfarben/ios/";
-  const swift = readFileSync(`${dir}Fingerfarben/Store.swift`, "utf8"), kit = JSON.parse(readFileSync(`${dir}Fingerfarben.storekit`, "utf8"));
-  for (const id of ids) expect(swift).toContain(`"${id}"`);
-  expect(kit.products.map((p: { productID: string }) => p.productID)).toEqual(ids);
+test("Die App kennt dieselben Kennungen, und die Testpreise stimmen überein", () => {
+  const swift = read("Fingerfarben/Store.swift"), groups = JSON.parse(read("Fingerfarben.storekit")).subscriptionGroups;
+  for (const p of PLANS) expect(swift).toContain(`"${p.id}"`);
+  expect(groups).toHaveLength(1); // eine Gruppe, sonst könnte man beide zugleich abonnieren
+  expect(groups[0].subscriptions.map((p: { productID: string; displayPrice: string }) => [p.productID, +p.displayPrice])).toEqual(PLANS.map((p) => [p.id, p.price]));
 });
 test("Kauf-Code steckt genau dann in der iPad-App, wenn in Xcode der Schalter SHOP an ist", () => {
-  const dir = "src/games/fingerfarben/ios/", js = readFileSync(`${dir}Fingerfarben/web/app.js`, "utf8");
-  const on = (readFileSync(`${dir}Fingerfarben.xcodeproj/project.pbxproj`, "utf8").match(/SWIFT_ACTIVE_COMPILATION_CONDITIONS = [^;]*\bSHOP\b/g) ?? []).length;
+  const js = read("Fingerfarben/web/app.js");
+  const on = (read("Fingerfarben.xcodeproj/project.pbxproj").match(/SWIFT_ACTIVE_COMPILATION_CONDITIONS = [^;]*\bSHOP\b/g) ?? []).length;
   expect([0, 2]).toContain(on); // Debug und Release gleich
-  for (const word of ["Restore purchases", "data-buy"]) expect(js.includes(word)).toBe(on > 0);
+  for (const word of ["Restore subscription", "data-buy"]) expect(js.includes(word)).toBe(on > 0);
   expect(js).toContain("This app collects no data");
+});
+test("Das gespielte Abo kann nicht in den App Store", () => {
+  const conditions = [...read("Fingerfarben.xcodeproj/project.pbxproj").matchAll(/SWIFT_ACTIVE_COMPILATION_CONDITIONS = ([^;]*);/g)].map((m) => m[1]);
+  for (const c of conditions) if (/\bPROBE\b/.test(c)) expect(c).toMatch(/\bDEBUG\b/);
+  expect(read("Fingerfarben.xcodeproj/xcshareddata/xcschemes/Fingerfarben.xcscheme")).toContain('<ArchiveAction buildConfiguration="Release"');
+  const swift = read("Fingerfarben/Probe.swift");
+  expect(swift).toMatch(/^\/\/.*\n#if PROBE\n#if !DEBUG\n#error/);
+  expect(swift.trimEnd().endsWith("#endif")).toBe(true);
+  expect(read("Fingerfarben/web/app.js")).not.toContain("Pretend");
+});
+test("Eltern lesen vor dem Abo, was danach passiert, und finden alles, was Apple verlangt", () => {
+  const shop = readFileSync("src/games/fingerfarben/client/shop.ts", "utf8");
+  for (const words of ["The animations end with the subscription", "Everything your child has painted stays", "renews automatically", "Restore subscription", "Manage subscription", "Terms of Use", "Privacy Policy"]) expect(shop).toContain(words);
 });
 test("Vor der Rechenaufgabe steht nichts vom Kaufen", () => {
   const main = readFileSync("src/games/fingerfarben/client/main.ts", "utf8");
-  expect(main).not.toMatch(/say\([^)]*(kauf|buy|purchase|preis|price|€)/i);
+  expect(main).not.toMatch(/say\([^)]*(kauf|buy|purchase|preis|price|\babo|subscri|renew|erneuer|€)/i);
 });
