@@ -26,6 +26,10 @@ final class SplashView: UIView {
     private let animal = UIView(frame: CGRect(origin: .zero, size: HandPart.size))
     private let hand = UIView(frame: CGRect(origin: .zero, size: HandPart.size))
     private var parts: [String: UIImageView] = [:]
+    /// iOS zeigt sein Standbild noch, wenn die Ansicht längst da ist. Erst wenn so viele Bilder flüssig liefen, ist die Hand wirklich zu sehen, spätestens aber nach dieser Zeit im Vordergrund.
+    private static let smoothFrames = 12, latest: CFTimeInterval = 1.5
+    private var link: CADisplayLink?
+    private var last: CFTimeInterval = 0, since: CFTimeInterval = 0, smooth = 0
     private var awake = false, changed = false, shown = false, walking = false, gone = false
     private var calm: Bool { UIAccessibility.isReduceMotionEnabled }
 
@@ -66,13 +70,29 @@ final class SplashView: UIView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
+        // Die Uhr hält die Ansicht fest, darum mit ihr zusammen aufhören
+        if window == nil { link?.invalidate(); link = nil }
         guard window != nil, !awake else { return }
-        awake = true
         animal.layer.shadowColor = UIColor(red: 0.12, green: 0.16, blue: 0.23, alpha: 1).cgColor
         animal.layer.shadowOffset = CGSize(width: 20, height: 26)
         animal.layer.shadowRadius = 17
         animal.layer.shadowOpacity = 0.5
-        if !calm { become() }
+        guard !calm, link == nil else { return }
+        let link = CADisplayLink(target: self, selector: #selector(tick))
+        link.add(to: .main, forMode: .common)
+        self.link = link
+    }
+
+    @objc private func tick(_ link: CADisplayLink) {
+        let gap = link.timestamp - last
+        last = link.timestamp
+        guard UIApplication.shared.applicationState == .active else { smooth = 0; since = 0; return }
+        if since == 0 { since = last }
+        smooth = gap < 0.05 ? smooth + 1 : 0
+        guard smooth >= Self.smoothFrames || last - since >= Self.latest else { return }
+        link.invalidate()
+        self.link = nil
+        become()
     }
 
     /// Hält den Endwert, die Ansicht ist gleich wieder weg
@@ -89,7 +109,7 @@ final class SplashView: UIView {
     }
 
     private func become() {
-        move(animal, "shadowOpacity", from: 0, to: 0.5, lasting: 0.2)
+        awake = true
         move(hand, "transform.rotation.z", from: 0, to: HandPart.wholeTurn * .pi / 180)
         move(hand, "transform.scale", from: 1, to: HandPart.wholeSize)
         move(hand, "transform.translation.x", from: 0, to: HandPart.right * HandPart.size.width)

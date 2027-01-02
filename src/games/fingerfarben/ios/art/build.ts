@@ -1,5 +1,6 @@
 // ios/art/build.ts — Malt App-Symbol und Startbild neu: bun run src/games/fingerfarben/ios/art/build.ts
 // Braucht einen Chromium über Playwright (nicht Teil des Repos). Nur nötig, wenn sich art.ts ändert, die Bilder sind eingecheckt.
+// Die eingecheckten hat der Pinsel aus Commit 3caa5a1 gemalt. Seitdem spritzt er und mischt jeden Ton etwas anders: Neu gemalt sähe die Hand ein wenig anders aus.
 import { mkdirSync } from "node:fs";
 import { crc32, deflateSync } from "node:zlib";
 import { createRequire } from "node:module";
@@ -14,7 +15,14 @@ await p.addScriptTag({ content: await out.outputs[0].text() });
 type Made = { icon: string; touch: string; sheet: string; hand: string; w: number; h: number; parts: (Joint & { x: number; y: number; w: number; h: number; px: number; py: number; url: string })[] };
 const made = (await p.evaluate("made()")) as Made;
 await b.close();
-const save = (path: string, url: string) => Bun.write(path, Buffer.from(url.slice(url.indexOf(",") + 1), "base64"));
+const chunk = (name: string, data: Buffer) => { const b = Buffer.alloc(data.length + 12); b.writeUInt32BE(data.length, 0); b.write(name, 4, "latin1"); data.copy(b, 8); b.writeUInt32BE(crc32(b.subarray(4, data.length + 8)), data.length + 8); return b; };
+/** Der Browser schreibt nicht dazu, dass die Farben sRGB sind. Ohne das zeigen iOS-Standbild und App sie verschieden. */
+const SRGB = chunk("sRGB", Buffer.from([0]));
+const EXIF = Buffer.from("ffe10034" + "457869660000" + "4d4d002a00000008" + "0001" + "8769000400000001" + "0000001a" + "00000000" + "0001" + "a001000300000001" + "00010000" + "00000000", "hex");
+function save(path: string, url: string): Promise<number> {
+  const b = Buffer.from(url.slice(url.indexOf(",") + 1), "base64"), png = b[0] === 137, at = png ? 33 : 2;
+  return Bun.write(path, Buffer.concat([b.subarray(0, at), png ? SRGB : EXIF, b.subarray(at)]));
+}
 async function asset(name: string, url: string): Promise<void> {
   const file = `${name}.${url.startsWith("data:image/jpeg") ? "jpg" : "png"}`, dir = `${assets}/${name}.imageset`;
   mkdirSync(dir, { recursive: true });
@@ -26,9 +34,9 @@ function opaque(rgba: Buffer, size: number): Buffer {
   const row = size * 3 + 1, raw = Buffer.alloc(row * size);
   // Jede Zeile als Unterschied zur vorigen
   for (let y = 0; y < size; y++) { raw[y * row] = 2; for (let x = 0; x < size; x++) for (let j = 0; j < 3; j++) { const o = (y * size + x) * 4 + j; raw[y * row + 1 + x * 3 + j] = rgba[o] - (y ? rgba[o - size * 4] : 0); } }
-  const part = (name: string, data: Buffer) => { const b = Buffer.alloc(data.length + 12); b.writeUInt32BE(data.length, 0); b.write(name, 4, "latin1"); data.copy(b, 8); b.writeUInt32BE(crc32(b.subarray(4, data.length + 8)), data.length + 8); return b; }, head = Buffer.alloc(13);
+  const head = Buffer.alloc(13);
   head.writeUInt32BE(size, 0); head.writeUInt32BE(size, 4); head[8] = 8; head[9] = 2;
-  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), part("IHDR", head), part("IDAT", deflateSync(raw, { level: 9 })), part("IEND", Buffer.alloc(0))]);
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", head), SRGB, chunk("IDAT", deflateSync(raw, { level: 9 })), chunk("IEND", Buffer.alloc(0))]);
 }
 await Bun.write(`${assets}/AppIcon.appiconset/icon.png`, opaque(Buffer.from(made.icon, "base64"), 1024));
 await save(`${page}/icon.png`, made.touch);
