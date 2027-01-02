@@ -243,3 +243,15 @@ test("Jedes Bild mit eigenen Nummern hat mindestens drei, und der Raum kennt die
   }
   expect(Object.keys(ACTS).toSorted()).toEqual(Object.keys(SHOWS).toSorted());
 });
+
+test("Album: nur die Striche gesichert, Vorschau später nachgereicht, beides übersteht einen Neustart", () => {
+  let text = "";
+  const a = new Album((t) => { text = t; return true; }, () => "neu"), again = () => { const b = new Album(() => true, () => "neu"); b.load(text); return b; };
+  a.put("alt", "katze", [stroke("aaaa-1")], "bild"); a.put("eins", "dino", [stroke("aaaa-2")], ""); a.last = "eins"; a.save();
+  expect(again().arts.get("eins")!.thumb).toBe("");
+  expect(again().last).toBe("eins");
+  a.put("eins", "dino", [stroke("aaaa-2"), stroke("aaaa-3")], ""); a.save();
+  expect(strokesOf(again().arts.get("eins")!).map((s) => s.id)).toEqual(["aaaa-2", "aaaa-3"]);
+  a.arts.get("eins")!.thumb = "vorschau"; a.save();
+  expect([...again().arts.values()].map((q) => q.thumb)).toEqual(["bild", "vorschau"]);
+});
