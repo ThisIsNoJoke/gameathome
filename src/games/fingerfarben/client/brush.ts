@@ -74,6 +74,8 @@ export class Brush {
   private readonly r: () => number;
   private readonly room: Room;
   private readonly rainbow: boolean;
+  /** Nie zweimal genau derselbe Ton gemischt: dieser Strich etwas wärmer, jener etwas kühler */
+  private readonly mood: number[];
   private tip: Tip | null = null;
   private turned = false;
   /** Richtung des letzten Stücks */
@@ -89,6 +91,8 @@ export class Brush {
     this.wide = SIZES[s.size];
     this.rainbow = s.color === RAINBOW;
     this.r = rng(hash(s.id));
+    const warm = (this.r() - 0.5) * 0.11, deep = (this.r() - 0.5) * 0.08;
+    this.mood = [warm + deep, deep, deep - warm];
     const n = this.n = Math.max(6, Math.round(this.wide / (this.water ? 5 : 3))), w = wander(this.r);
     this.hair = Array.from({ length: n + 1 }, (_, i) => 0.5 + w(i / n * 7) * 0.22 + (this.r() - 0.5) * (this.water ? 0.26 : 0.5));
     this.room = pool.pop() ?? { m: new Uint8Array(W * H), b: new Uint8Array(W * H), c: new Uint8Array(W * H) };
@@ -121,9 +125,9 @@ export class Brush {
   take(): Rect | null { const r = clip(this.fresh); this.fresh = null; return r; }
   private mark(a: number, b: number, c: number, d: number): void { this.box = grow(this.box, a, b, c, d); this.fresh = grow(this.fresh, a, b, c, d); }
 
-  private dab(x: number, y: number): void {
-    const { m, c } = this.room, w = this.wide * 0.86, r = clip([x - w / 2 - 3, y - w / 2 - 3, x + w / 2 + 3, y + w / 2 + 3]);
-    if (r) for (let v = r[1]; v < r[3]; v++) for (let u = r[0]; u < r[2]; u++) { const e = (1.12 - 2 * Math.hypot(u - x, v - y) / w) / 0.72; if (e > 0) { const o = v * W + u; m[o] = Math.max(m[o], Math.min(1, e) * 255); c[o] = 0; } }
+  private dab(x: number, y: number, w = this.wide * 0.86, hue = 0): void {
+    const { m, c } = this.room, r = clip([x - w / 2 - 3, y - w / 2 - 3, x + w / 2 + 3, y + w / 2 + 3]);
+    if (r) for (let v = r[1]; v < r[3]; v++) for (let u = r[0]; u < r[2]; u++) { const e = (1.12 - 2 * Math.hypot(u - x, v - y) / w) / 0.72; if (e > 0) { const o = v * W + u; m[o] = Math.max(m[o], Math.min(1, e) * 255); if (!c[o]) c[o] = hue; } }
     this.mark(x - w, y - w, x + w, y + w);
   }
   private to(x: number, y: number, round = true): void {
@@ -136,15 +140,19 @@ export class Brush {
     this.far += l;
     P.w = q.w + (this.wide * (0.84 + 0.22 * slant) * (1 - fast * 0.22) * (1 + (1 - step(0, 0.35, this.v)) * 0.12) - q.w) * 0.2;
     this.segment(q, P, l, dx, dy, this.turned ? Math.abs(this.hx * dy - this.hy * dx) + (this.hx * dx + this.hy * dy < 0 ? 1 : 0) : 1, round);
+    // Schneller Schwung: Ab und zu spritzt ein Tropfen daneben
+    if (this.r() < fast * (this.water ? 0.1 : 0.045)) { const side = (this.r() < 0.5 ? -1 : 1) * this.wide * (0.55 + this.r() * 0.45), on = this.r() * this.wide * 0.5; this.dab(x - dy * side + dx * on, y + dx * side + dy * on, this.wide * (0.06 + this.r() ** 2 * 0.15) + 3, this.rainbow ? this.hue() : 0); }
     this.hx = dx; this.hy = dy;
     this.turned = true;
     this.tip = P;
   }
+  /** Stelle im Regenbogen */
+  private hue(): number { return Math.floor(this.far / 1350 * 256) & 255; }
   /** bend: wie stark es hier abbiegt. round: rundes Ende, weil danach erst einmal nichts kommt. */
   private segment(A: Tip, B: Tip, l: number, dx: number, dy: number, bend: number, round: boolean): void {
     const { m, b, c } = this.room, n = this.n, big = Math.max(A.w, B.w) * 0.57 + 2, r = clip([Math.min(A.x, B.x) - big, Math.min(A.y, B.y) - big, Math.max(A.x, B.x) + big, Math.max(A.y, B.y) + big]);
     const val = this.hair.map((h, i) => { const o = Math.abs(i / n - 0.5); return Math.max(1, Math.min(255, 255 * ((h * 0.8 + this.r() * 0.1 + 0.1) * this.load + (this.water ? 0 : Math.exp(-(((o - 0.44) / 0.05) ** 2)) * 0.3)))); });
-    const hue = this.rainbow ? Math.floor(this.far / 1350 * 256) & 255 : 0;
+    const hue = this.rainbow ? this.hue() : 0;
     this.mark(Math.min(A.x, B.x) - big, Math.min(A.y, B.y) - big, Math.max(A.x, B.x) + big, Math.max(A.y, B.y) + big);
     if (!r) return;
     // Je Zeile nur, was wirklich unter dem Pinsel liegt: ein schräger Streifen, vorn und hinten so rund wie nötig
@@ -174,7 +182,7 @@ export class Brush {
     if (!box) return;
     const x0 = Math.max(r[0], box[0], mask ? mask.x : 0), y0 = Math.max(r[1], box[1], mask ? mask.y : 0), x1 = Math.min(r[2], box[2], mask ? mask.x + mask.w : W), y1 = Math.min(r[3], box[3], mask ? mask.y + mask.h : H);
     if (x1 <= x0 || y1 <= y0) return;
-    const { m, b, c } = this.room, water = this.water, wide = r[2] - r[0], own = this.rainbow ? null : RGB[this.s.color];
+    const { m, b, c } = this.room, water = this.water, wide = r[2] - r[0], own = this.rainbow ? null : RGB[this.s.color].map((v, i) => Math.min(255, v * (1 + this.mood[i])));
     let [R, G, B] = own ?? [0, 0, 0];
     const high = (o: number, x: number, y: number) => { const e = m[o] / 255, br = b[o] ? b[o] / 255 : 0.42; return e ? (br * 0.78 + (1 - step(0.2, 0.4, e)) * 0.2) * 3 * step(0.05, 0.25, e) + grain[(y % N) * N + x % N] * 0.3 : 0; };
     for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {

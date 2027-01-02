@@ -1,8 +1,8 @@
 // client/play/spread.ts — Himmel und Boden zu Ende malen: Wo etwas davorstand oder Papier durchblitzt, wird mit Stücken aus der eigenen Bemalung weitergemalt
 /** Rasterfeld, Flicken in Feldern, Überlappung in Feldern */
 const G = 8, SIZES = [[8, 2], [4, 1]];
-/** Muster wiederholen sich alle 192 Punkte (textures.ts). Flicken in diesem Abstand passen nahtlos, kleinere Schritte nur zur Not. */
-const STEPS = [24, 12, 6, 2];
+/** Muster wiederholen sich alle 384 Punkte (textures.ts). Flicken in diesem Abstand passen nahtlos, kleinere Schritte nur zur Not. */
+const STEPS = [48, 12, 6, 2];
 /** Ab hier gilt die Fläche als ausgemalt, sonst bleibt Freies absichtlich Papier */
 const PAINTED = 0.35;
 const bare = (r: number, g: number, b: number): boolean => { const lo = Math.min(r, g, b); return lo > 226 && Math.max(r, g, b) - lo < 26; };

@@ -16,9 +16,6 @@ nav { display: grid; gap: 7px; align-content: center; grid-template-columns: rep
 .steps { grid-area: 8 / 1 / auto / span 2; } .back { grid-area: 8 / 1; } .forth { grid-area: 8 / 2; }
 .modes { grid-area: 7 / 1 / span 3 / auto; } .m0 { grid-area: 7 / 1; } .m1 { grid-area: 8 / 1; } .m2 { grid-area: 9 / 1; }
 .sizes { grid-area: 7 / 2 / span 3 / auto; } .s0 { grid-area: 7 / 2; } .s1 { grid-area: 8 / 2; } .s2 { grid-area: 9 / 2; }
-/* Die zwei echten Farben: ein Schalter aus zwei Hälften */
-.paints { grid-area: 1 / 1 / auto / span 2; } .p0 { grid-area: 1 / 1; } .p1 { grid-area: 1 / 2; }
-nav button .mark { position: absolute; right: 5%; bottom: 5%; width: 44%; height: 44%; fill: #fffdf7; stroke: #35323b; stroke-width: 1.8; }
 #app nav [aria-disabled=true] { opacity: .35; }
 nav button { border-radius: 24%; overflow: hidden; box-shadow: inset 0 0 0 2px #0002; display: grid; place-items: center; position: relative; }
 nav button canvas { width: 100%; height: 100%; display: block; }
@@ -29,15 +26,19 @@ nav button[aria-pressed=true]::after { content: ""; position: absolute; inset: 0
 [data-color="13"] { background: radial-gradient(circle at 30% 32%, #c4493b 19%, #0000 20%), radial-gradient(circle at 70% 32%, #4a82b8 19%, #0000 20%), radial-gradient(circle at 30% 70%, #56906a 19%, #0000 20%), radial-gradient(circle at 70% 70%, #db8440 19%, #0000 20%), #fffdf7; }
 #app nav .tool { background: #dfe6e4; border-radius: 24%; }
 /* Die zwei wichtigsten Knöpfe: neues Bild und Zauberstab */
-#app nav .big { grid-column: 1 / -1; border-radius: 26px; }
+#app nav .big { grid-column: 1 / -1; }
 #app nav .big svg { width: auto; height: min(74%, 120px); max-width: 80%; stroke-width: 1.7; }
-#app nav [data-sheets] { background: #fffdf7; color: #1d6fd1; box-shadow: inset 0 0 0 5px #2f7de0; }
+/* Neues Bild: ein Stapel Blätter vor gemalter Wand, aus demselben Kasten wie der Zauberknopf, aber ganz ruhig */
+#app nav .big { box-shadow: 0 0 0 4px #fffdf7, 0 5px 0 4px #0003; border-radius: 34px; overflow: visible; transition: transform .12s, opacity .2s; }
+#app nav .big:active { transform: scale(.93) translateY(3px); }
+#app nav [data-sheets] { background: #4f9d98; }
+.stack { position: absolute; inset: 0; display: grid; place-items: center; }
+#app nav .stack canvas { position: absolute; height: 96%; width: auto; aspect-ratio: 1; }
+#app nav .stack .sky, #app nav .wand .sky { width: 100%; height: 100%; border-radius: 34px; object-fit: cover; }
 /* Der Zauberknopf: gemalter Nachthimmel, davor ein Stab mit großem Stern. Der einzige Knopf, der lebt. */
-#app nav [data-play] { background: #806aa3; border-radius: 34px; overflow: visible; box-shadow: 0 0 0 4px #fffdf7, 0 5px 0 4px #0003; transition: transform .12s, opacity .2s; }
-#app nav [data-play]:active { transform: scale(.93) translateY(3px); }
+#app nav [data-play] { background: #806aa3; }
 .wand { position: absolute; inset: 0; display: grid; place-items: center; }
 #app nav .wand canvas { position: absolute; width: 100%; height: 100%; }
-#app nav .wand .sky { border-radius: 34px; object-fit: cover; }
 .wand .stick { position: absolute; height: 108%; aspect-ratio: 1; top: -5%; transform-origin: 30% 80%; animation: wave 3.6s ease-in-out infinite; }
 .wand .tip { transform-origin: 59.4% 40.6%; }
 @keyframes wave { 0%, 100% { transform: rotate(-5deg); } 50% { transform: rotate(6deg); } }
@@ -135,7 +136,6 @@ nav { transition: opacity .35s .3s; }
   #kit { grid-template: repeat(2, var(--b)) var(--big) / repeat(9, var(--b)); }
   .steps { grid-area: 3 / 7 / auto / span 2; } .back { grid-area: 3 / 7; } .forth { grid-area: 3 / 8; }
   #inks [data-lock] { grid-area: 3 / 9; }
-  .paints { grid-area: 1 / 1 / auto / span 2; } .p0 { grid-area: 1 / 1; } .p1 { grid-area: 1 / 2; }
   .modes { grid-area: 1 / 7 / auto / span 3; } .m0 { grid-area: 1 / 7; } .m1 { grid-area: 1 / 8; } .m2 { grid-area: 1 / 9; }
   .sizes { grid-area: 2 / 7 / auto / span 3; } .s0 { grid-area: 2 / 7; } .s1 { grid-area: 2 / 8; } .s2 { grid-area: 2 / 9; }
   #app nav [data-sheets] { grid-row: 1; }
