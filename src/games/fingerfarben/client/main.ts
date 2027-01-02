@@ -22,6 +22,8 @@ import { SCRIPTS } from "./play";
 import { STAGED } from "./play/list";
 import { Theater } from "./play/theater";
 import * as shelf from "./shelf";
+import { shelfRow } from "./shelves";
+import { arrange, fits, isNew, type Shelf } from "../order";
 import { burst, dressSheets, dressWand, hint } from "./wand";
 
 /** Jeder Finger bekommt eine eigene Farbe */
@@ -137,6 +139,7 @@ function press(b: HTMLElement): void {
   else if ("sheets" in d) pick();
   else if (d.closed) tease(b);
   else if ("adults" in d) adults(() => void shop?.());
+  else if (d.shelf) { const y = picker.scrollTop; only = only === d.shelf ? null : d.shelf as Shelf; pick(); picker.scrollTop = y; }
   else if ("shut" in d) { trash = false; picker.hidden = true; }
   else if (d.art) { if (trash) bin(b, d.art); else { picker.hidden = true; if (d.art !== current) bring(album.arts.get(d.art)!); } }
   else if (d.sheet) { trash = false; picker.hidden = true; if (den) begun(d.sheet as SheetId); else if (d.sheet !== paper.sheet) turn(d.sheet as SheetId); }
@@ -396,7 +399,10 @@ function star(b: HTMLElement, on: boolean): void {
   b.querySelector(".week")?.remove();
   if (on) b.insertAdjacentHTML("beforeend", `<em class="week"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.500 2.900 6.100 6.600.900-4.800 4.600 1.200 6.600L12 17.500l-5.900 3.200 1.200-6.600L2.500 9.500l6.600-.900z"/></svg>${say("Bild der Woche", "Picture of the week")}</em>`);
 }
+/** Welcher Bildknopf gedrückt ist. Beim nächsten Aufschlagen sind wieder alle Bilder da. */
+let only: Shelf | null = null;
 function pick(): void {
+  if (picker.hidden) only = null;
   keep();
   picker.replaceChildren();
   const week = native.app && shop ? weekly(owned()) : null, rest = native.app && shop && !trash ? closedSheets(owned()).filter((s) => s !== week) : [];
@@ -419,23 +425,26 @@ function pick(): void {
   if (!trash) {
     const grid = part(den ? say("Neues Bild", "New picture") : say("Bild aussuchen", "Choose a picture"), "fresh");
     // Das Bild der Woche kommt gleich nach dem leeren Blatt
-    const list = native.app ? openSheets(owned()) : [...SHEETS];
+    const list = arrange(native.app ? openSheets(owned()) : [...SHEETS]);
     if (week) list.splice(list.findIndex((s) => !s.startsWith("leer")), 0, week);
+    grid.before(shelfRow(only));
     for (const id of list) {
+      if (only && !fits(id, only)) continue;
       if (den && id === "leer-2") continue; // Jedes neue Bild ist ein eigenes, da genügt ein leeres Blatt
       const had = cards.get(id);
-      if (had) { star(had, id === week); had.querySelector("span")!.textContent = ""; had.removeAttribute("aria-pressed"); grid.append(had); continue; }
+      if (had) { star(had, id === week); had.classList.toggle("new", isNew(id)); had.querySelector("span")!.textContent = ""; had.removeAttribute("aria-pressed"); grid.append(had); continue; }
       const b = document.createElement("button"), c = document.createElement("canvas"), g = c.getContext("2d")!;
       cards.set(id, b);
       b.dataset.sheet = id; b.setAttribute("aria-label", sheetName(id, PICTURES[id].name));
       c.width = W / 4; c.height = H / 4; g.scale(0.25, 0.25); outline(g, id);
       b.append(c, document.createElement("span"));
       if (id === "leer") b.insertAdjacentHTML("beforeend", PLUS);
-      star(b, id === week);
+      star(b, id === week); b.classList.toggle("new", isNew(id));
       grid.append(b);
     }
     if (!den) badges();
-    if (rest.length) picker.append(closed(rest));
+    const shut = arrange(rest).filter((s) => fits(s, only));
+    if (shut.length) picker.append(closed(shut));
   }
   picker.hidden = false;
   picker.scrollTop = 0;
