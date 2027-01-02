@@ -1,12 +1,14 @@
 // src/games/fingerfarben/client/main.ts — Malen mit allen Fingern, Verbindung und Werkzeuge
-import { COLORS, ERASER, FREE, H, RAINBOW, SHEETS, SHOWS, SIZES, TEXTURES, W, type ClientMsg, type ServerMsg, type SheetId, type Stroke } from "../shared";
+import { COLORS, ERASER, FINGER, FREE, H, RAINBOW, RETIRED, SHEETS, SHOWS, SIZES, TEXTURES, W, WATER, type ClientMsg, type ServerMsg, type SheetId, type Stroke } from "../shared";
 import type { Conn } from "../../types";
 import { Room } from "../room";
 import { length } from "./acts";
 import { Alive } from "./alive";
+import { swatch } from "./brush";
 import { film, type Film } from "./film";
 import { hold, lock, locked, unlock } from "./lock";
 import { outline, Paper } from "./paper";
+import { lines } from "./play/cut";
 import * as native from "./native";
 import { Album, strokesOf, type Art } from "./album";
 import { openSheets } from "../packs";
@@ -15,7 +17,12 @@ import { PICTURES } from "./pictures";
 import { shop } from "./shop";
 import { NAME, say, sheetName, texture } from "./words";
 import * as sound from "./sound";
-import { tileFor } from "./textures";
+import { PAPER, prepare, sample } from "./textures";
+import { SCRIPTS } from "./play";
+import { STAGED } from "./play/list";
+import { Theater } from "./play/theater";
+import * as shelf from "./shelf";
+import { dressSheets, dressWand } from "./wand";
 
 /** Jeder Finger bekommt eine eigene Farbe */
 const MIXED = RAINBOW + 1;
@@ -27,9 +34,7 @@ const ICON = {
   undo: svg(`<path d="M9 5 4 10l5 5M4 10h10a5 5 0 0 1 0 10h-3"/>`),
   redo: svg(`<path d="m15 5 5 5-5 5M20 10H10a5 5 0 0 0 0 10h3"/>`),
   stop: svg(`<path d="M6 6l12 12M18 6 6 18"/>`),
-  sheets: svg(`<path d="M21 12.5V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h7.5M3 15l4.5-4.5 4 4 2.5-2 1.5 1.2"/><circle cx="15.5" cy="8.3" r="1.5"/><path d="M18.5 15v7M15 18.5h7" stroke-width="2.4"/>`),
   lock: svg(`<rect x="5" y="11" width="14" height="10" rx="2"/><path class="shut" d="M8 11V7a4 4 0 0 1 8 0v4"/><path class="free" d="M8 11V7a4 4 0 0 1 7.500-2"/>`),
-  wand: svg(`<path d="m4 20 10-10M12 8l4 4M17 2v4M15 4h4M20 10v4M18 12h4M8 3v3M6.500 4.500h3"/>`),
   inside: svg(`<path d="M7 9c2-2 2 7 4 5s1-8 3-7 1 9 3 7" stroke="#e5322d" stroke-width="3"/><circle cx="12" cy="12" r="9.500"/>`),
   across: svg(`<circle cx="12" cy="12" r="7"/><path d="M2 8c4-6 3 13 7 8s1-14 5-12 0 16 4 14 2-8 4-9" stroke="#e5322d" stroke-width="3"/>`),
   eraser: svg(`<path d="m4 15 9-9a2 2 0 0 1 3 0l4 4a2 2 0 0 1 0 3l-7 7H8zM9 10l7 7M8 20h13"/>`),
@@ -50,13 +55,14 @@ app.innerHTML = `
   <nav id="inks" aria-label="${say("Farben", "Colors")}">${[...COLORS.map((_, i) => i), RAINBOW, MIXED].map((c) => `<button data-color="${c}" aria-label="${c === RAINBOW ? say("Regenbogen", "Rainbow") : c === MIXED ? say("Jeder Finger eine andere Farbe", "A different color for every finger") : `${say("Farbe", "Color")} ${c + 1}`}" style="${c < RAINBOW ? `background:${COLORS[c]}` : ""}"></button>`).join("")}
     <i class="group steps"></i><button data-undo class="tool back" aria-label="${say("Zurück", "Undo")}">${ICON.undo}</button><button data-redo class="tool forth" aria-label="${say("Wieder vor", "Redo")}">${ICON.redo}</button>
     <button data-lock class="tool" aria-label="${say("Für Erwachsene: gedrückt halten", "For grown-ups: press and hold")}">${ICON.lock}</button>
-    <button data-sheets class="tool big" aria-label="${say("Bilder: neu anfangen oder weitermalen", "Pictures: start new or continue")}">${ICON.sheets}</button></nav>
+    <button data-sheets class="tool big" aria-label="${say("Bilder: neu anfangen oder weitermalen", "Pictures: start new or continue")}"></button></nav>
   <main id="board"><div id="sheet"></div></main>
-  <nav id="kit" aria-label="${say("Muster und Pinsel", "Patterns and brushes")}">${TEXTURES.map((t, i) => `<button data-tex="${i}" aria-label="${texture(i, t)}"></button>`).join("")}
+  <nav id="kit" aria-label="${say("Muster und Pinsel", "Patterns and brushes")}"><button data-tex="${WATER}" aria-label="${say("Wasserfarbe", "Watercolor")}"></button><button data-tex="${FINGER}" aria-label="${say("Fingerfarbe", "Finger paint")}"></button>${TEXTURES.map((t, i) => RETIRED.includes(i) ? "" : `<button data-tex="${i}" aria-label="${texture(i, t)}"></button>`).join("")}
     <i class="group modes"></i><button data-free="0" class="tool m0" aria-label="${say("In den Formen malen", "Paint inside the shapes")}">${ICON.inside}</button><button data-free="1" class="tool m1" aria-label="${say("Frei über alles malen", "Paint anywhere")}">${ICON.across}</button><button data-tex="${ERASER}" class="tool m2" aria-label="${say("Radierer", "Eraser")}">${ICON.eraser}</button>
     <i class="group sizes"></i>${SIZES.map((_, i) => `<button data-size="${i}" class="tool s${i}" aria-label="${say("Pinsel", "Brush")} ${i + 1}"><i style="--s:${[18, 38, 66][i]}%"></i></button>`).join("")}
-    <button data-play class="tool big" aria-label="${WAND}" aria-pressed="false">${ICON.wand}${ICON.stop}</button></nav>
+    <button data-play class="tool big" aria-label="${WAND}" aria-pressed="false">${ICON.stop}</button></nav>
   <div id="net" role="status" hidden>Keine Verbindung. Weitermalen geht trotzdem.</div>
+  <section id="stage" hidden><button id="home" hidden aria-label="${say("Zurück zu meinem Bild", "Back to my picture")}"><canvas width="480" height="360"></canvas><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.500 5 7.500 12l7 7"/></svg></button></section>
   <section id="picker" hidden></section>
   <section id="start" ${watch ? "hidden" : ""}><div><button id="solo"><svg viewBox="0 0 100 100" aria-hidden="true">${hand(0, 0, 1, "#e5322d")}</svg><b>Allein</b></button>
     <button id="team"><svg viewBox="0 0 100 100" aria-hidden="true">${hand(24, -4, 0.52, "#23964a")}${hand(-2, 44, 0.52, "#e5322d")}${hand(48, 44, 0.52, "#5b3fc4")}</svg><b>Zusammen</b></button></div>
@@ -69,24 +75,44 @@ const $ = <T extends HTMLElement>(s: string) => app.querySelector<T>(s)!;
 const board = $("#board"), sheetBox = $("#sheet"), picker = $("#picker");
 const paper = new Paper();
 const alive = new Alive();
-sheetBox.append(...paper.layers, ...alive.layers);
+/** Vorschau unter den Linien, bis das richtige Bild fertig ist: So ist beim Aufschlagen sofort etwas zu sehen */
+const cover = new Image();
+cover.alt = ""; cover.hidden = true; cover.className = "cover";
+sheetBox.append(paper.layers[0], cover, paper.layers[1], ...alive.layers);
+/** Manche Bilder spielen auf der großen Bühne, füllen den ganzen Schirm und bleiben offen */
+const theater = new Theater((id) => SCRIPTS[id]), stage = $("#stage"), home = $("#home");
+stage.prepend(theater.view);
+const staged = () => STAGED.has(paper.sheet);
+/** Läuft gerade etwas, hier oder dort? */
+const lives = () => alive.running || theater.running;
 
 // ---------- Werkzeuge ----------
 /** ink: Muster, zu dem es nach dem Radieren zurückgeht */
-let color = 0, tex = 0, ink = 0, size = 1, free = store.get("ff-free") === "1";
+let color = 6, tex = WATER, ink = WATER, size = 1, free = store.get("ff-free") === "1";
 const blank = () => !PICTURES[paper.sheet].areas.length;
 function tools(): void {
   for (const b of app.querySelectorAll<HTMLElement>("[data-color],[data-tex],[data-size],[data-free]")) {
     const d = b.dataset, on = d.color ? +d.color === color && tex !== ERASER : d.tex ? +d.tex === tex : d.free ? tex !== ERASER && (d.free === "1") === (free || blank()) : +d.size! === size;
     b.setAttribute("aria-pressed", String(on));
-    if (d.tex && +d.tex !== ERASER) {
-      const c = document.createElement("canvas"), g = c.getContext("2d")!;
-      c.width = c.height = 96;
-      // Vier Streifen: bei Regenbogen und bunten Fingern verschiedene Farben
-      for (let i = 0; i < 4; i++) g.drawImage(tileFor(+d.tex, color === MIXED ? [0, 2, 6, 8][i] : color, i * 8), i * 24, 0, 24, 96, i * 24, 0, 24, 96);
-      b.replaceChildren(c);
+    if (d.tex && +d.tex > ERASER) {
+      const many = color === MIXED ? [0, 2, 6] : color, key = String(many);
+      // Echte Farbe zu malen dauert länger als eine Kachel: nur, wenn sich etwas geändert hat
+      if (d.shows !== key) { d.shows = key; b.replaceChildren(swatch(+d.tex, many, PAPER)); }
+    } else if (d.tex && +d.tex !== ERASER && d.shows !== String(color)) {
+      if (!prepare(+d.tex)) { b.style.background = COLORS[color] ?? COLORS[6]; continue; }
+      d.shows = String(color);
+      // Bei Regenbogen und bunten Fingern vier Farben nebeneinander
+      b.replaceChildren(sample(+d.tex, color === MIXED ? [[0, 0], [2, 0], [6, 0], [8, 0]] : color === RAINBOW ? [[color, 0], [color, 8], [color, 16], [color, 24]] : [[color, 0]]));
     }
   }
+}
+/** Die Muster auf den Knöpfen entstehen nacheinander, dazwischen hat der Finger Vorrang */
+function brushes(): void {
+  const next = TEXTURES.findIndex((_, i) => !RETIRED.includes(i) && !prepare(i));
+  // Auch am Ende noch einmal: Wer schon früher mit einem Muster malt, macht es fertig, bevor es hier dran ist
+  if (next < 0) return tools();
+  if (prepare(next, true)) tools();
+  setTimeout(brushes, 8);
 }
 function press(b: HTMLElement): void {
   const d = b.dataset;
@@ -169,21 +195,24 @@ function play(on: boolean, variant = 0): void {
     hush(WAIT_MS, true);
     const turn = ++show;
     // Der Aufbau hält den Browser kurz an: erst die Ladeanzeige zeichnen lassen
-    requestAnimationFrame(() => requestAnimationFrame(() => {
+    const soon = (f: () => void) => staged() && theater.ripe(paper.sheet, paper.version) ? f() : requestAnimationFrame(() => requestAnimationFrame(f));
+    soon(() => {
       if (turn !== show) return;
-      alive.start(paper.sheet, paper.picture(), variant);
-      $("[data-play]").setAttribute("aria-pressed", String(alive.running));
-      if (!alive.running) return ready();
+      if (staged()) curtainUp(); else alive.start(paper.sheet, paper.picture(), variant);
+      $("[data-play]").setAttribute("aria-pressed", String(lives()));
+      if (!lives()) return ready();
+      if (theater.running) { ready(); sound.magic(paper.sheet, false); door = window.setTimeout(() => { if (turn === show && theater.running && !camera) { exit(true); home.hidden = watch; } }, DOOR_MS); return; }
       hush(SHOWS[paper.sheet] ? STORY_MS : SHOW_MS);
       sound.magic(paper.sheet);
       door = window.setTimeout(() => { if (turn === show && alive.running && !camera) exit(true); }, DOOR_MS);
       if (SHOWS[paper.sheet]) curtain = window.setTimeout(() => { if (turn === show && alive.running) send({ t: "play", on: false }); }, length(paper.sheet, act) * 1000 + CURTAIN_MS);
-    }));
+    });
     return;
   }
   show++;
-  if (alive.running) { hush(BACK_MS); sound.home(); } else ready();
-  alive.stop();
+  if (lives()) { hush(BACK_MS); sound.home(); } else ready();
+  alive.stop(); theater.stop();
+  home.hidden = true; document.body.classList.remove("staged");
   $("[data-play]").setAttribute("aria-pressed", "false");
 }
 /** Neues Blatt aufgeschlagen: Figuren weg */
@@ -196,8 +225,33 @@ function fresh(): void {
   sound.quiet();
   show++;
   ready();
-  alive.clear();
+  alive.clear(); theater.clear();
+  home.hidden = true; document.body.classList.remove("staged");
   $("[data-play]").setAttribute("aria-pressed", "false");
+  // In Ruhe vorbereiten, was nach dem Zauberstab sofort da sein soll
+  still = performance.now();
+}
+/** Seit wann ist Ruhe? Vorgearbeitet wird nur, wenn kein Finger malt und niemand gerade blättert. */
+let still = 0, called = 0;
+const CALM_MS = 350;
+function ahead(now: number): void {
+  if (fingers.size || lives() || theater.shown || playing || camera || !paper.calm) { if (fingers.size) still = now; return; }
+  if (now - still < CALM_MS || paper.hold) return;
+  // So viel, wie in ein Bild passt
+  if (staged()) for (const t = performance.now(); !theater.ripe(paper.sheet, paper.version) && performance.now() - t < 7;) theater.idle(paper.sheet, paper.version, () => paper.colors());
+  if (!staged() || theater.ripe(paper.sheet, paper.version)) theater.ahead(STAGED);
+  paper.rework(5);
+  // Gemalt und dann still: Der Zauberstab macht kurz auf sich aufmerksam
+  if (paper.count && !blank() && now - still > 5000 && now - called > 14_000) { called = now; const b = $("[data-play]"); b.classList.remove("call"); void b.offsetWidth; b.classList.add("call"); }
+  if (unsaved && now - still > 1500) write();
+}
+/** Vorhang auf: Das Blatt selbst wird zur Bühne. Auf dem Knopf zurück steht das eigene Bild. */
+function curtainUp(): void {
+  measure();
+  home.querySelector("canvas")!.getContext("2d")!.drawImage(paper.picture(), 0, 0, 480, 360);
+  stage.hidden = false;
+  theater.start(paper.sheet, paper.colors(), box);
+  document.body.classList.toggle("staged", theater.running);
 }
 
 // ---------- Erwachsene ----------
@@ -219,25 +273,28 @@ const parents = () => locked() ? gate({
 }, mode === "solo") : lock();
 /** Video fürs Teilen: Zauberstab an, die ganze Geschichte mitschneiden, dann das Teilen-Menü */
 let camera: Film | null = null;
+/** So viel von der Bühne kommt ins Video: der kleine Film und ein wenig Spielen */
+const STAGE_MS = 16_000;
 function record(): void {
   if (camera) return;
-  if (playing || alive.running) { send({ t: "play", on: false }); play(false); alive.clear(); }
+  if (playing || lives()) { send({ t: "play", on: false }); play(false); alive.clear(); theater.clear(); }
   send({ t: "play", on: true });
   const began = performance.now();
   // Der Aufbau der Figuren braucht einen Moment
   const wait = setInterval(() => {
-    if (!alive.running) {
+    if (!lives()) {
       if (performance.now() - began > WAIT_MS) { clearInterval(wait); note(say("Erst etwas malen, dann klappt das Video.", "Paint something first, then you can make a video.")); }
       return;
     }
     clearInterval(wait);
-    const c = camera = film(() => [...paper.layers, ...alive.layers]);
+    const c = camera = theater.running ? film(() => [...paper.layers], () => theater.crop(), theater.view) : film(() => [...paper.layers, ...alive.layers]);
     if (!c) return note(say("Auf diesem Gerät lässt sich leider kein Video aufnehmen.", "Sorry, this device can’t record a video."));
-    const long = length(paper.sheet, act) * 1000 + 600;
-    hush(long + 1000);
+    const long = theater.running ? STAGE_MS : length(paper.sheet, act) * 1000 + 600;
+    if (alive.running) hush(long + 1000);
     exit(false);
     setTimeout(async () => {
       camera = null;
+      if (theater.running) { exit(true); home.hidden = false; }
       const b = await c.stop();
       if (!b || !await native.share(b, c.name)) note(say("Das Video hat nicht geklappt. Bitte noch einmal versuchen.", "The video didn’t work. Please try again."));
     }, long);
@@ -268,6 +325,8 @@ function badges(): void {
   }
 }
 const PLUS = `<svg class="plus" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>`;
+/** Die Karten der leeren Bilder bleiben fertig gezeichnet liegen */
+const cards = new Map<SheetId, HTMLElement>();
 function pick(): void {
   keep();
   picker.replaceChildren();
@@ -282,7 +341,7 @@ function pick(): void {
     for (const a of album.list) {
       const b = document.createElement("button"), i = new Image();
       b.dataset.art = a.id; b.setAttribute("aria-label", sheetName(a.sheet, PICTURES[a.sheet].name)); b.setAttribute("aria-pressed", String(a.id === current));
-      i.src = a.thumb ||= thumb(a); i.alt = ""; i.draggable = false;
+      i.decoding = "async"; i.src = a.thumb ||= thumb(a); i.alt = ""; i.draggable = false;
       b.append(i); row.append(b);
     }
   }
@@ -291,7 +350,10 @@ function pick(): void {
     // In der App sehen Kinder nur, was offen ist. Kein Schloss, kein Kaufknopf: Pakete stehen, wenn es sie gibt, im Bereich für Erwachsene.
     for (const id of native.app ? openSheets(native.ownedPacks()) : SHEETS) {
       if (den && id === "leer-2") continue; // Jedes neue Bild ist ein eigenes, da genügt ein leeres Blatt
+      const had = cards.get(id);
+      if (had) { had.querySelector("span")!.textContent = ""; had.removeAttribute("aria-pressed"); grid.append(had); continue; }
       const b = document.createElement("button"), c = document.createElement("canvas"), g = c.getContext("2d")!;
+      cards.set(id, b);
       b.dataset.sheet = id; b.setAttribute("aria-label", sheetName(id, PICTURES[id].name));
       c.width = W / 4; c.height = H / 4; g.scale(0.25, 0.25); outline(g, id);
       b.append(c, document.createElement("span"));
@@ -311,37 +373,59 @@ let current = "", dirty = false, full = false, trash = false;
 /** Kleines Vorschaubild. Ohne Angabe vom Blatt, das gerade offen ist. */
 function thumb(a?: Art): string {
   const c = document.createElement("canvas"), g = c.getContext("2d")!;
-  c.width = 280; c.height = 210;
+  c.width = 400; c.height = 300;
   let from = paper;
   if (a) { from = new Paper(); from.open(a.sheet, strokesOf(a)); }
   g.imageSmoothingQuality = "high";
-  g.drawImage(from.picture(), 0, 0, 280, 210);
+  g.drawImage(from.picture(), 0, 0, 400, 300);
   return c.toDataURL("image/jpeg", 0.72);
 }
-function keep(): void {
-  if (!den) return;
-  flush();
-  if (!dirty) return;
-  dirty = false;
-  album.put(current, paper.sheet, den.take(paper.sheet), thumb());
-  album.last = current;
+/** Gemerkt ist schon alles, nur noch nicht auf die Platte geschrieben */
+let unsaved = false;
+function write(): void {
+  if (!unsaved) return;
+  unsaved = false;
   const ok = album.save();
   if (!ok && !full) note(say("Der Speicher ist voll. Bitte im Bereich für Erwachsene alte Bilder löschen, sonst geht Neues verloren.", "Storage is full. Please delete some old pictures in the grown-ups area, or new ones will be lost."));
   full = !ok;
 }
-/** Aufgehobenes Bild weitermalen */
+/** now: sofort schreiben, weil die App gleich weg sein kann */
+function keep(now = false): void {
+  if (!den) return;
+  flush();
+  if (dirty) {
+    dirty = false;
+    const list = den.take(paper.sheet);
+    album.put(current, paper.sheet, list, thumb());
+    album.last = current;
+    unsaved = true;
+    if (list.length) shelf.put(current, shelf.stampOf(list), paper.copy()); else shelf.drop(current);
+  }
+  if (now) write();
+}
+/** Aufgehobenes Bild weitermalen: erst die Vorschau, gleich danach das fertige Bild, und nur zur Not aus den Strichen */
 function bring(a: Art): void {
   keep();
   current = album.last = a.id;
-  album.save();
-  den!.lay(me, a.sheet, strokesOf(a));
-  turn(a.sheet);
+  unsaved = true;
+  const list = strokesOf(a), stamp = shelf.stampOf(list), ready = shelf.at(a.id, stamp), turnOf = ++opened;
+  den!.lay(me, a.sheet, list);
+  cover.hidden = Boolean(ready) || !a.thumb;
+  if (!cover.hidden) cover.src = a.thumb;
+  turn(a.sheet, true);
   dirty = false;
+  if (ready) { paper.adopt(ready, paper.count); return; }
+  const go = (img: ImageBitmap | null) => { if (turnOf !== opened || !paper.hold) { img?.close(); return; } if (!img || !paper.adopt(img, paper.count)) paper.hold = false; img?.close(); };
+  void shelf.find(a.id, stamp).then(go);
+  setTimeout(() => go(null), 400);
 }
+/** Zählt aufgeschlagene Bilder, damit ein spätes fertiges Bild nicht auf dem falschen Blatt landet */
+let opened = 0;
 /** Ganz von vorn. Was auf dem Tisch lag, bleibt im Album. */
 function begun(sheet: SheetId): void {
   keep();
   current = random(10);
+  opened++; cover.hidden = true;
   den!.lay(me, sheet, []);
   turn(sheet);
   dirty = false;
@@ -349,8 +433,8 @@ function begun(sheet: SheetId): void {
 /** Löschen, nur aus dem Bereich für Erwachsene: erst beim zweiten Tippen */
 function bin(b: HTMLElement, id: string): void {
   if (!b.classList.contains("sure")) { for (const q of picker.querySelectorAll(".sure")) q.classList.remove("sure"); b.classList.add("sure"); return; }
-  album.arts.delete(id);
-  album.save(); full = false;
+  album.arts.delete(id); shelf.drop(id);
+  album.save(); full = false; unsaved = false;
   if (id === current) { dirty = false; begun(paper.sheet); }
   if (!album.arts.size) trash = false;
   pick();
@@ -371,7 +455,7 @@ function choose(next: "solo" | "team"): void {
   $("#start").hidden = true;
   lock();
   if (mode === next) return;
-  if (mode === "solo") keep();
+  if (mode === "solo") keep(true);
   mode = next;
   den = null;
   count = {};
@@ -382,8 +466,9 @@ function choose(next: "solo" | "team"): void {
     ws?.close(); // für die anderen vom Blatt gehen
     if (!album.arts.size) album.load(native.app ? native.saved() : store.get("ff-solo") ?? "");
     // Weiter, wo zuletzt gemalt wurde
-    const a = album.arts.get(album.last) ?? album.list[0];
-    if (a) bring(a); else begun("leer");
+    const a = album.arts.get(album.last) ?? album.list[0], last = () => { if (!current) { if (a) bring(a); else begun("leer"); } };
+    // In der App liegen zuerst alle Bilder da. Das letzte wird dahinter aufgeschlagen, sobald sie zu sehen sind.
+    if (native.app && !current) { pick(); requestAnimationFrame(() => setTimeout(last, 30)); } else last();
     return;
   }
   turn(paper.sheet);
@@ -391,14 +476,16 @@ function choose(next: "solo" | "team"): void {
 const send = (m: ClientMsg): boolean => { if (den) { if (m.t === "begin" || m.t === "more" || m.t === "undo" || m.t === "redo" || m.t === "clear") dirty = true; den.receive(me, JSON.stringify(m)); return true; } if (ws?.readyState !== 1) return false; ws.send(JSON.stringify(m)); return true; };
 
 /** Blatt aufschlagen; bis der Server antwortet, sammeln sich eigene Striche in mine */
-function turn(sheet: SheetId): void {
+function turn(sheet: SheetId, hold = false): void {
   flush();
   fingers.clear(); mine.clear();
   synced = false;
-  paper.open(sheet, []);
-  fresh();
+  waits = hold;
+  // Allein kommt die Antwort sofort, da genügt einmal aufschlagen
+  if (!den) { paper.open(sheet, []); fresh(); }
   send({ t: "open", sheet });
 }
+let waits = false;
 function flush(): void {
   if (!synced || (!den && ws?.readyState !== 1)) return;
   for (const [id, m] of mine) {
@@ -423,11 +510,12 @@ function receive(m: ServerMsg): void {
   if (m.t === "steps") return steps(m.back, m.forth);
   if (m.t === "who") { count = m.count; return badges(); }
   if (m.t === "sheet") {
-    if (!watch && m.sheet !== paper.sheet) return; // schon weitergeblättert
+    if (!watch && !den && m.sheet !== paper.sheet) return; // schon weitergeblättert
     // Geleert, während noch Finger liegen: Deren Striche enden hier
     if (synced && !watch) { mine.clear(); fingers.clear(); }
     steps(false, false); // sagt der Raum gleich danach neu
-    paper.open(m.sheet, m.strokes);
+    paper.open(m.sheet, m.strokes, waits && m.strokes.length > 0);
+    waits = false;
     fresh();
     for (const p of mine.values()) { p.sent = -1; paper.add(p.s); }
     synced = true;
@@ -475,6 +563,7 @@ if (!watch) {
   /** Darf hier jetzt gemalt werden? Tippen holt laufende Figuren zurück. */
   const may = (): boolean => {
     if (busy) return false;
+    if (theater.shown) return false; // dort spielen die Finger mit, zurück geht es nur über den Knopf
     if (alive.running) { send({ t: "play", on: false }); play(false); return false; }
     if (playing) send({ t: "play", on: false });
     measure();
@@ -507,7 +596,7 @@ if (!watch) {
       if (fingers.has(id)) further(id, [t]);
       else if (fresh?.has(t.identifier)) { if (!may()) return; begin(id, ...place(t)); }
       // Finger lag schon, als das Blatt wechselte oder die Animation lief: jetzt weitermalen lassen
-      else if (!busy && !playing && !alive.running) { measure(); begin(id, ...place(t)); }
+      else if (!busy && !playing && !lives() && !theater.shown) { measure(); begin(id, ...place(t)); }
     }
   };
   for (const kind of ["touchstart", "touchmove", "touchend", "touchcancel"] as const) board.addEventListener(kind, touch, { passive: false });
@@ -524,6 +613,26 @@ if (!watch) {
     further(e.pointerId, list.length ? list : [e]);
   });
   for (const kind of ["pointerup", "pointercancel", "lostpointercapture"] as const) board.addEventListener(kind, (e) => up(e.pointerId));
+  // Auf der Bühne: anfassen, tragen, loslassen
+  const reach = (e: TouchEvent) => {
+    if (home.contains(e.target as Node)) return;
+    if (e.cancelable) e.preventDefault();
+    const down = [...e.touches].filter((t) => stage.contains(t.target as Node));
+    for (const t of down) theater.move("f" + t.identifier, t.clientX, t.clientY);
+    theater.touches(new Set(down.map((t) => "f" + t.identifier)));
+    if (e.type === "touchstart") for (const t of e.changedTouches) theater.down("f" + t.identifier, t.clientX, t.clientY);
+  };
+  for (const kind of ["touchstart", "touchmove", "touchend", "touchcancel"] as const) stage.addEventListener(kind, reach, { passive: false });
+  stage.addEventListener("pointerdown", (e) => {
+    if (home.contains(e.target as Node)) return goHome();
+    if (e.pointerType === "touch" || e.button > 0) return;
+    try { stage.setPointerCapture(e.pointerId); } catch { /* schon wieder weg */ }
+    theater.down(e.pointerId, e.clientX, e.clientY);
+  });
+  stage.addEventListener("pointermove", (e) => { if (e.pointerType !== "touch") theater.move(e.pointerId, e.clientX, e.clientY); });
+  for (const kind of ["pointerup", "pointercancel"] as const) stage.addEventListener(kind, (e) => { if (e.pointerType !== "touch") theater.up(e.pointerId); });
+  const goHome = () => { if (leave && !send({ t: "play", on: false })) play(false); };
+  home.addEventListener("click", (e) => { if (e.detail === 0) goHome(); });
   // Zählen, was das Gerät wirklich meldet: Steht im Elternbereich, falls nur ein Finger malt
   for (const kind of ["touchstart", "touchmove"]) addEventListener(kind, (e) => counted((e as TouchEvent).touches.length), { passive: true });
   // Erst wenn kein Finger mehr liegt: Der Wechsel ins Vollbild würde laufende Striche abreißen
@@ -535,20 +644,28 @@ if (!watch) {
     $("#team").addEventListener(kind, () => choose("team"));
   }
   // Tablets werfen Seiten im Hintergrund weg, darum rechtzeitig merken
-  document.addEventListener("visibilitychange", () => { if (document.hidden) keep(); });
-  addEventListener("pagehide", keep);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) keep(true); });
+  addEventListener("pagehide", () => keep(true));
   $("#help").addEventListener("click", () => guide());
 }
+theater.onOpen = () => home.classList.add("wink");
 let last = 0;
 requestAnimationFrame(function frame(now) {
   for (const s of fingers.values()) paper.draw(s);
+  paper.tick();
+  if (!cover.hidden && !paper.behind) cover.hidden = true;
+  ahead(performance.now());
   alive.frame(performance.now());
+  if (theater.shown) theater.frame(performance.now()); else if (!stage.hidden && !playing) stage.hidden = true;
   camera?.frame();
   if (now - last > 40) { last = now; flush(); }
   requestAnimationFrame(frame);
 });
-tools();
-fresh();
+/** Farbmuster und Zauberstab malen dauert einen Moment: in der App erst, wenn die Bilder schon zu sehen sind */
+const dressUp = () => { dressWand($("[data-play]")); tools(); setTimeout(() => { dressSheets($("[data-sheets]")); brushes(); }); setTimeout(() => theater.warm(), 60); };
+if (native.app) requestAnimationFrame(() => setTimeout(dressUp, 20)); else { dressUp(); fresh(); }
+// Nur zum Prüfen (README): Seite mit #probe öffnen, dann lässt sich die Bühne von außen Bild für Bild weiterdrehen
+if (location.hash === "#probe") Object.assign(window, { probe: { theater, paper, begun, send, PICTURES, lines } });
 if (native.app) {
   // Direkt aufs Blatt: ohne Auswahl, ohne Server
   choose("solo");
@@ -559,6 +676,7 @@ if (native.app) {
   });
   for (const kind of ["pointerdown", "pointerup"]) addEventListener(kind, sound.wake, { capture: true });
   document.addEventListener("visibilitychange", () => { if (document.hidden) sound.quiet(); });
-  setTimeout(() => alive.warm(), 600);
-  setInterval(() => { if (!fingers.size && !busy) keep(); }, 15_000);
+  // Nur gekaufte Bilder brauchen noch die andere Art von Figuren
+  setTimeout(() => { if (openSheets(native.ownedPacks()).some((s) => PICTURES[s].areas.length && !STAGED.has(s))) alive.warm(); }, 6000);
+  setInterval(() => { if (!fingers.size && !busy && !lives()) keep(true); }, 15_000);
 } else connect();

@@ -3,29 +3,52 @@ import WebKit
 
 /// Zeigt das Malspiel aus dem Ordner "web". Alles liegt in der App, nichts wird aus dem Netz geladen.
 struct PaintView: UIViewRepresentable {
-    func makeCoordinator() -> Bridge { Bridge() }
+    /// Entsteht schon beim Start der App, noch vor dem Fenster: So lädt die Seite, während iOS die Oberfläche aufbaut
+    private static let bridge = Bridge()
+    private static let view = make(bridge)
+    static func warmUp() { _ = view }
 
-    func makeUIView(context: Context) -> WKWebView {
+    func makeUIView(context: Context) -> WKWebView { Self.view }
+
+    private static func make(_ bridge: Bridge) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(BundleFiles(), forURLScheme: BundleFiles.scheme)
         config.mediaTypesRequiringUserActionForPlayback = []
-        config.userContentController.addScriptMessageHandler(context.coordinator, contentWorld: .page, name: "fingerfarben")
-        let view = WKWebView(frame: .zero, configuration: config)
+        config.userContentController.addScriptMessageHandler(bridge, contentWorld: .page, name: "fingerfarben")
+        let view = TouchView(frame: UIScreen.main.bounds, configuration: config)
         view.isOpaque = false
         view.backgroundColor = .clear
         view.scrollView.isScrollEnabled = false
         view.scrollView.bounces = false
         view.scrollView.contentInsetAdjustmentBehavior = .never
         view.allowsLinkPreview = false
-        view.navigationDelegate = context.coordinator
+        view.navigationDelegate = bridge
         #if DEBUG
         view.isInspectable = true
         #endif
-        context.coordinator.start(view)
+        bridge.start(view)
         return view
     }
 
     func updateUIView(_ view: WKWebView, context: Context) {}
+}
+
+/// iPadOS hält Berührungen für Gesten kurz zurück und stürzt dabei manchmal ab: `_delayTouchesForEvent` fügt nil in eine Liste ein
+/// (gesehen auf 27.4 Beta, auch seit iOS 18 gemeldet). Das Malen braucht das Zurückhalten nicht, also bei jeder neuen Berührung abschalten.
+/// Erst hier, denn WebKit und das Fenster legen ihre Gesten auch später noch an.
+private final class TouchView: WKWebView {
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        let hit = super.hitTest(point, with: event)
+        var next = hit
+        while let view = next {
+            for gesture in view.gestureRecognizers ?? [] {
+                if gesture.delaysTouchesBegan { gesture.delaysTouchesBegan = false }
+                if gesture.delaysTouchesEnded { gesture.delaysTouchesEnded = false }
+            }
+            next = view.superview
+        }
+        return hit
+    }
 }
 
 /// Liefert die Dateien aus dem App-Paket unter einer eigenen Adresse

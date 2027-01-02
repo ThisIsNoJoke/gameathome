@@ -1,6 +1,6 @@
 // src/games/fingerfarben/room.ts — Ein Raum mit allen Blättern. Merkt sich Striche, keine Pixel.
 import type { Conn } from "../types";
-import { COLORS, ERASER, FREE, H, MAX_REGION, MAX_SHEET, MAX_STROKE, RAINBOW, SHEETS, SIZES, UNDO_WINDOW, SHOWS, VARIANTS, W, type MirrorMsg, type ServerMsg, type SheetId, type Stroke } from "./shared";
+import { COLORS, FINGER, FREE, H, MAX_REGION, MAX_SHEET, MAX_STROKE, RAINBOW, SHEETS, SIZES, UNDO_WINDOW, SHOWS, VARIANTS, W, type MirrorMsg, type ServerMsg, type SheetId, type Stroke } from "./shared";
 
 type Kept = Stroke & { pid: string; by: Conn };
 type Sheet = { strokes: Kept[]; numbers: number; /** Zurückgenommenes, das Neueste zuletzt */ undone: Kept[]; /** Ab diesem Strich lässt sich zurücknehmen, davor ist im Browser alles eingebacken */ low: number; playing: boolean; /** Letzte Bewegung, -1 = noch keine */ variant: number; /** Schon gezeigte dieser Runde */ seen: number[] };
@@ -18,7 +18,7 @@ function parse(v: unknown): Stroke | null {
   if (!v || typeof v !== "object") return null;
   const q = v as Record<string, unknown>, pts = points(q.pts, MAX_STROKE);
   if (!pts || !isId(q.id)) return null;
-  if (!int(q.tex, 0, ERASER) || !int(q.color, 0, RAINBOW) || !int(q.size, 0, SIZES.length - 1) || !int(q.region, FREE, MAX_REGION)) return null;
+  if (!int(q.tex, 0, FINGER) || !int(q.color, 0, RAINBOW) || !int(q.size, 0, SIZES.length - 1) || !int(q.region, FREE, MAX_REGION)) return null;
   return { id: q.id, tex: q.tex, color: q.color, size: q.size, region: q.region, pts, done: q.done === true };
 }
 const isId = (v: unknown): v is string => typeof v === "string" && /^[a-z0-9]{4,12}-\d{1,9}$/.test(v);

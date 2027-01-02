@@ -6,6 +6,7 @@ struct FingerfarbenApp: App {
     init() {
         // Stummschalter gilt, Musik im Hintergrund läuft weiter
         try? AVAudioSession.sharedInstance().setCategory(.ambient)
+        PaintView.warmUp()
     }
 
     var body: some Scene {

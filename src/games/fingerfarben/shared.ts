@@ -2,12 +2,17 @@
 /** Alle Geräte malen auf demselben gedachten Blatt, darum sieht das Bild überall gleich aus */
 export const W = 1600, H = 1200;
 
-export const COLORS = ["#e5322d", "#ff8a1f", "#ffd21f", "#9bd32c", "#23964a", "#1fb8b0", "#2f7de0", "#5b3fc4", "#f56bb0", "#8a5230", "#f4bd94", "#2b2b33"];
+/** Gedämpft wie echte Farben aus dem Kasten */
+export const COLORS = ["#c4493b", "#db8440", "#eabf4b", "#a3b955", "#56906a", "#4f9d98", "#4a82b8", "#7c69a6", "#db8b9e", "#8b6547", "#ecbd98", "#45444d"];
 /** Farbe wandert mit dem Strich durch den Regenbogen */
 export const RAINBOW = COLORS.length;
 export const SIZES = [26, 60, 120];
 export const TEXTURES = ["Glatt", "Wachsmalstift", "Glitzer", "Punkte", "Streifen", "Sterne", "Herzen", "Karo", "Wellen", "Fell", "Mauer", "Schuppen"];
 export const ERASER = TEXTURES.length;
+/** Echte Farbe (client/brush.ts): Der Strich folgt Richtung und Tempo des Fingers. Hinten angehängt, damit alte Bilder weiter stimmen. */
+export const WATER = ERASER + 1, FINGER = ERASER + 2;
+/** Diese beiden Muster stehen nicht mehr in der Leiste, echte Farbe hat ihren Platz. Alte Bilder zeigen sie weiter. */
+export const RETIRED = [0, 1];
 
 /** Blätter: Tablets auf demselben Blatt malen zusammen. Die Reihenfolge ist die der Auswahl. */
 export const SHEETS = ["leer", "leer-2", "bagger", "radlader", "kipper", "mischer", "kran", "walze", "traktor", "feuerwehr", "zug", "flugzeug", "rennwagen", "rennen", "polizei", "krankenwagen", "bus", "motorrad", "monstertruck", "muellauto", "gueterzug", "hubschrauber", "marienkaefer", "krake", "fisch", "schmetterling", "katze", "dino", "schildkroete", "pinguin", "eule", "roboter", "haus", "auto", "rakete", "boot", "blume", "eis", "schneemann", "formen"] as const;

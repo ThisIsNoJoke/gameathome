@@ -22,29 +22,45 @@ nav button canvas { width: 100%; height: 100%; display: block; }
 nav button[aria-pressed=true] { box-shadow: 0 0 0 5px #fff; z-index: 1; }
 nav button[aria-pressed=true]::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 3px #22262b; }
 #inks button { border-radius: 50%; }
-[data-color="12"] { background: conic-gradient(#e5322d, #ffd21f, #23964a, #1fb8b0, #2f7de0, #f56bb0, #e5322d); }
-[data-color="13"] { background: radial-gradient(circle at 30% 32%, #e5322d 19%, #0000 20%), radial-gradient(circle at 70% 32%, #2f7de0 19%, #0000 20%), radial-gradient(circle at 30% 70%, #23964a 19%, #0000 20%), radial-gradient(circle at 70% 70%, #ff8a1f 19%, #0000 20%), #fffdf7; }
+[data-color="12"] { background: conic-gradient(#c4493b, #eabf4b, #56906a, #4f9d98, #4a82b8, #db8b9e, #c4493b); }
+[data-color="13"] { background: radial-gradient(circle at 30% 32%, #c4493b 19%, #0000 20%), radial-gradient(circle at 70% 32%, #4a82b8 19%, #0000 20%), radial-gradient(circle at 30% 70%, #56906a 19%, #0000 20%), radial-gradient(circle at 70% 70%, #db8440 19%, #0000 20%), #fffdf7; }
 #app nav .tool { background: #dfe6e4; border-radius: 24%; }
-#app nav [data-play] { background: #ffd21f; }
 /* Die zwei wichtigsten Knöpfe: neues Bild und Zauberstab */
-#app nav .big { grid-column: 1 / -1; border-radius: 26px; }
+#app nav .big { grid-column: 1 / -1; }
 #app nav .big svg { width: auto; height: min(74%, 120px); max-width: 80%; stroke-width: 1.7; }
-#app nav [data-sheets] { background: #fffdf7; color: #1d6fd1; box-shadow: inset 0 0 0 5px #2f7de0; }
-#app nav [data-play] { box-shadow: inset 0 0 0 5px #ff9d1f; }
-.busy.loading [data-play]::before, .loading [data-play]::before { inset: auto; width: 56px; height: 56px; }
+/* Neues Bild: ein Stapel Blätter vor gemalter Wand, aus demselben Kasten wie der Zauberknopf, aber ganz ruhig */
+#app nav .big { box-shadow: 0 0 0 4px #fffdf7, 0 5px 0 4px #0003; border-radius: 34px; overflow: visible; transition: transform .12s, opacity .2s; }
+#app nav .big:active { transform: scale(.93) translateY(3px); }
+#app nav [data-sheets] { background: #4f9d98; }
+.stack { position: absolute; inset: 0; display: grid; place-items: center; }
+#app nav .stack canvas { position: absolute; height: 96%; width: auto; aspect-ratio: 1; }
+#app nav .stack .sky, #app nav .wand .sky { width: 100%; height: 100%; border-radius: 34px; object-fit: cover; }
+/* Der Zauberknopf: gemalter Nachthimmel, davor ein Stab mit großem Stern. Der einzige Knopf, der lebt. */
+#app nav [data-play] { background: #806aa3; }
+.wand { position: absolute; inset: 0; display: grid; place-items: center; }
+#app nav .wand canvas { position: absolute; width: 100%; height: 100%; }
+.wand .stick { position: absolute; height: 108%; aspect-ratio: 1; top: -5%; transform-origin: 30% 80%; animation: wave 3.6s ease-in-out infinite; }
+.wand .tip { transform-origin: 59.4% 40.6%; }
+@keyframes wave { 0%, 100% { transform: rotate(-5deg); } 50% { transform: rotate(6deg); } }
+#app nav .wand .spark { position: absolute; height: 21%; width: auto; max-width: none; fill: #fff3c4; stroke: none; animation: spark 2.6s ease-in-out infinite; }
+.wand .spark:nth-of-type(1) { left: 9%; top: 14%; } .wand .spark:nth-of-type(2) { right: 7%; top: 9%; animation-delay: -.9s !important; } .wand .spark:nth-of-type(3) { right: 8%; bottom: 12%; animation-delay: -1.7s !important; } .wand .spark:nth-of-type(4) { left: 7%; top: 47%; scale: .65; animation-delay: -2.1s !important; }
+@keyframes spark { 0%, 100% { transform: scale(.35) rotate(0); opacity: .5; } 50% { transform: scale(1) rotate(45deg); opacity: 1; } }
+/* Lädt ihn ein, wenn nach dem Malen Ruhe ist */
+#app nav .call { animation: call 1.3s ease-in-out; } .call .tip { animation: twirl 1.3s ease-in-out; }
+@keyframes call { 20%, 60% { transform: translateY(-9%) scale(1.07) rotate(-2deg); } 40%, 80% { transform: translateY(0) rotate(2deg); } }
+@keyframes twirl { to { transform: rotate(144deg); } }
+.loading .wand .stick { animation: wave .5s ease-in-out infinite; } .loading .wand .spark { animation-duration: .7s; }
+.blank [data-play] { opacity: .35; }
+.leave .wand { display: none; }
 /* Auf leeren Blättern gibt es keine Formen */
 .blank [data-free="0"] { opacity: .25; }
 nav button { transition: opacity .2s; }
 .busy nav button:not([data-lock], [data-play]) { opacity: .3; }
-.busy:not(.loading, .leave) [data-play] { opacity: .6; }
 /* Läuft die Geschichte, wird der Zauberstab zum Knopf zum Aufhören */
-#app nav [data-play] svg + svg, .leave [data-play] svg:first-child { display: none; }
-.leave #app nav [data-play] svg + svg { display: block; stroke-width: 3; }
+#app nav [data-play] > svg { display: none; }
+.leave #app nav [data-play] > svg { display: block; stroke-width: 3; }
 .leave #app nav [data-play] { background: #e5322d; color: #fff; box-shadow: inset 0 0 0 5px #fff; }
-.leave [data-play]::after { display: none; }
-.loading [data-play] svg { opacity: .25; }
-.loading [data-play]::before { content: ""; position: absolute; inset: 18%; border-radius: 50%; border: 6px solid #22262b2e; border-top-color: #22262b; animation: spin .8s linear infinite; }
-@keyframes spin { to { transform: rotate(1turn); } }
+#app nav [data-play]::after { display: none; }
 svg { width: 62%; height: 62%; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .tool i { width: var(--s); aspect-ratio: 1; border-radius: 50%; background: #22262b; }
 .free { display: none; }
@@ -56,7 +72,20 @@ body:not(.locked) .shut { display: none; }
 
 #board { display: grid; place-items: center; container-type: size; touch-action: none; }
 #sheet { position: relative; width: min(100cqw, 100cqh * 4 / 3); aspect-ratio: 4 / 3; background: #fffdf7; border-radius: 10px; overflow: hidden; }
-#sheet canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+#sheet canvas, #sheet .cover { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* Die große Bühne liegt über allem, auch über der Werkzeugleiste */
+#stage { position: absolute; inset: 0; z-index: 4; overflow: hidden; touch-action: none; }
+#stage > canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+nav { transition: opacity .35s .3s; }
+.staged nav { opacity: 0; }
+#home { position: absolute; left: max(18px, env(safe-area-inset-left)); top: max(18px, env(safe-area-inset-top)); width: clamp(132px, 23vmin, 240px); aspect-ratio: 4 / 3; border-radius: 18px; background: #fffdf7; border: 6px solid #fff; box-shadow: 0 5px 18px #0005; animation: arrive .45s cubic-bezier(.3, 1.6, .5, 1); }
+#home canvas { width: 100%; height: 100%; display: block; border-radius: 12px; }
+#home svg { position: absolute; right: -16px; bottom: -16px; width: clamp(58px, 10vmin, 100px); height: clamp(58px, 10vmin, 100px); padding: 12px; border-radius: 50%; background: #c4493b; color: #fff; stroke-width: 3.2; border: 4px solid #fff; box-shadow: 0 3px 10px #0004; }
+#home:active { transform: scale(.94); }
+#home.wink { animation: wink 1s ease-in-out .3s 2; }
+@keyframes arrive { from { transform: scale(0); } }
+@keyframes wink { 50% { transform: scale(1.1); } }
+@media (prefers-reduced-motion: reduce) { #home, #home.wink, .wand *, #app nav .call { animation: none !important; } }
 .tv #app { grid-template-columns: minmax(0, 1fr); }
 .tv nav { display: none; }
 
@@ -132,3 +161,6 @@ body:not(.locked) .shut { display: none; }
 .shop article:last-of-type button { grid-row: 1 / span 2; }
 .shop article button:disabled { background: #cfd8d5; color: #4d5a60; }
 .shop .state:empty { display: none; }
+/* Der Zauber beginnt mit dem Tipp, auch wenn die Bühne noch nicht fertig ist. Läuft in der Grafik weiter, während gerechnet wird. */
+.loading #sheet { animation: stir .34s ease-in-out infinite; will-change: transform; }
+@keyframes stir { 0%, 100% { transform: none; } 25% { transform: rotate(.5deg) scale(1.006); } 75% { transform: rotate(-.5deg) scale(1.01); } }

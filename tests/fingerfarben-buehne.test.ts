@@ -1,0 +1,69 @@
+import { expect, test } from "bun:test";
+import { STAGED } from "../src/games/fingerfarben/client/play/list";
+import { spread } from "../src/games/fingerfarben/client/play/spread";
+import { PICTURES } from "../src/games/fingerfarben/client/pictures";
+import { openSheets } from "../src/games/fingerfarben/packs";
+import { Room } from "../src/games/fingerfarben/room";
+import { TEXTURES, type ServerMsg, type SheetId, type Stroke } from "../src/games/fingerfarben/shared";
+import type { Conn } from "../src/games/types";
+
+// Die App-Brücke greift beim Laden auf window zu; hier genügt ein leeres Fenster
+const world = globalThis as { window?: unknown }, had = "window" in world;
+if (!had) world.window = {};
+const { lines } = await import("../src/games/fingerfarben/client/play/cut");
+const { SCRIPTS } = await import("../src/games/fingerfarben/client/play");
+if (!had) delete world.window;
+
+test("Jedes freie Bild hat eine Geschichte auf der großen Bühne", () => {
+  expect(Object.keys(SCRIPTS).sort()).toEqual([...STAGED].sort());
+  for (const id of openSheets([])) if (PICTURES[id].areas.length) expect(STAGED.has(id)).toBe(true);
+});
+
+test("Die Stücke einer Bühne zeigen auf Flächen, die es im Bild gibt, und hängen an Stücken, die es gibt", () => {
+  for (const [id, script] of Object.entries(SCRIPTS)) {
+    const { areas } = PICTURES[id as SheetId];
+    for (const [name, piece] of Object.entries(script!.pieces)) {
+      for (const a of piece.areas ?? []) expect(areas[a], `${id}: ${name} sucht Fläche ${a}`).toBeString();
+      if (piece.on) expect(script!.pieces[piece.on], `${id}: ${name} hängt an ${piece.on}`).toBeDefined();
+    }
+  }
+});
+
+test("Der eigene Linienleser versteht jede Form der Bühnenbilder", () => {
+  for (const id of STAGED) for (const d of PICTURES[id].areas) {
+    const pts = lines(d).flat();
+    expect(pts.length).toBeGreaterThan(2);
+    expect(pts.flat().every(Number.isFinite)).toBe(true);
+  }
+  // Viertelkreis mit Radius 100 um den Ursprung
+  for (const [x, y] of lines("M100 0A100 100 0 0 1 0 100").flat()) expect(Math.hypot(x, y)).toBeCloseTo(100, 0);
+});
+
+test("Der Raum nimmt Wasserfarbe und Fingerfarbe an, Erfundenes nicht", () => {
+  const room = new Room("TEST", () => 0), got: ServerMsg[] = [];
+  const c: Conn = { pid: "anna", room: "TEST", name: "anna", watch: false, send: (d) => void got.push(JSON.parse(d as string) as ServerMsg) };
+  const send = (m: unknown) => room.receive(c, JSON.stringify(m));
+  const stroke = (id: string, tex: number): Stroke => ({ id, tex, color: 1, size: 1, region: -1, pts: [10, 10], done: false });
+  room.join(c); send({ t: "open", sheet: "dino" });
+  [13, 14, 15, -1].forEach((tex, i) => { send({ t: "begin", stroke: stroke(`aaaa-${i}`, tex) }); send({ t: "end", id: `aaaa-${i}` }); });
+  send({ t: "open", sheet: "katze" }); send({ t: "open", sheet: "dino" });
+  const sheet = got.filter((m) => m.t === "sheet").at(-1)! as Extract<ServerMsg, { t: "sheet" }>;
+  expect(sheet.strokes.map((s) => s.tex)).toEqual([13, 14]);
+  expect(TEXTURES.length).toBe(12);
+});
+
+test("Himmel wird mit dem eigenen Muster zu Ende gemalt, fast leere Blätter bleiben Papier", () => {
+  const w = 800, h = 600, paper = [255, 253, 247], tone = (x: number, y: number) => ((x >> 5) + (y >> 5)) % 2 ? [70, 120, 180] : [150, 180, 220];
+  const make = (painted: (x: number, y: number) => boolean) => {
+    const px = new Uint8ClampedArray(w * h * 4), seen = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { px.set([...(painted(x, y) ? tone(x, y) : paper), 255], (y * w + x) * 4); seen[(y * w + x) * 4 + 3] = Math.hypot(x - 400, y - 400) < 120 ? 0 : 255; }
+    spread(px, seen, w, h);
+    return (x: number, y: number) => [...px.subarray((y * w + x) * 4, (y * w + x) * 4 + 3)];
+  };
+  const full = make((x, y) => x > 50 && x < 750 && y > 30);
+  // Rand und Loch: dasselbe Karo an derselben Stelle
+  for (const [x, y] of [[16, 304], [784, 304], [400, 400], [432, 400], [400, 16]]) expect(full(x, y)).toEqual(tone(x, y));
+  const empty = make((x, y) => x < 200 && y < 200);
+  expect(empty(700, 500)).toEqual(paper);
+  expect(empty(400, 400)).toEqual(paper);
+});
