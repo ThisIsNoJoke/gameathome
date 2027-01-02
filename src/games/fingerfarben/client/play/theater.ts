@@ -507,7 +507,7 @@ export class Theater {
     if (land.sky) land.sky.position.z = -14 - (this.landed ? 900 : 430) * f;
     if (land.ridge && land.floor && land.lip) {
       const r = land.ridge, z0 = -9 - 720 * f, z1 = -7 + 1500 * f, floor = land.floor;
-      r.position.z = z0; r.scale.z = max(0.02, f);
+      r.position.z = z0; r.position.y = -(this.made!.script.land!.sink ?? 0) * f; r.scale.z = max(0.02, f);
       for (const o of r.children as Mesh[]) o.morphTargetInfluences![0] = f;
       floor.visible = Boolean(floor.userData.fold) || f > 0.002; land.lip.visible = f > 0.002;
       if (floor.userData.fold) {
@@ -648,7 +648,7 @@ export class Theater {
   private hit(px: number, py: number, not?: Thing, loose = true): Thing | null {
     this.at(px, py, 0);
     const list: Object3D[] = this.things.filter((t) => !t.parent && t !== not && !t.hidden && (!t.ghost || t.grab)).map((t) => t.g);
-    for (const h of this.ray.intersectObjects(list, true)) { let t: Thing | null = h.object.userData.thing ?? null; if (!t || t === not) continue; while (t && !t.grab) t = t.parent; if (t) return t; }
+    for (const h of this.ray.intersectObjects(list, true)) { let t: Thing | null = h.object.userData.thing ?? null; if (!t || t === not || (t.ghost && !t.grab)) continue; while (t && !t.grab) t = t.parent; if (t) return t; }
     if (!loose) return null;
     let best: Thing | null = null, near = 85;
     for (const t of this.things) if (t.grab && !t.hidden && !t.grip && t !== not) { const [x, y] = this.on(t); const d = Math.hypot(x - px, y - py); if (d < near) { near = d; best = t; } }
