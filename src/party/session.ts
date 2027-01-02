@@ -17,7 +17,7 @@ const ASK_MS = 20_000;
 /** So lange weg: Der Platz verfällt, wer wiederkommt, landet auf der Auswahl */
 const FORGET_MEMBER_MS = 10 * 60_000;
 
-type Member = { pid: string; name: string; color: string; conn: Conn | null; offAt: number; vote: string | null; again: boolean; stay: boolean };
+type Member = { pid: string; name: string; color: string; conn: Conn | null; offAt: number; vote: string | null; again: boolean; stay: boolean; /** Antwortet nicht oder ist im Hintergrund, die Verbindung steht aber noch */ away: boolean };
 type Phase = "vote" | "reveal" | "playing";
 type State = {
   members: Map<string, Member>;
@@ -65,6 +65,7 @@ export class Session {
     const m = s.members.get(conn.pid);
     if (m) {
       m.conn = conn;
+      m.away = false;
       if (conn.name) m.name = conn.name;
       return;
     }
@@ -72,7 +73,7 @@ export class Session {
     const used = [...s.members.values()].map((q) => q.color);
     const count = (c: string) => used.filter((u) => u === c).length;
     const color = [...COLORS].sort((a, b) => count(a) - count(b))[0];
-    s.members.set(conn.pid, { pid: conn.pid, name: conn.name, color, conn, offAt: 0, vote: null, again: false, stay: false });
+    s.members.set(conn.pid, { pid: conn.pid, name: conn.name, color, conn, offAt: 0, vote: null, again: false, stay: false, away: false });
   }
 
   leave(conn: Conn): void {
@@ -84,6 +85,11 @@ export class Session {
       m.offAt = this.now();
     }
     s.dirty = true;
+  }
+
+  away(conn: Conn, on: boolean): void {
+    const m = conn.watch ? undefined : this.s.members.get(conn.pid);
+    if (m?.conn === conn) { m.away = on; this.s.dirty = true; }
   }
 
   receive(conn: Conn, raw: string | Uint8Array): void {
@@ -162,7 +168,7 @@ export class Session {
       t: "state", phase: s.phase, room: s.room, tie: s.tie, game: s.game,
       games: CATALOG.map((g) => ({ ...g, playable: !g.needsScreen || s.screens.size > 0 })),
       // Ohne pid: Sie ist der persönliche Schlüssel eines Spielers
-      members: members.map((m) => ({ name: m.name, color: m.color, on: Boolean(m.conn), vote: valid(s, m) ? m.vote : null, again: m.again, stay: m.stay })),
+      members: members.map((m) => ({ name: m.name, color: m.color, on: Boolean(m.conn), away: m.away, vote: valid(s, m) ? m.vote : null, again: m.again, stay: m.stay })),
       left: s.phase === "vote" && s.urgency !== "none" ? Math.max(0, s.deadline - now) : null,
       all: s.urgency === "all", need: needed(s), askLeft: s.askUntil ? Math.max(0, s.askUntil - now) : null,
     };

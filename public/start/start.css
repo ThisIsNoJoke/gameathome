@@ -65,7 +65,7 @@ a.btn { display: inline-block; text-decoration: none; }
 #ips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: .7em; }
 #ips button { padding: .45em .8em; font-size: .86em; }
 #ips button[aria-pressed="true"] { background: var(--card); color: var(--ink); }
-.ticket small { display: block; color: var(--soft); margin-top: .8em; line-height: 1.4; }
+.ticket small a { color: inherit; } .ticket small { display: block; color: var(--soft); margin-top: .8em; line-height: 1.4; }
 .ticket .btn { margin-top: .9em; width: 100%; text-align: center; }
 .vote { display: flex; flex-direction: column; }
 .vote h2 { font-size: clamp(1.2rem, 1.9vw, 2.3rem); font-weight: 900; margin-bottom: .8em; min-height: 1.25em; font-variant-numeric: tabular-nums; }

@@ -13,6 +13,7 @@ export const party: GameModule = {
   open: (c) => session.join(c),
   message: (c, data) => session.receive(c, data),
   close: (c) => session.leave(c),
+  away: (c, on) => session.away(c, on),
   tick: () => session.tick(),
   rooms: () => [],
 };
@@ -29,12 +30,12 @@ export function backHome(req: Request, url: URL, gameId: string): Response | nul
   return new Response(null, { status: 302, headers: { Location: home, "Cache-Control": "no-store" } });
 }
 
-/** HTML-Seite ausliefern; party.js bringt laufende Spiele wieder zurück zur Auswahl */
+/** HTML-Seite ausliefern; live.js hält die Verbindungen am Leben, party.js bringt laufende Spiele wieder zurück zur Auswahl */
 export async function page(path: string): Promise<Response> {
   const html = await Bun.file(path).text();
   // Ohne die erste Zeile öffnen ältere iPhones ein Symbol vom Home-Bildschirm wieder mit Browserleisten
   const home = `<meta name="apple-mobile-web-app-capable" content="yes" />${html.includes("apple-touch-icon") ? "" : `<link rel="apple-touch-icon" href="/start/icon.png" />`}`;
-  return new Response(html.replace("<head>", `<head>${home}<script src="/party.js"${OPEN_GAMES ? " data-open" : ""}></script>`), {
+  return new Response(html.replace("<head>", `<head>${home}<script src="/live.js"></script><script src="/party.js"${OPEN_GAMES ? " data-open" : ""}></script>`), {
     headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache" },
   });
 }

@@ -104,6 +104,8 @@ Sobald es spielbar ist, `ready: true` in `src/games/turbo-kartel/server.ts` setz
 - [x] Eine Runde für alle. Alte Spiel-Links führen zur Auswahl (`backHome` in `src/party/server.ts`), `OPEN_GAMES=1` schaltet das zum Entwickeln ab
 - [x] Genau ein Raum am Server: Er vergibt ihn selbst (`roundOf` in `src/party/server.ts`), Spiele kennen keine Raumcodes und keine eigenen Links. QR-Codes zeigen immer auf `/join`. Test: `tests/eine-runde.test.ts`
 - [x] QR-Beitritt, persönliche Links, Abstimmung, Rückkehr zur Auswahl (`src/party/`, `public/start/`)
+- [x] Tote Verbindungen erkennen und heilen, fehlende Spieler anzeigen, Diagnose unter `/diag` (`src/pulse.ts`, `public/start/live.js`). Test: `tests/lebenszeichen.test.ts`
+- [ ] Auf echten iPhones prüfen, auch vom Home-Bildschirm: sperren, App wechseln, WLAN aus und an, danach `/diag` ansehen
 - [x] Adressen für QR-Codes an einer Stelle (`src/net.ts`)
 - Für Spiele: `ready: true` reicht, dann steht das Spiel zur Wahl. Vorschaubild nach `public/start/img/<id>.webp`.
   Geöffnet wird `/g/<id>/?name=…`, auf dem Bildschirm zusätzlich mit `watch=1`.
