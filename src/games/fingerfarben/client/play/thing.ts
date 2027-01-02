@@ -40,6 +40,8 @@ export class Thing {
   grip: Grip | null = null;
   /** Lässt sich anfassen. peel: löst sich dabei vom Elternteil. */
   grab = false; peel = false;
+  /** Griff: Ein Finger zieht daran, ohne die Figur zu tragen */
+  handle = false;
   /** Federt von selbst in die Senkrechte zurück */
   upright = true;
   /** Linien zittern bis zu diesem Zeitpunkt */

@@ -80,7 +80,25 @@ export function skin(paint: Uint8ClampedArray, layers: { d: string; own: boolean
       for (let c = 0; c < 3; c++) out.data[o + c] = paint[i + c] * (1 - t) + paint[j + c] * t;
     }
   }
+  if (back || w >= W) fill(out.data, w, h);
   return out;
+}
+/** Kleine unbemalte Lücken in Himmel und Boden bekommen die Farbe ringsum, sonst werden daraus gespiegelt lauter weiße Rauten. Große freie Flächen bleiben Papier. */
+function fill(px: Uint8ClampedArray, w: number, h: number): void {
+  const G = 8, R = 5, nx = Math.ceil(w / G), ny = Math.ceil(h / G), bare = (o: number) => { const a = px[o], b = px[o + 1], c = px[o + 2]; return Math.min(a, b, c) > 226 && Math.max(a, b, c) - Math.min(a, b, c) < 26; };
+  let sum = new Float32Array(nx * ny * 4);
+  for (let y = 2; y < h; y += 4) for (let x = 2; x < w; x += 4) { const o = (y * w + x) * 4; if (bare(o)) continue; const k = ((y / G | 0) * nx + (x / G | 0)) * 4; sum[k] += px[o]; sum[k + 1] += px[o + 1]; sum[k + 2] += px[o + 2]; sum[k + 3]++; }
+  for (const [dx, dy] of [[1, 0], [0, 1]]) {
+    const next = new Float32Array(sum.length);
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) for (let k = -R; k <= R; k++) { const a = Math.max(0, Math.min(nx - 1, i + k * dx)), b = Math.max(0, Math.min(ny - 1, j + k * dy)), o = (j * nx + i) * 4, q = (b * nx + a) * 4; for (let c = 0; c < 4; c++) next[o + c] += sum[q + c] / (2 * R + 1); }
+    sum = next;
+  }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const o = (y * w + x) * 4;
+    if (!bare(o)) continue;
+    const k = (Math.min(ny - 1, y / G | 0) * nx + Math.min(nx - 1, x / G | 0)) * 4, n = sum[k + 3], t = Math.max(0, Math.min(1, (n / 4 - 0.5) / 0.22)) * 0.86;
+    if (t) for (let c = 0; c < 3; c++) px[o + c] += (sum[k + c] / n * (px[o + c] / 250) - px[o + c]) * t;
+  }
 }
 /** Hin und her innerhalb von n */
 const fold = (v: number, n: number): number => { const k = Math.abs(v) % (2 * n); return Math.floor(k < n ? k : 2 * n - 1 - k); };

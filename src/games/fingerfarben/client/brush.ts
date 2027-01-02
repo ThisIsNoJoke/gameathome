@@ -76,6 +76,8 @@ export class Brush {
   private readonly rainbow: boolean;
   private tip: Tip | null = null;
   private turned = false;
+  /** Richtung des letzten Stücks */
+  private hx = 1; private hy = 0;
   private far = 0; private load = 1; private v = 0.5;
   /** Schon verarbeitete Zahlen aus pts */
   private at = 0;
@@ -103,7 +105,7 @@ export class Brush {
       this.v += (gap / 16.7 - this.v) * 0.3;
       // Runder Bogen durch die Mitten zwischen den Punkten
       const ax = i > 2 ? (p[i - 4] + px) / 2 : px, ay = i > 2 ? (p[i - 3] + py) / 2 : py, bx = (px + x) / 2, by = (py + y) / 2, k = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 14));
-      for (let q = 1; q <= k; q++) { const t = q / k, u = 1 - t; this.to(u * u * ax + 2 * u * t * px + t * t * bx, u * u * ay + 2 * u * t * py + t * t * by); }
+      for (let q = 1; q <= k; q++) { const t = q / k, u = 1 - t; this.to(u * u * ax + 2 * u * t * px + t * t * bx, u * u * ay + 2 * u * t * py + t * t * by, q === k && i + 2 >= p.length); }
     }
     return this.take();
   }
@@ -124,7 +126,7 @@ export class Brush {
     if (r) for (let v = r[1]; v < r[3]; v++) for (let u = r[0]; u < r[2]; u++) { const e = (1.12 - 2 * Math.hypot(u - x, v - y) / w) / 0.72; if (e > 0) { const o = v * W + u; m[o] = Math.max(m[o], Math.min(1, e) * 255); c[o] = 0; } }
     this.mark(x - w, y - w, x + w, y + w);
   }
-  private to(x: number, y: number): void {
+  private to(x: number, y: number, round = true): void {
     const q = this.tip!, l = Math.hypot(x - q.x, y - q.y);
     if (l < 4) return;
     const dx = (x - q.x) / l, dy = (y - q.y) / l, P: Tip = { x, y, w: 0, ux: dx, uy: dy };
@@ -133,18 +135,27 @@ export class Brush {
     this.load += ((1 - fast * 0.55) * Math.max(this.water ? 0.76 : 0.55, 1 - this.far / 3200) - this.load) * 0.25;
     this.far += l;
     P.w = q.w + (this.wide * (0.84 + 0.22 * slant) * (1 - fast * 0.22) * (1 + (1 - step(0, 0.35, this.v)) * 0.12) - q.w) * 0.2;
-    this.segment(q, P, l, dx, dy);
+    this.segment(q, P, l, dx, dy, this.turned ? Math.abs(this.hx * dy - this.hy * dx) + (this.hx * dx + this.hy * dy < 0 ? 1 : 0) : 1, round);
+    this.hx = dx; this.hy = dy;
     this.turned = true;
     this.tip = P;
   }
-  private segment(A: Tip, B: Tip, l: number, dx: number, dy: number): void {
+  /** bend: wie stark es hier abbiegt. round: rundes Ende, weil danach erst einmal nichts kommt. */
+  private segment(A: Tip, B: Tip, l: number, dx: number, dy: number, bend: number, round: boolean): void {
     const { m, b, c } = this.room, n = this.n, big = Math.max(A.w, B.w) * 0.57 + 2, r = clip([Math.min(A.x, B.x) - big, Math.min(A.y, B.y) - big, Math.max(A.x, B.x) + big, Math.max(A.y, B.y) + big]);
     const val = this.hair.map((h, i) => { const o = Math.abs(i / n - 0.5); return Math.max(1, Math.min(255, 255 * ((h * 0.8 + this.r() * 0.1 + 0.1) * this.load + (this.water ? 0 : Math.exp(-(((o - 0.44) / 0.05) ** 2)) * 0.3)))); });
     const hue = this.rainbow ? Math.floor(this.far / 1350 * 256) & 255 : 0;
     this.mark(Math.min(A.x, B.x) - big, Math.min(A.y, B.y) - big, Math.max(A.x, B.x) + big, Math.max(A.y, B.y) + big);
     if (!r) return;
-    for (let y = r[1]; y < r[3]; y++) for (let x = r[0]; x < r[2]; x++) {
-      const px = x - A.x, py = y - A.y, along = (px * dx + py * dy) / l, t = along < 0 ? 0 : along > 1 ? 1 : along, ex = px - dx * l * t, ey = py - dy * l * t, w = A.w + (B.w - A.w) * t, d = Math.sqrt(ex * ex + ey * ey);
+    // Je Zeile nur, was wirklich unter dem Pinsel liegt: ein schräger Streifen, vorn und hinten so rund wie nötig
+    const back = Math.min(big, big * bend + 4), ahead = l + (round ? big : 4);
+    for (let y = r[1]; y < r[3]; y++) {
+     const py = y - A.y;
+     let lo = r[0], hi = r[2];
+     if (Math.abs(dx) > 1e-4) { const a = A.x + (-back - py * dy) / dx, e = A.x + (ahead - py * dy) / dx; lo = Math.max(lo, Math.ceil(Math.min(a, e))); hi = Math.min(hi, Math.floor(Math.max(a, e)) + 1); } else if (py * dy < -back || py * dy > ahead) continue;
+     if (Math.abs(dy) > 1e-4) { const a = A.x + (py * dx - big) / dy, e = A.x + (py * dx + big) / dy; lo = Math.max(lo, Math.ceil(Math.min(a, e))); hi = Math.min(hi, Math.floor(Math.max(a, e)) + 1); } else if (Math.abs(py * dx) > big) continue;
+     for (let x = lo; x < hi; x++) {
+      const px = x - A.x, along = (px * dx + py * dy) / l, t = along < 0 ? 0 : along > 1 ? 1 : along, ex = px - dx * l * t, ey = py - dy * l * t, w = A.w + (B.w - A.w) * t, d = Math.sqrt(ex * ex + ey * ey);
       const e = (1.12 - 2 * d / w) / 0.72;
       if (e <= 0) continue;
       const o = y * W + x, v = e >= 1 ? 255 : e * 255;
@@ -153,6 +164,7 @@ export class Brush {
       const nx = A.ux + (B.ux - A.ux) * t, ny = A.uy + (B.uy - A.uy) * t, f = Math.max(0, Math.min(n - 0.001, ((-ex * ny + ey * nx) / w + 0.5) * n)), i = f | 0;
       b[o] = val[i] + (val[i + 1] - val[i]) * (f - i);
       c[o] = hue;
+     }
     }
   }
 

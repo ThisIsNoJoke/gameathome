@@ -9,15 +9,53 @@ export const INK = "#35323b";
 /** Bildpunkte je Blatteinheit bei Haut und Linien */
 export const K = 1;
 
-const pen = typeof document === "undefined" ? null : document.createElementNS("http://www.w3.org/2000/svg", "path");
+/** Zeichnet einen Pfad dicht nach. Selbst gerechnet, denn getPointAtLength fängt in Safari bei jedem Punkt von vorn an. */
+function trace(d: string): P2[] {
+  const out: P2[] = [], t = d.match(/[a-zA-Z]|-?(?:\d+\.?\d*|\.\d+)(?:e-?\d+)?/g)!;
+  let i = 0, x = 0, y = 0, sx = 0, sy = 0, c = "M", lx = 0, ly = 0;
+  const num = () => Number(t[i++]), add = (a: number, b: number) => { out.push([a, b]); x = a; y = b; };
+  const cubic = (x1: number, y1: number, x2: number, y2: number, x3: number, y3: number) => {
+    const x0 = x, y0 = y, n = Math.max(6, Math.min(80, Math.ceil((Math.hypot(x1 - x0, y1 - y0) + Math.hypot(x2 - x1, y2 - y1) + Math.hypot(x3 - x2, y3 - y2)) / 5)));
+    for (let k = 1; k <= n; k++) { const q = k / n, u = 1 - q, a = u * u * u, b = 3 * u * u * q, e = 3 * u * q * q, f = q * q * q; add(a * x0 + b * x1 + e * x2 + f * x3, a * y0 + b * y1 + e * y2 + f * y3); }
+    lx = x2; ly = y2;
+  };
+  const arc = (rx: number, ry: number, deg: number, large: number, sweep: number, ex: number, ey: number) => {
+    const p = deg * Math.PI / 180, co = Math.cos(p), si = Math.sin(p), mx = (x - ex) / 2, my = (y - ey) / 2, u = co * mx + si * my, v = co * my - si * mx, over = (u / rx) ** 2 + (v / ry) ** 2;
+    if (over > 1) { rx *= Math.sqrt(over); ry *= Math.sqrt(over); }
+    const q = Math.sqrt(Math.max(0, (rx * rx * ry * ry - rx * rx * v * v - ry * ry * u * u) / (rx * rx * v * v + ry * ry * u * u))) * (large === sweep ? -1 : 1), cu = q * rx * v / ry, cv = -q * ry * u / rx, cx = co * cu - si * cv + (x + ex) / 2, cy = si * cu + co * cv + (y + ey) / 2;
+    const a0 = Math.atan2((v - cv) / ry, (u - cu) / rx);
+    let da = Math.atan2((-v - cv) / ry, (-u - cu) / rx) - a0;
+    if (sweep && da < 0) da += 2 * Math.PI; else if (!sweep && da > 0) da -= 2 * Math.PI;
+    const n = Math.max(6, Math.min(160, Math.ceil(Math.abs(da) * Math.max(rx, ry) / 5)));
+    for (let k = 1; k <= n; k++) { const a = a0 + da * k / n, g = Math.cos(a) * rx, h = Math.sin(a) * ry; add(cx + co * g - si * h, cy + si * g + co * h); }
+  };
+  while (i < t.length) {
+    if (/[a-zA-Z]/.test(t[i])) c = t[i++];
+    const rel = c === c.toLowerCase(), ox = rel ? x : 0, oy = rel ? y : 0, C = c.toUpperCase();
+    if (C === "Z") { add(sx, sy); continue; }
+    if (C === "M") { sx = num() + ox; sy = num() + oy; add(sx, sy); c = rel ? "l" : "L"; }
+    else if (C === "L") { const a = num() + ox, b = num() + oy; add(a, b); }
+    else if (C === "H") add(num() + ox, y);
+    else if (C === "V") add(x, num() + oy);
+    else if (C === "C") { const q = [num() + ox, num() + oy, num() + ox, num() + oy, num() + ox, num() + oy]; cubic(q[0], q[1], q[2], q[3], q[4], q[5]); continue; }
+    else if (C === "S") { const q = [num() + ox, num() + oy, num() + ox, num() + oy]; cubic(2 * x - lx, 2 * y - ly, q[0], q[1], q[2], q[3]); continue; }
+    else if (C === "Q") { const a = num() + ox, b = num() + oy, e = num() + ox, f = num() + oy; cubic(x + (a - x) * 2 / 3, y + (b - y) * 2 / 3, e + (a - e) * 2 / 3, f + (b - f) * 2 / 3, e, f); }
+    else if (C === "A") { const q = [num(), num(), num(), num(), num(), num() + ox, num() + oy]; arc(q[0], q[1], q[2], q[3], q[4], q[5], q[6]); }
+    else throw new Error(`Pfadbefehl ${c} fehlt`);
+    lx = x; ly = y;
+  }
+  return out;
+}
 const cache = new Map<string, P2[][]>();
 /** Jedes Stück eines Pfads als Punkte */
 export function lines(d: string): P2[][] {
   let got = cache.get(d);
   if (!got) cache.set(d, (got = d.split(/(?=M)/).filter((s) => s.trim()).map((s) => {
-    pen!.setAttribute("d", s);
-    const l = pen!.getTotalLength(), c = Math.max(2, Math.ceil(l / 6));
-    return Array.from({ length: c + 1 }, (_, i) => { const p = pen!.getPointAtLength(l * i / c); return [p.x, p.y] as P2; });
+    const p = trace(s), way = [0];
+    for (let i = 1; i < p.length; i++) way.push(way[i - 1] + Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]));
+    const l = way[way.length - 1], c = Math.max(2, Math.ceil(l / 6));
+    let k = 1;
+    return Array.from({ length: c + 1 }, (_, i) => { const at = l * i / c; while (k < p.length - 1 && way[k] < at) k++; const q = Math.min(1, (at - way[k - 1]) / (way[k] - way[k - 1] || 1)); return [p[k - 1][0] + (p[k][0] - p[k - 1][0]) * q, p[k - 1][1] + (p[k][1] - p[k - 1][1]) * q] as P2; });
   })));
   return got;
 }
@@ -58,18 +96,18 @@ export function top(d: string): P2[] | null {
 
 // ---------- Linien ----------
 /** Eine Linie von Hand. f: welche der drei Fassungen, ihr Wechsel lässt sie zittern. */
-function hand(g: CanvasRenderingContext2D, d: string, f: number): void {
+function hand(g: CanvasRenderingContext2D, d: string, f: number, pen = 1): void {
   const r = rng(hash(d) + f * 77), edge = top(d);
   for (const l of edge ? [edge] : lines(d)) {
     const wx = wander(r), wy = wander(r), ww = wander(r), q = (i: number): P2 => [l[i][0] + wx(i / 9) * 2.6, l[i][1] + wy(i / 9) * 2.6];
-    for (let i = 1; i < l.length; i++) { g.lineWidth = 12.5 + ww(i / 7) * 3.6; g.beginPath(); g.moveTo(...q(i - 1)); g.lineTo(...q(i)); g.stroke(); }
+    for (let i = 1; i < l.length; i++) { g.lineWidth = (12.5 + ww(i / 7) * 3.6) * pen; g.beginPath(); g.moveTo(...q(i - 1)); g.lineTo(...q(i)); g.stroke(); }
   }
 }
-export type Lines = { /** von hinten nach vorn, jede verdeckt die Linien dahinter */ areas: string[]; ink?: string[]; black?: string[] };
+export type Lines = { /** Strichstärke, 1 = wie auf dem Blatt */ pen?: number; /** von hinten nach vorn, jede verdeckt die Linien dahinter */ areas: string[]; ink?: string[]; black?: string[] };
 export function draw(g: CanvasRenderingContext2D, p: Lines, f = 0, color = INK): void {
   g.lineCap = g.lineJoin = "round";
   g.strokeStyle = g.fillStyle = color;
-  for (const d of p.areas) { g.globalCompositeOperation = "destination-out"; g.fill(new Path2D(d)); g.globalCompositeOperation = "source-over"; hand(g, d, f); }
+  for (const d of p.areas) { g.globalCompositeOperation = "destination-out"; g.fill(new Path2D(d)); g.globalCompositeOperation = "source-over"; hand(g, d, f, p.pen); }
   for (const d of p.ink ?? []) hand(g, d, f);
   for (const d of p.black ?? []) { const r = rng(hash(d) + f * 77), x = (r() - 0.5) * 3, y = (r() - 0.5) * 3; g.save(); g.translate(x, y); g.fill(new Path2D(d)); g.restore(); }
 }

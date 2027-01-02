@@ -50,7 +50,7 @@ export function* drive(st: Theater, t: Thing, to: () => number, speed: number, z
 }
 /** Rechts hinaus und links wieder herein */
 export function* lap(st: Theater, t: Thing, speed: number, pass?: () => void): Act {
-  const out = () => st.half(t.z) + t.reach * t.s + 90;
+  const out = () => st.half(t.z) + t.reach * t.s + 230;
   sound.blip("whoosh");
   for (let v = speed * 0.35; t.x < out();) { v = min(speed, v + speed * 2.4 * st.dt); t.x += v * st.dt; t.lift = abs(sin(t.x / 30)) * 4; t.stretch = -0.05; yield; }
   t.lift = 0; t.stretch = 0;

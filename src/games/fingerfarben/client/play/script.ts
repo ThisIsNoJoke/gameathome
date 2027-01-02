@@ -12,6 +12,7 @@ export type Piece = {
   /** Aus Tusche statt aus Farbe: gefüllte Kleinigkeit (pictures.ts black) oder Linie (ink) als eigenes Teil */ dark?: number; line?: number; /** nur dieses Stück der Linie */ bit?: number[];
   ink?: number[]; black?: number[];
   /** Drehpunkt auf dem Blatt */ pivot: P2;
+  /** Strichstärke für Teile, die später sehr groß werden */ pen?: number;
   thick?: number; on?: string; deep?: number; kind?: Kind; step?: number;
 };
 export type Land = {

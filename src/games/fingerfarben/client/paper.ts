@@ -59,15 +59,59 @@ export class Paper {
   readonly layers = [this.paint.canvas, this.lines.canvas];
   sheet: SheetId = "leer";
 
-  constructor() { this.lines.scale(FINE, FINE); this.open("leer", []); }
+  /** bare: nur die Farbe, ohne Linien (zum Nachmalen im Hintergrund) */
+  constructor(private readonly bare = false) { if (bare) this.lines.canvas.width = this.lines.canvas.height = 1; this.lines.scale(FINE, FINE); this.open("leer", []); }
 
-  open(sheet: SheetId, strokes: Stroke[]): void {
+  /** Zählt jede Änderung: Daran merkt die Bühne, ob sie neu bemalt werden muss */
+  version = 0;
+  /** Fehlt noch etwas vom Bild? */
+  get behind(): number { return this.strokes.length - this.todo; }
+  get count(): number { return this.strokes.length; }
+  /** Nichts nass, alles gemalt */
+  get calm(): boolean { return !this.behind && !this.wet.size; }
+  /** Fertiges Bild der ersten n Striche, von früher aufgehoben: Sie müssen nicht noch einmal gemalt werden */
+  adopt(img: CanvasImageSource, n: number): boolean {
+    if (!this.hold || n !== this.strokes.length || !n) return false;
+    this.hold = false; this.thin = n;
+    for (const b of this.wet.values()) b.free();
+    this.wet.clear();
+    const g = canvas();
+    g.drawImage(img, 0, 0, W, H);
+    this.paint.drawImage(g.canvas, 0, 0);
+    this.stands = [{ n, g }];
+    this.todo = n; this.stale = true; this.due = null; this.version++;
+    for (const s of this.strokes.slice(0, n)) this.drawn.set(s.id, { n: s.pts.length, way: 0 });
+    return true;
+  }
+  /** So viele Striche stecken in einem einzigen fertigen Bild, ohne Zwischenstände dazwischen */
+  private thin = 0;
+  private twin: { p: Paper; ids: string[] } | null = null;
+  /** In Ruhe die Zwischenstände nachmalen, damit auch das Zurücknehmen nicht warten lässt. false: nichts zu tun. */
+  rework(ms: number): boolean {
+    if (!this.thin) return false;
+    if (!this.twin) { const list = this.strokes.slice(0, this.thin), p = new Paper(true); p.open(this.sheet, list.slice(), true); p.hold = false; this.twin = { p, ids: list.map((s) => s.id) }; return true; }
+    const { p, ids } = this.twin;
+    if (p.behind) { p.work(ms); return true; }
+    this.thin = 0; this.twin = null;
+    if (ids.some((id, i) => this.strokes[i]?.id !== id)) return false; // inzwischen wurde etwas zurückgenommen
+    p.push();
+    const old = ids.length - p.strokes.length;
+    for (const s of this.strokes.splice(0, old)) this.drawn.delete(s.id);
+    this.todo -= old; this.base = p.base;
+    this.stands = [...p.stands, ...this.stands.map((q) => ({ n: q.n - old, g: q.g }))].filter((q) => q.n > 0);
+    return false;
+  }
+  /** Nur die Farbe, als eigenes Bild zum Aufheben */
+  copy(): HTMLCanvasElement { this.finish(); const g = canvas(); g.drawImage(this.paint.canvas, 0, 0); return g.canvas; }
+  /** hold: erst einmal nicht malen, vielleicht kommt das fertige Bild gleich */
+  hold = false;
+  open(sheet: SheetId, strokes: Stroke[], hold = false): void {
+    this.hold = hold; this.thin = 0; this.twin = null;
     if (sheet !== this.sheet || !this.areas.length) {
       this.sheet = sheet;
       this.areas = PICTURES[sheet].areas.map((d) => new Path2D(d));
       this.masks.clear(); this.stencils.clear();
-      this.lines.clearRect(0, 0, W, H);
-      outline(this.lines, sheet, true);
+      if (!this.bare) { this.lines.clearRect(0, 0, W, H); outline(this.lines, sheet, true); }
     }
     this.base.fillStyle = paperFill(this.base);
     this.base.fillRect(0, 0, W, H);
@@ -85,7 +129,7 @@ export class Paper {
     this.settle();
     if (this.todo === this.strokes.length) this.stand();
     this.strokes.push(s);
-    this.work(8);
+    if (!this.hold) this.work(8);
   }
 
   remove(id: string): void {
@@ -101,7 +145,7 @@ export class Paper {
   }
 
   /** In jedem Bild: fertige Striche trocknen lassen, weitermalen, was noch fehlt */
-  tick(): void { this.settle(); if (this.todo < this.strokes.length) this.work(20); }
+  tick(): void { this.settle(); if (this.todo < this.strokes.length && !this.hold) this.work(20); }
 
   /** Ab Strich i neu, vom letzten Zwischenstand davor */
   private redraw(i: number): void {
@@ -112,7 +156,9 @@ export class Paper {
     this.paint.drawImage((from?.g ?? this.base).canvas, 0, 0);
     this.stale = true; this.due = null;
     this.todo = from?.n ?? 0;
-    this.work(40);
+    this.version++;
+    if (!from) { this.thin = 0; this.twin = null; }
+    if (!this.hold) this.work(40);
   }
 
   private work(ms: number): void {
@@ -149,6 +195,7 @@ export class Paper {
     if (isPaint(s.tex)) {
       let b = this.wet.get(s.id);
       if (!b) { if (this.drawn.has(s.id)) return; this.sync(); this.wet.set(s.id, (b = new Brush(s))); this.drawn.set(s.id, { n: 0, way: 0 }); }
+      this.version++;
       const r = b.feed();
       if (r) this.mix(r);
       return;
@@ -158,7 +205,7 @@ export class Paper {
     this.push();
     const way = this.render(this.paint, s, at.n, at.way);
     this.drawn.set(s.id, { n: s.pts.length, way });
-    this.stale = true;
+    this.stale = true; this.version++;
   }
 
   // ---------- Echte Farbe ----------
@@ -207,6 +254,7 @@ export class Paper {
       // Hat inzwischen jemand mit einem Muster dazwischengemalt, zählt, was auf dem Blatt ist
       if (this.stale) { if (this.wet.size > 1) continue; b.free(); this.wet.delete(id); continue; }
       b.end();
+      this.version++;
       this.wet.delete(id);
       this.dried(b, true);
     }
@@ -282,7 +330,7 @@ export class Paper {
 
   /** Nur die Farbe, ohne Linien */
   colors(): Uint8ClampedArray { this.finish(); return this.paint.getImageData(0, 0, W, H).data; }
-  private finish(): void { this.settle(); this.work(Infinity); }
+  private finish(): void { this.hold = false; this.settle(); this.work(Infinity); }
 
   picture(): HTMLCanvasElement {
     this.finish();

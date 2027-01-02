@@ -1,11 +1,21 @@
 // client/play/theater.ts — Die Bühne: Das gemalte Bild klappt auf, füllt den ganzen Schirm und bleibt zum Spielen offen
-import { AmbientLight, BufferAttribute, BufferGeometry, CanvasTexture, Color, DataTexture, DirectionalLight, DoubleSide, Float32BufferAttribute, Group, HemisphereLight, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshLambertMaterial, MirroredRepeatWrapping, type Object3D, PCFShadowMap, PerspectiveCamera, Plane, PlaneGeometry, Raycaster, Scene, SRGBColorSpace, type Texture, Vector2, Vector3, WebGLRenderer } from "three";
+import { AmbientLight, BufferAttribute, BufferGeometry, CanvasTexture, Color, DataTexture, DirectionalLight, DoubleSide, Float32BufferAttribute, Group, HemisphereLight, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshLambertMaterial, MirroredRepeatWrapping, type Object3D, BasicShadowMap, type Material, PerspectiveCamera, Plane, PlaneGeometry, Raycaster, Scene, ShaderChunk, SRGBColorSpace, type Texture, Vector2, Vector3, WebGLRenderer, WebGLRenderTarget } from "three";
 import { H, W, type SheetId } from "../../shared";
 import { PICTURES } from "../pictures";
 import { bounds, card, half, INK, inkSheet, ribbon, SHEET, shape, top, type Box, type P2 } from "./cut";
 import type { Act, Piece, Play, Script } from "./script";
 import { skin } from "./skin";
 import { Thing } from "./thing";
+
+// Weiche Schatten selbst gerechnet: Der Tiefenvergleich in der Grafikeinheit liefert nicht auf jedem Apple-Chip dasselbe
+ShaderChunk.shadowmap_pars_fragment = ShaderChunk.shadowmap_pars_fragment.replace(/float depth = textureLod\( shadowMap, shadowCoord\.xy, 0\.0 \)\.r;[\s\S]*?#endif/, `
+  float turn = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) ) * 6.2831853;
+  shadow = 0.0;
+  for ( int i = 0; i < 10; i ++ ) {
+    float at = float( i ) * 2.3999632 + turn;
+    shadow += step( shadowCoord.z, textureLod( shadowMap, shadowCoord.xy + vec2( cos( at ), sin( at ) ) * sqrt( ( float( i ) + 0.5 ) * 0.1 ) * shadowRadius / shadowMapSize, 0.0 ).r );
+  }
+  shadow *= 0.1;`);
 
 /** Höhe des Bodens */
 export const GROUND = -505;
@@ -17,8 +27,8 @@ export const ease = (v: number): number => { const u = lim(v); return u * u * (3
 const OPEN = [0.5, 1.35], START = 0.8, SHUT = 0.8;
 /** So lange ist Ruhe, bis von selbst etwas Kleines geschieht */
 const QUIET = 8;
-type Cloth = { box: Box; map: Texture; ink: Texture; layers: { d: string; own: boolean }[]; back: boolean };
-type Made = { sheet: SheetId; script: Script; cloth: Map<string, Cloth>; cuts: Map<string, { face: BufferGeometry; edge: BufferGeometry }>; land: Mesh[] };
+type Cloth = { box: Box; map: Texture; ink: Texture; layers: { d: string; own: boolean }[]; back: boolean; /** Prüfsumme der Farbe, aus der die Haut geschnitten ist */ sum: number };
+type Made = { sheet: SheetId; script: Script; cloth: Map<string, Cloth>; cuts: Map<string, { face: BufferGeometry; edge: BufferGeometry }>; ready: boolean; /** schon einmal gezeichnet */ seen: boolean };
 type Skin = Mesh<BufferGeometry, MeshLambertMaterial>;
 
 export class Theater {
@@ -75,20 +85,28 @@ export class Theater {
   }
   /** Formen und Linien vorab ausschneiden, sobald das Blatt offen ist: dann geht es nach dem Zauberstab sofort los */
   prepare(sheet: SheetId): boolean {
-    if (this.made?.sheet === sheet) return true;
-    const script = this.find(sheet);
-    if (!script) return false;
-    try { if (!this.gl) { this.gl = new WebGLRenderer({ canvas: this.view, antialias: true, alpha: true, powerPreference: "high-performance" }); this.gl.localClippingEnabled = true; this.gl.shadowMap.enabled = true; this.gl.shadowMap.type = PCFShadowMap; } } catch { return false; }
+    if (this.made?.sheet === sheet && this.made.ready) return true;
+    if (!this.find(sheet)) return false;
+    if (!this.plan || this.made?.sheet !== sheet) this.plan = this.planning(sheet);
+    for (let n = 0; n < 1000 && !this.plan.next().done; n++);
+    this.plan = null;
+    return Boolean(this.made?.ready);
+  }
+  private plan: Generator<void, void, void> | null = null;
+  private *planning(sheet: SheetId): Generator<void, void, void> {
+    const script = this.find(sheet)!;
+    try { if (!this.gl) { this.gl = new WebGLRenderer({ canvas: this.view, antialias: true, alpha: true, powerPreference: "high-performance" }); this.gl.localClippingEnabled = true; this.gl.shadowMap.enabled = true; this.gl.shadowMap.type = BasicShadowMap; this.proof(); } } catch { return; }
     this.clear(); this.forget();
-    const pic = PICTURES[sheet], cloth = new Map<string, Cloth>(), cuts: Made["cuts"] = new Map(), made: Made = this.made = { sheet, script, cloth, cuts, land: [] };
-    const weave = (name: string, own: number[], paths: string[] | null, p: { ink?: number[]; black?: number[] }, box: Box, back = false) => {
+    const pic = PICTURES[sheet], cloth = new Map<string, Cloth>(), cuts: Made["cuts"] = new Map(), made: Made = this.made = { sheet, script, cloth, cuts, ready: false, seen: false };
+    yield;
+    const weave = (name: string, own: number[], paths: string[] | null, p: { ink?: number[]; black?: number[]; pen?: number }, box: Box, back = false) => {
       const from = own.length ? min(...own) : 0, layers = pic.areas.slice(from).map((d, i) => ({ d, own: own.includes(i + from) }));
       if (paths) for (const q of layers) if (q.own) q.d = paths.join("");
-      const ink = new CanvasTexture(inkSheet({ areas: paths ?? own.map((i) => pic.areas[i]), ink: p.ink?.map((i) => pic.ink![i]), black: p.black?.map((i) => pic.black![i]) }, box));
+      const ink = new CanvasTexture(inkSheet({ pen: p.pen, areas: paths ?? own.map((i) => pic.areas[i]), ink: p.ink?.map((i) => pic.ink![i]), black: p.black?.map((i) => pic.black![i]) }, box));
       ink.flipY = false; ink.anisotropy = 8;
       const map = new DataTexture(new Uint8Array(4), 1, 1);
       map.colorSpace = SRGBColorSpace;
-      cloth.set(name, { box, map, ink, layers, back });
+      cloth.set(name, { box, map, ink, layers, back, sum: NaN });
     };
     const round = (b: Box): Box => { const x = Math.floor(b.x), y = Math.floor(b.y); return { x, y, w: Math.ceil(b.x + b.w) - x, h: Math.ceil(b.y + b.h) - y }; };
     for (const [name, p] of Object.entries(script.pieces)) {
@@ -97,6 +115,7 @@ export class Theater {
       const box = round(bounds(paths, 16));
       if (!inky) weave(name, p.areas!, p.part ? paths : null, p, box);
       cuts.set(name, card(paths, { box, pivot: p.pivot, thick: p.thick ?? 40, step: p.step ?? (inky ? 3 : 6), grow: inky ? 0 : 6 }));
+      yield;
     }
     weave("sky", [], [], {}, SHEET, true);
     if (script.land) {
@@ -115,9 +134,59 @@ export class Theater {
       }
       cuts.set("ridge", cut);
     }
+    made.ready = true;
+  }
+  /** Kommen die Schatten auf diesem Gerät richtig heraus? Eine leere Wand muss mit und ohne gleich hell sein, sonst lieber keine. */
+  private proof(): void {
+    const gl = this.gl!, s = new Scene(), wall = new Mesh(new PlaneGeometry(3000, 2400), new MeshLambertMaterial()), sun = this.key.clone(), to = new WebGLRenderTarget(8, 8), cam = new PerspectiveCamera(26, 1, 200, 14000), px = new Uint8Array(4);
+    sun.intensity = 2; sun.castShadow = true; wall.receiveShadow = wall.castShadow = true; wall.position.z = -700; cam.position.z = 2500;
+    s.add(wall, sun, sun.target);
+    const look = () => { gl.setRenderTarget(to); gl.render(s, cam); gl.readRenderTargetPixels(to, 4, 4, 1, 1, px); gl.setRenderTarget(null); return px[0]; };
+    const a = look();
+    sun.castShadow = false;
+    const b = look();
+    if (a < b * 0.92) { this.key.castShadow = false; console.warn("Bühne ohne Schatten", a, b); }
+    sun.shadow.map?.dispose(); to.dispose(); wall.geometry.dispose(); wall.material.dispose();
+  }
+  /** Prüfsumme der Farbe in einem Ausschnitt */
+  private sum(px: Uint32Array, { x, y, w, h }: Box): number {
+    let v = 7;
+    for (let j = max(0, y | 0), e = min(H, y + h); j < e; j += 5) for (let i = max(0, x | 0) + j % 4, q = min(W, x + w); i < q; i += 4) v = Math.imul(v, 31) + px[j * W + i] | 0;
+    return v;
+  }
+  /** Ein Teil neu bemalen, falls sich dort etwas geändert hat */
+  private dress(name: string, c: Cloth, paint: Uint8ClampedArray): boolean {
+    const sum = this.sum(new Uint32Array(paint.buffer, paint.byteOffset, W * H), c.box);
+    if (sum === c.sum) return false;
+    const img = skin(paint, c.layers, c.box, c.back), wide = name === "sky" || name === "ridge" || name === "floor", old = c.map;
+    const t = new DataTexture(new Uint8Array(img.data.buffer), img.width, img.height);
+    t.colorSpace = SRGBColorSpace; t.generateMipmaps = true; t.minFilter = LinearMipmapLinearFilter; t.magFilter = LinearFilter; t.anisotropy = 8; t.needsUpdate = true;
+    if (wide) for (const q of [t, c.ink]) q.wrapS = q.wrapT = MirroredRepeatWrapping;
+    c.map = t; c.sum = sum;
+    old.dispose();
     return true;
   }
+  private round: { paint: Uint8ClampedArray; left: string[]; v: number } | null = null;
+  private done = -1;
+  /** In Ruhe vorarbeiten, immer nur ein kleines Stück: ausschneiden, bemalen, einmal unsichtbar zeichnen. Dann geht es nach dem Zauberstab sofort los. v: Stand des Blatts. */
+  idle(sheet: SheetId, v: number, paint: () => Uint8ClampedArray): void {
+    if (this.shown || !this.find(sheet)) return;
+    if (this.made?.sheet !== sheet || !this.made.ready) {
+      if (!this.plan || (this.made && this.made.sheet !== sheet && this.made.ready === false)) this.plan = this.planning(sheet);
+      if (this.plan.next().done) { this.plan = null; this.done = -1; }
+      this.round = null;
+      return;
+    }
+    if (this.done === v) return;
+    if (!this.round || this.round.v !== v) { this.round = { paint: paint(), left: [...this.made.cloth.keys()], v }; return; }
+    for (let n; (n = this.round.left.pop());) { const c = this.made.cloth.get(n)!; if (this.dress(n, c, this.round.paint)) { this.gl!.initTexture(c.map); return; } }
+    if (!this.made.seen) { this.raise(sheet, this.round.paint); this.gl!.render(this.scene, this.cam); this.clear(); this.made.seen = true; return; }
+    this.done = v; this.round = null;
+  }
+  /** Alles fertig, es kann sofort losgehen */
+  ripe(sheet: SheetId, v: number): boolean { return this.made?.sheet === sheet && this.made.seen && this.done === v; }
   private forget(): void {
+    this.round = null; this.done = -1;
     const m = this.made;
     if (!m) return;
     for (const c of m.cloth.values()) { c.map.dispose(); c.ink.dispose(); }
@@ -160,6 +229,8 @@ export class Theater {
   }
   /** Leuchtet in der eigenen Farbe, 0 bis 1 */
   glow(t: Thing, v: number): void { for (const o of t.g.children as Skin[]) if (o.isMesh) { const m = o.material; if (!m.emissiveMap) { m.emissiveMap = m.map; m.needsUpdate = true; } m.emissive.setScalar(v); } }
+  /** Durchscheinend wie eine Seifenblase */
+  sheer(t: Thing, v: number): void { for (const o of t.g.children as Skin[]) if (o.isMesh) Object.assign(o.material, { transparent: true, opacity: v, depthWrite: false }); }
   /** Helligkeit der Bühne: 1 = Tag */
   day = 1; private sunny = 1;
 
@@ -190,27 +261,29 @@ export class Theater {
   start(sheet: SheetId, paint: Uint8ClampedArray, desk: DOMRect): void {
     this.clear();
     if (!this.prepare(sheet)) return;
-    const { cloth, script } = this.made!;
-    for (const [name, c] of cloth) {
-      const img = skin(paint, c.layers, c.box, c.back), wide = name === "sky" || name === "ridge" || name === "floor";
-      c.map.dispose();
-      const t = new DataTexture(new Uint8Array(img.data.buffer), img.width, img.height);
-      t.colorSpace = SRGBColorSpace; t.generateMipmaps = true; t.minFilter = LinearMipmapLinearFilter; t.magFilter = LinearFilter; t.anisotropy = 8; t.needsUpdate = true;
-      if (wide) for (const q of [t, c.ink]) q.wrapS = q.wrapT = MirroredRepeatWrapping;
-      c.map = t;
-    }
     this.desk = { x: desk.left + desk.width / 2, y: desk.top + desk.height / 2, w: desk.width, h: desk.height };
-    this.scenery();
-    for (const [name] of Object.entries(script.pieces)) this.make(name);
-    this.fit();
-    this.play = script.setup(this);
-    this.f = 0; this.t = 0; this.quiet = 0; this.open = false; this.act = null; this.panX = 0; this.day = this.sunny = 1; this.finger = null;
+    this.raise(sheet, paint);
+    this.made!.seen = true;
     this.view.hidden = false;
     // Das erste Bild dauert am längsten (Shader, Texturen), die Uhr läuft erst danach
     this.began = this.last = performance.now();
     this.pose(); this.gl!.render(this.scene, this.cam);
     this.began = this.last = performance.now();
   }
+  private raise(sheet: SheetId, paint: Uint8ClampedArray): void {
+    const { cloth, script } = this.made!;
+    for (const [name, c] of cloth) this.dress(name, c, paint);
+    this.scenery();
+    for (const [name] of Object.entries(script.pieces)) this.make(name);
+    this.fit();
+    this.play = script.setup(this);
+    this.f = 0; this.t = 0; this.quiet = 0; this.open = false; this.act = null; this.panX = 0; this.day = this.sunny = 1; this.finger = this.pull = null; this.held.clear();
+    for (const m of this.spare) m.dispose();
+    this.spare.length = 0;
+    this.pose();
+  }
+  /** Die Farben der letzten Vorstellung bleiben liegen, bis die nächste steht: So muss die Grafikeinheit nichts neu übersetzen */
+  private readonly spare: Material[] = [];
   stop(): void {
     if (!this.running) return;
     this.shut = performance.now();
@@ -219,8 +292,8 @@ export class Theater {
   }
   clear(): void {
     for (const t of this.things) t.g.removeFromParent();
-    this.world.traverse((o) => { const m = o as Skin; if (m.isMesh) m.material.dispose(); });
-    for (const t of this.things) t.g.traverse((o) => { const m = o as Skin; if (m.isMesh) m.material.dispose(); });
+    this.world.traverse((o) => { const m = o as Skin; if (m.isMesh) this.spare.push(m.material); });
+    for (const t of this.things) t.g.traverse((o) => { const m = o as Skin; if (m.isMesh && !this.spare.includes(m.material)) this.spare.push(m.material); });
     for (const m of [this.land.sky, this.land.floor, this.land.lip]) m?.geometry.dispose();
     this.world.clear(); this.things.length = 0; this.land = {};
     this.play = this.act = null; this.began = this.shut = 0;
@@ -262,13 +335,13 @@ export class Theater {
     if (!this.shut) {
       this.hands(dt);
       for (const t of this.things) this.physics(t, dt);
-      const p = this.play!, lead = p.lead.root, free = !lead.grip && lead.mode === "rest";
+      const p = this.play!, lead = p.lead.root, free = !lead.grip && !this.pull && lead.mode === "rest";
       if (this.t >= START && free) {
         if (!this.act && !this.open && this.t < START + 0.2) this.act = p.film();
         if (this.act?.next().done) { this.act = null; this.quiet = 0; }
         if (!this.act) {
           if (!this.open) { this.open = true; this.onOpen?.(); }
-          this.quiet = this.things.some((t) => t.grip) ? 0 : this.quiet + dt;
+          this.quiet = this.pull || this.things.some((t) => t.grip) ? 0 : this.quiet + dt;
           this.act = p.watch?.() ?? (this.quiet > QUIET ? p.idle?.() ?? null : null);
         }
       }
@@ -286,7 +359,7 @@ export class Theater {
     // Immer gerade von vorn. Auf der Bühne steht die Kamera etwas höher und füllt den ganzen Schirm.
     const tall = mix(H * h / desk.h, this.tall, f), dist = tall / 2 / Math.tan(cam.fov * PI / 360), reach = f * f * 4200;
     for (const [i, p] of this.paper.entries()) p.constant = (i < 2 ? 802 : 602) + reach;
-    if (land.sky) land.sky.position.z = -14 - 900 * f;
+    if (land.sky) land.sky.position.z = -14 - (this.landed ? 900 : 430) * f;
     if (land.ridge && land.floor && land.lip) {
       const r = land.ridge, z0 = -9 - 720 * f, z1 = -7 + 1500 * f, floor = land.floor;
       r.position.z = z0; r.scale.z = max(0.02, f);
@@ -326,7 +399,7 @@ export class Theater {
     t.sqv += (-t.sq * 260 - t.sqv * 13) * dt; t.sq = lim(t.sq + t.sqv * dt, -0.3, 0.4);
     t.walk += (0 - t.walk) * min(1, dt * 7);
     if (t.grip) return;
-    if (t.upright) { t.rv += (-t.r * 81 - t.rv * 3.2) * dt; t.r += t.rv * dt; }
+    if (t.upright) { t.rv += (-t.r * 81 - t.rv * 3.2) * dt; t.r += t.rv * dt; if (t.mode === "fall") this.level(t, this.ground(t)); }
     if (t.parent || t.mode === "rest") return;
     const edge = this.half(t.z) - min(t.reach * t.s, this.half(t.z) * 0.7), floor = this.ground(t);
     if (t.mode === "coast") {
@@ -371,6 +444,16 @@ export class Theater {
   finger: { id: number | string; px: number; py: number; since: number } | null = null;
   /** Wo der ruhige Finger in dieser Tiefe wäre */
   touch(z = 0): Vector3 | null { return this.finger && this.finger.since > 0.35 ? this.at(this.finger.px, this.finger.py, z) : null; }
+  /** Ein Finger zieht an einem Griff (Baggerschaufel): Das Ding löst sich nicht, die Geschichte biegt es zum Finger hin */
+  pull: { id: number | string; px: number; py: number; t: Thing } | null = null;
+  /** Wohin der Finger am Griff zeigt */
+  aim(z = 0): Vector3 | null { return this.pull && this.at(this.pull.px, this.pull.py, z); }
+  /** Dicht über dem Boden kippt ein Auto nicht, sonst stecken die Räder in der Wiese */
+  private level(t: Thing, low: number): void {
+    if (t.kind !== "walk") return;
+    const m = max(0, t.y - low) / max(60, t.reach * t.s * 0.75);
+    if (abs(t.r) > m) { t.r = m * sgn(t.r); t.rv *= 0.5; }
+  }
   private hands(dt: number): void {
     if (this.finger) this.finger.since += dt;
     for (const t of this.things) {
@@ -407,7 +490,7 @@ export class Theater {
       t.x += (x - t.x) * q; t.y += (y - t.y) * q;
       g.vx += (vx - g.vx) * 0.35; g.vy += (vy - g.vy) * 0.35;
       // Baumelt am Finger
-      if (t.upright) { t.rv += ((lim(-g.vx * 0.00055, -0.6, 0.6) - t.r) * 70 - t.rv * 5) * dt; t.r += t.rv * dt; }
+      if (t.upright) { t.rv += ((lim(-g.vx * 0.00055, -0.6, 0.6) - t.r) * 70 - t.rv * 5) * dt; t.r += t.rv * dt; this.level(t, low); }
       g.x = x; g.y = y;
     }
   }
@@ -431,6 +514,7 @@ export class Theater {
     this.quiet = 0;
     const t = this.hit(px, py);
     if (!t) { this.finger = { id, px, py, since: 0 }; return; }
+    if (t.handle) { if (!this.pull && !t.root.grip) { this.pull = { id, px, py, t }; this.play!.taken?.(t); } return; }
     if (t.grip) return;
     if (t.parent && t.peel) this.loosen(t);
     const m = t.parent ? t.root : t;
@@ -443,9 +527,10 @@ export class Theater {
     this.held.set(id, m);
     this.play!.taken?.(m);
   }
-  move(id: number | string, px: number, py: number): void { const e = this.finger; if (e?.id === id && Math.hypot(px - e.px, py - e.py) > 26) Object.assign(e, { px, py, since: 0 }); const g = this.held.get(id)?.grip; if (g) { g.moved += Math.hypot(px - g.px, py - g.py); g.px = px; g.py = py; } }
+  move(id: number | string, px: number, py: number): void { if (this.pull?.id === id) { this.pull.px = px; this.pull.py = py; return; } const e = this.finger; if (e?.id === id && Math.hypot(px - e.px, py - e.py) > 26) Object.assign(e, { px, py, since: 0 }); const g = this.held.get(id)?.grip; if (g) { g.moved += Math.hypot(px - g.px, py - g.py); g.px = px; g.py = py; } }
   up(id: number | string): void {
     if (this.finger?.id === id) this.finger = null;
+    if (this.pull?.id === id) { const { t } = this.pull; this.pull = null; this.quiet = 0; if (this.running) this.play!.drop?.(t); return; }
     const t = this.held.get(id), g = t?.grip;
     this.held.delete(id);
     if (!t || !g || !this.running) return;
@@ -457,7 +542,7 @@ export class Theater {
   }
   /** Befreit sich selbst aus der Hand */
   slip(t: Thing): void { for (const [id, q] of this.held) if (q === t) { this.held.delete(id); t.grip = null; t.stretch = 0; } }
-  touches(ids: Set<number | string>): void { if (this.finger && typeof this.finger.id === "string" && !ids.has(this.finger.id)) this.finger = null; for (const id of [...this.held.keys()]) if (typeof id === "string" && !ids.has(id)) this.up(id); }
+  touches(ids: Set<number | string>): void { if (this.finger && typeof this.finger.id === "string" && !ids.has(this.finger.id)) this.finger = null; if (this.pull && typeof this.pull.id === "string" && !ids.has(this.pull.id)) this.up(this.pull.id); for (const id of [...this.held.keys()]) if (typeof id === "string" && !ids.has(id)) this.up(id); }
   /** Worauf liegt das Ding gerade, vom Betrachter aus? */
   under(t: Thing): Thing | null { const [x, y] = this.on(t); return this.hit(x, y, t, false); }
 
