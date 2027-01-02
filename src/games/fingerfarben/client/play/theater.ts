@@ -310,6 +310,25 @@ export class Theater {
     turn(0);
     return turn;
   }
+  /** Macht aus einer Form, die über das ganze Blatt reicht (Wasser), eine biegsame Fläche über die ganze Bühne. Zurück kommt eine Funktion: Sie bekommt für jede Stelle x (Bühne), wie hoch das Wasser dort zusätzlich steht, und gibt die Oberkante zurück. */
+  sheet(t: Thing, deep: number): { top: (x: number) => number; shape: (high: (x: number) => number) => void } {
+    const box = this.made!.cloth.get(t.name)!.box, edge = top(this.paths(this.made!.sheet, this.made!.script.pieces[t.name])[0])!, N = 150, far = 2400, lip = H - Math.max(...edge.map((p) => p[1])) - 14;
+    // Unter dem gemalten Streifen geht das Wasser gespiegelt weiter, ohne die Kante noch einmal zu zeigen
+    const rows = [0, 20], from = [0, 20]; while (rows.at(-1)! < deep) { rows.push(rows.at(-1)! + (lip - 20) * 1.5); from.push(from.length % 2 ? 20 : lip); }
+    const R = rows.length;
+    const fold = (x: number) => { const u = Math.abs(((x + 800) % 3200 + 3200) % 3200); return u > 1600 ? 3200 - u : u; };
+    const rest = (x: number) => { const u = fold(x); let i = 1; while (i < edge.length - 1 && edge[i][0] < u) i++; const [x0, y0] = edge[i - 1], [x1, y1] = edge[i]; return mix(y0, y1, lim((u - x0) / (x1 - x0 || 1))); };
+    const pos = new Float32BufferAttribute(new Float32Array((N + 1) * R * 3), 3), uv: number[] = [], idx: number[] = [], xs = Array.from({ length: N + 1 }, (_, i) => mix(-far, far, i / N)), base = xs.map((x) => t.home[1] - rest(x));
+    xs.forEach((x, i) => rows.forEach((_, j) => { uv.push((lim(fold(x), 4, W - 4) - box.x) / box.w, (rest(x) - 7 + from[j] - box.y) / box.h); pos.setXYZ(i * R + j, x, 0, 0); if (i && j) { const c = i * R + j; idx.push(c - R - 1, c - R, c - 1, c - 1, c - R, c); } }));
+    const g = new BufferGeometry(); g.setAttribute("position", pos); g.setAttribute("uv", new Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
+    const normal = g.attributes.normal; for (let i = 0; i < normal.count; i++) normal.setXYZ(i, 0, 0.25, 0.97);
+    const old = [...t.g.children] as Skin[], m = this.skinned(g, old[0].material); m.frustumCulled = false; m.userData.thing = t; this.extra.push(m);
+    // Flach auf dem Blatt ist es noch die ausgeschnittene Form
+    t.g.add(m); m.visible = false; this.swap.push({ old, m });
+    return { top: (x) => t.y + (t.home[1] - rest(x - t.x)), shape: (high) => { xs.forEach((x, i) => { const y = base[i] + high(x + t.x); rows.forEach((v, j) => pos.setY(i * R + j, y + 7 - v)); }); pos.needsUpdate = true; } };
+  }
+  /** Ausgeschnittene Form gegen biegsame Fläche, sobald die Bühne aufgeht */
+  private readonly swap: { old: Skin[]; m: Skin }[] = [];
   /** Dunkler als gemalt, für das Innere von etwas: 1 = wie gemalt */
   shade(t: Thing, v: number): void { for (const [i, o] of (t.g.children as Skin[]).entries()) if (o.isMesh) o.material.color.setScalar(i % 2 ? v * 0.8 : v); }
   /** Mit dieser Farbe ist das Teil in der Mitte ausgemalt */
@@ -414,7 +433,7 @@ export class Theater {
     for (const t of this.things) t.g.traverse((o) => { const m = o as Skin; if (m.isMesh && !this.spare.includes(m.material)) this.spare.push(m.material); });
     for (const m of [this.land.sky, this.land.floor, this.land.lip]) m?.geometry.dispose();
     for (const m of this.extra) m.geometry.dispose();
-    this.extra.length = 0;
+    this.extra.length = this.swap.length = 0;
     this.world.clear(); this.things.length = 0; this.land = {};
     this.play = this.act = null; this.began = this.shut = 0;
     this.view.hidden = true;
@@ -473,6 +492,7 @@ export class Theater {
   }
   private pose(): void {
     const { f, t, dt, cam, desk, land } = this, all = t < OPEN[1] && !this.shut, beat = Math.floor(t * 9) % 3;
+    for (const { old, m } of this.swap) { m.visible = f > 0.05; for (const o of old) o.visible = !m.visible; }
     for (const q of this.things) { q.show(f, dt, t); q.wobble(all || q.lively > t || q.root.lively > t ? beat : 0); }
     this.still.value.set(+(!all || beat === 0), +(all && beat === 1), +(all && beat === 2));
     const w = this.view.clientWidth || innerWidth, h = this.view.clientHeight || innerHeight;
@@ -564,6 +584,8 @@ export class Theater {
   finger: { id: number | string; px: number; py: number; since: number } | null = null;
   /** Wo der ruhige Finger in dieser Tiefe wäre */
   touch(z = 0): Vector3 | null { return this.finger && this.finger.since > 0.35 ? this.at(this.finger.px, this.finger.py, z) : null; }
+  /** Wo der Finger auf der leeren Stelle gerade ist, auch wenn er sich bewegt */
+  where(z = 0): Vector3 | null { return this.finger && this.at(this.finger.px, this.finger.py, z); }
   /** Ein Finger zieht an einem Griff (Baggerschaufel): Das Ding löst sich nicht, die Geschichte biegt es zum Finger hin */
   pull: { id: number | string; px: number; py: number; t: Thing } | null = null;
   /** Wohin der Finger am Griff zeigt */
