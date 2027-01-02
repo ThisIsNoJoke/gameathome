@@ -1,5 +1,6 @@
 // client/words.ts — Sprache der iPad-App: Deutsch auf deutschen Geräten, sonst Englisch. Im Browser bleibt alles deutsch.
 import type { SheetId } from "../shared";
+import { each } from "./more";
 import { app } from "./native";
 
 export const german = !app || navigator.language.toLowerCase().startsWith("de");
@@ -15,5 +16,6 @@ const SHEETS_EN: Record<SheetId, string> = {
   monstertruck: "Monster truck", muellauto: "Garbage truck", gueterzug: "Freight train", hubschrauber: "Helicopter", schildkroete: "Turtle", pinguin: "Penguin", eule: "Owl", roboter: "Robot",
   marienkaefer: "Ladybug", krake: "Octopus", fisch: "Fish", schmetterling: "Butterfly", katze: "Cat", dino: "Dinosaur", haus: "House", auto: "Car", rakete: "Rocket", boot: "Sailboat", blume: "Flower",
   eis: "Ice cream", schneemann: "Snowman", formen: "Shapes",
+  ...each((p) => p.en),
 };
 export const sheetName = (id: SheetId, de: string) => say(de, SHEETS_EN[id]);

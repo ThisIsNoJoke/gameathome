@@ -12,6 +12,7 @@ const world = globalThis as { window?: unknown }, had = "window" in world;
 if (!had) world.window = {};
 const { lines } = await import("../src/games/fingerfarben/client/play/cut");
 const { SCRIPTS } = await import("../src/games/fingerfarben/client/play");
+const { PAGES } = await import("../src/games/fingerfarben/client/more");
 const { Jobs, once } = await import("../src/games/fingerfarben/client/play/kit");
 if (!had) delete world.window;
 
@@ -27,6 +28,18 @@ test("Die Stücke einer Bühne zeigen auf Flächen, die es im Bild gibt, und hä
       for (const a of piece.areas ?? []) expect(areas[a], `${id}: ${name} sucht Fläche ${a}`).toBeString();
       if (piece.on) expect(script!.pieces[piece.on], `${id}: ${name} hängt an ${piece.on}`).toBeDefined();
     }
+  }
+});
+
+test("Bilder aus benannten Teilen: jeder Name einmal, das Gegenstück auf dem Blatt, und was hängt, hängt an einem Teil", () => {
+  for (const [id, page] of Object.entries(PAGES)) {
+    const names = page.bits.map((b) => b.name);
+    expect(new Set(names).size, id).toBe(names.length);
+    for (const b of page.bits) if (b.on) expect(names, `${id}: ${b.name}`).toContain(b.on);
+    // Nur Spielzeug zerfällt in Teile, alle anderen spielen mit etwas
+    expect(Boolean(page.thing), id).toBe(page.gait !== "toy");
+    for (const [x, y] of page.thing ? [page.thing.at, page.at] : [page.at]) expect(x >= 0 && x <= 1600 && y >= 0 && y <= 1200, id).toBe(true);
+    if (page.plot === "lift") expect(page.spot, id).toBeDefined();
   }
 });
 

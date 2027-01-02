@@ -30,7 +30,9 @@ export const shop: ((nap?: boolean) => Promise<void>) | null = async (nap = fals
     <div class="links"><button data-restore>${say("Abo wiederherstellen", "Restore subscription")}</button><button data-manage>${say("Abo verwalten", "Manage subscription")}</button><button data-terms>${say("Nutzungsbedingungen", "Terms of Use")}</button><button data-privacy>${say("Datenschutz", "Privacy Policy")}</button></div>
     <button class="main" data-close>${say("Zurück zum Malen", "Back to painting")}</button>`, 180);
   d.firstElementChild!.classList.add("shop");
-  d.querySelector(".thumbs")!.append(...more.map(thumb));
+  // Ein Ausschnitt quer durch alle genügt, sonst rutscht der Preis aus dem Bild
+  const few = Math.ceil(more.length / 32);
+  d.querySelector(".thumbs")!.append(...more.filter((_, i) => i % few === 0).map(thumb));
   const state = d.querySelector(".state")!, lead = d.querySelector(".lead")!;
   let list: Offer[] = [], working = false;
   const draw = () => {
