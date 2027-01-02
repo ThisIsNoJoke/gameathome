@@ -14,6 +14,8 @@ export class Thing {
   x = 0; y = 0; z = 0;
   /** Neigung (gegen den Uhrzeiger) und Drehung um die Hochachse: 0 schaut wie gemalt, PI andersherum */
   r = 0; ry = 0; rv = 0;
+  /** Nach hinten gekippt: -PI/2 liegt mit dem Gesicht nach oben auf dem Boden */
+  rx = 0;
   /** Größe auf der Bühne, auf dem Blatt ist sie immer 1 */
   s = 1;
   /** Höhe über y, für Hüpfer */
@@ -76,7 +78,7 @@ export class Thing {
     const m = (a: number, b: number) => a + (b - a) * f, s = m(1, this.s), q = (this.sq + this.stretch) * f;
     this.thin += (this.slim - this.thin) * Math.min(1, dt * 12);
     o.position.set(m(at.x, this.x), m(at.y, this.y + this.lift), m(at.z, this.z));
-    o.rotation.set(0, this.ry * f, this.r * f * (this.parent ? 1 : Math.cos(this.ry)));
+    o.rotation.set(this.rx * f, this.ry * f, this.r * f * (this.parent ? 1 : Math.cos(this.ry)));
     o.scale.set(s * (1 + q * 0.6) * m(1, this.wx), s * (1 - q) * m(1, this.wy), s * m(1, this.thin) * (this.parent ? 1 : Math.max(0.012, f)));
     o.visible = this.ghost ? !this.hidden && f > 0.5 : !this.hidden || f < 0.5;
     const moved = Math.abs(this.x - this.px) + Math.abs(this.y + this.lift - this.py) + Math.abs(this.r - this.pr) * 120;

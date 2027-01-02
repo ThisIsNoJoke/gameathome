@@ -2,7 +2,7 @@
 import { AmbientLight, BufferAttribute, BufferGeometry, CanvasTexture, Color, DataTexture, DirectionalLight, DoubleSide, Float32BufferAttribute, Group, HemisphereLight, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, MeshLambertMaterial, MirroredRepeatWrapping, type Object3D, BasicShadowMap, type Material, PerspectiveCamera, Plane, PlaneGeometry, Raycaster, Scene, ShaderChunk, SRGBColorSpace, type Texture, Vector2, Vector3, WebGLRenderer, WebGLRenderTarget } from "three";
 import { H, W, type SheetId } from "../../shared";
 import { PICTURES } from "../pictures";
-import { bounds, card, half, INK, inkSheet, ribbon, SHEET, shape, top, type Box, type P2 } from "./cut";
+import { bounds, card, half, INK, inkSheet, lines, ribbon, SHEET, shape, top, type Box, type P2 } from "./cut";
 import type { Act, Piece, Play, Script } from "./script";
 import { skin } from "./skin";
 import { Thing } from "./thing";
@@ -295,6 +295,21 @@ export class Theater {
   glow(t: Thing, v: number): void { for (const o of t.g.children as Skin[]) if (o.isMesh) { const m = o.material; m.emissive.setScalar(v); } }
   /** Durchscheinend wie eine Seifenblase */
   sheer(t: Thing, v: number): void { for (const o of t.g.children as Skin[]) if (o.isMesh) Object.assign(o.material, { transparent: true, opacity: v, depthWrite: false }); }
+  /** Macht aus einer flachen Trommel eine runde, die sich um ihre Achse (a nach b, Blattkoordinaten) dreht. Zurück kommt: wie weit gedreht. */
+  drum(t: Thing, a: P2, b: P2, deep = 0.5): (turn: number) => void {
+    const box = this.made!.cloth.get(t.name)!.box, outline = lines(this.paths(this.made!.sheet, this.made!.script.pieces[t.name])[0])[0], N = 36, M = 20, len = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / len, uy = (b[1] - a[1]) / len;
+    const at = Array.from({ length: N + 1 }, (_, i) => len * (0.006 + 0.988 * (1 - Math.cos(i / N * PI)) / 2)), wide = at.map(() => [0, 0]);
+    // Abstand des Umrisses von der Achse, oben und unten
+    for (let i = 1; i < outline.length; i++) { const q = (p: P2) => [(p[0] - a[0]) * ux + (p[1] - a[1]) * uy, -(p[0] - a[0]) * uy + (p[1] - a[1]) * ux], [u0, v0] = q(outline[i - 1]), [u1, v1] = q(outline[i]); at.forEach((u, k) => { if (u0 === u1 || (u - u0) * (u - u1) > 0) return; const v = v0 + (v1 - v0) * (u - u0) / (u1 - u0); wide[k][0] = min(wide[k][0], v); wide[k][1] = max(wide[k][1], v); }); }
+    const pos: number[] = [], idx: number[] = [], uv = new Float32BufferAttribute(new Float32Array((N + 1) * (M + 1) * 2), 2);
+    at.forEach((u, i) => { for (let j = 0; j <= M; j++) { const w = j / M * 2 * PI, mid = (wide[i][0] + wide[i][1]) / 2, r = (wide[i][1] - wide[i][0]) / 2, v = mid + sin(w) * (r - 2); pos.push(a[0] + ux * u - uy * v - t.home[0], t.home[1] - (a[1] + uy * u + ux * v), Math.cos(w) * r * deep); } });
+    for (let i = 0; i < N; i++) for (let j = 0; j < M; j++) { const k = i * (M + 1) + j; idx.push(k, k + 1, k + M + 1, k + 1, k + M + 2, k + M + 1); }
+    const g = new BufferGeometry(); g.setAttribute("position", new Float32BufferAttribute(pos, 3)); g.setAttribute("uv", uv); g.setIndex(idx); g.computeVertexNormals();
+    const m = this.skinned(g, (t.g.children[0] as Skin).material); m.userData.thing = t; t.g.add(m); this.extra.push(m);
+    const turn = (by: number) => { at.forEach((u, i) => { for (let j = 0; j <= M; j++) { const mid = (wide[i][0] + wide[i][1]) / 2, v = mid + sin(j / M * 2 * PI + by) * max(0, (wide[i][1] - wide[i][0]) / 2 - 13), k = lim(u, 12, len - 12); uv.setXY(i * (M + 1) + j, (a[0] + ux * k - uy * v - box.x) / box.w, (a[1] + uy * k + ux * v - box.y) / box.h); } }); uv.needsUpdate = true; };
+    turn(0);
+    return turn;
+  }
   /** Dunkler als gemalt, für das Innere von etwas: 1 = wie gemalt */
   shade(t: Thing, v: number): void { for (const [i, o] of (t.g.children as Skin[]).entries()) if (o.isMesh) o.material.color.setScalar(i % 2 ? v * 0.8 : v); }
   /** Mit dieser Farbe ist das Teil in der Mitte ausgemalt */
