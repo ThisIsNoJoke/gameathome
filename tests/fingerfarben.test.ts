@@ -1,7 +1,9 @@
 import { Album, strokesOf } from "../src/games/fingerfarben/client/album";
 import { expect, test } from "bun:test";
 import { ACTORS } from "../src/games/fingerfarben/client/figures";
+import { PAGES } from "../src/games/fingerfarben/client/more";
 import { PICTURES } from "../src/games/fingerfarben/client/pictures";
+import { STAGED } from "../src/games/fingerfarben/client/play/list";
 import { Room } from "../src/games/fingerfarben/room";
 import { ACTS } from "../src/games/fingerfarben/client/acts";
 import { FREE, MAX_REGION, SHEETS, SHOWS, UNDO_WINDOW, VARIANTS, type ServerMsg, type Stroke } from "../src/games/fingerfarben/shared";
@@ -137,6 +139,14 @@ test("Jedes Blatt hat ein Bild mit gültigen Pfaden", () => {
   }
 });
 
+test("Es gibt 100 Ausmalbilder, jedes mit eigenem Namen und jedes nur einmal", () => {
+  const drawn = SHEETS.filter((id) => PICTURES[id].areas.length);
+  expect(drawn).toHaveLength(100);
+  expect(new Set(SHEETS).size).toBe(SHEETS.length);
+  expect(new Set(SHEETS.map((id) => PICTURES[id].name)).size).toBe(SHEETS.length);
+  expect(new Set(drawn.map((id) => PICTURES[id].areas.join())).size).toBe(100);
+});
+
 test("Lebendig machen gilt für alle auf dem Blatt, auch Nachzügler; Zurück hält es an", () => {
   const { room, tablet } = table(), a = tablet("anna", "fisch"), b = tablet("bennu", "fisch"), c = tablet("cleo");
   a.send({ t: "play", on: true });
@@ -180,6 +190,8 @@ test("Jede Figur verweist auf Formen, die es gibt, und jedes Ausmalbild wird leb
   for (const id of SHEETS) {
     const p = PICTURES[id];
     if (!p.areas.length) continue;
+    // Die Bilder aus benannten Teilen (client/more/) gibt es nur auf der großen Bühne
+    if (id in PAGES) { expect(STAGED.has(id)).toBe(true); continue; }
     expect(ACTORS[id]?.length).toBeGreaterThan(0);
     for (const part of ACTORS[id]!.flatMap((a) => a.parts)) {
       for (const i of [...part.areas, ...(part.solid ?? []), ...(part.cut ?? [])]) expect(p.areas[i]).toBeString();
