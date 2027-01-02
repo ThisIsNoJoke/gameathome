@@ -338,12 +338,14 @@ export class Theater {
     for (let j = m.height * 0.3 | 0; j < m.height * 0.7; j += 3) for (let i = m.width * 0.3 | 0; i < m.width * 0.7; i += 3) { const k = (j * m.width + i) * 4; if (m.data[k + 3] < 200) continue; for (let q = 0; q < 3; q++) c[q] += m.data[k + q]; n++; }
     return n ? new Color().setRGB(c[0] / n / 255, c[1] / n / 255, c[2] / n / 255, SRGBColorSpace) : new Color("#fff");
   }
-  private soft: CanvasTexture | null = null;
+  private soft: DataTexture | null = null;
   /** Ein Lichtschein in der Farbe eines Teils, weich am Rand. r: Halbmesser in Blatteinheiten. Wie hell, sagt beam(). */
   shine(from: string, r: number, on: Thing | null = null): Thing {
     const t = new Thing("schein", [800, 600], "sky", 1, on, 0), c = this.color(from), h = { h: 0, s: 0, l: 0 };
     c.getHSL(h); c.setHSL(h.h, min(1, h.s * 1.25), mix(h.l, 0.72, 0.5));
     const m = new Mesh(new PlaneGeometry(r * 2, r * 2), this.haze(c));
+    // Der Schein einer Figur liegt über allem: Der Boden schneidet ihn nicht ab, und er bleibt zu sehen, wenn sie sich umdreht
+    m.material.depthTest = !on;
     m.userData.thing = t; t.g.add(m); t.ghost = true; t.reach = r; if (!on) { this.world.add(t.g); t.s = this.made!.script.scale; }
     this.extra.push(m);
     this.things.push(t);
@@ -351,13 +353,15 @@ export class Theater {
   }
   private haze(color: Color): MeshBasicMaterial {
     if (!this.soft) {
-      const g = document.createElement("canvas").getContext("2d")!, q = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-      g.canvas.width = g.canvas.height = 128;
-      for (const [at, a] of [[0, 1], [0.35, 0.85], [0.6, 0.42], [0.8, 0.13], [1, 0]]) q.addColorStop(at, `rgba(255,255,255,${a})`);
-      g.fillStyle = q; g.fillRect(0, 0, 128, 128);
-      this.soft = new CanvasTexture(g.canvas); this.soft.colorSpace = SRGBColorSpace;
+      // Aus Zahlen statt von der Zeichenfläche: WebKit verfälscht sonst die Farben der fast durchsichtigen Punkte, und der Schein bekommt bunte Krümel
+      const N = 128, px = new Uint8Array(N * N * 4).fill(255), stops = [[0, 1], [0.35, 0.85], [0.6, 0.42], [0.8, 0.13], [1, 0]];
+      for (let i = 0; i < N * N; i++) {
+        const r = min(1, Math.hypot(i % N - 63.5, (i / N | 0) - 63.5) / 63), k = stops.findIndex(([at]) => r <= at) || 1, [a, u] = stops[k - 1], [b, v] = stops[k];
+        px[i * 4 + 3] = Math.round(255 * mix(u, v, (r - a) / (b - a)));
+      }
+      this.soft = new DataTexture(px, N, N); this.soft.colorSpace = SRGBColorSpace; this.soft.minFilter = this.soft.magFilter = LinearFilter; this.soft.needsUpdate = true;
     }
-    return new MeshBasicMaterial({ map: this.soft, color, transparent: true, depthWrite: false, opacity: 0 });
+    return new MeshBasicMaterial({ map: this.soft, color, transparent: true, depthWrite: false, opacity: 0, side: DoubleSide });
   }
   beam(t: Thing, v: number): void { const m = (t.g.children[0] as Mesh).material as MeshBasicMaterial; m.opacity = v; t.g.children[0].visible = v > 0.01; }
   /** Eine Spur in der Farbe eines Teils. dark: dunkler als gemalt. */
