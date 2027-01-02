@@ -29,7 +29,7 @@ export const bagger: Script = {
     const mine = arm((n) => st.get(n)), yours = arm((n) => small[n]);
     for (const a of [mine, yours]) for (const t of Object.values(a)) t.upright = false;
     for (const t of [mine.stick, mine.scoop]) t.grab = t.handle = true;
-    big.grab = mound.grab = true; big.faces = tiny.faces = 1; big.reach = 430; big.bounce = tiny.bounce = 0.12; mound.bounce = 0; mound.reach = 190;
+    big.grab = mound.grab = true; big.faces = tiny.faces = 1; big.reach = 430; big.rolls = 0.6; big.bounce = tiny.bounce = 0.12; mound.bounce = 0; mound.reach = 190;
     const edge = () => st.half(0), far = () => edge() - 250;
     stand(big, -min(320, edge() * 0.42), -30); stand(mound, min(330, edge() * 0.5), 10); mound.s = 0.84;
     stand(tiny, mound.x, -60); tiny.s = TINY; tiny.reach = 620; tiny.hidden = true;

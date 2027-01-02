@@ -76,9 +76,9 @@ export const traktor: Script = {
         heldNear(st, sun, home); if (sun.grip) { home.x = sun.x; home.y = sun.y; } else bob(st, sun, home, 0);
         shine = max(0, shine - dt * 0.8); st.glow(sun, shine * 0.5); st.glow(rays, shine * 0.5); st.beam(spark, spark.hidden ? 0 : 0.95);
         // Von Hand gezogen pflügt er auch
-        const pull = car.grip && car.y < GROUND + 34, p = tail();
+        const pull = (car.grip && car.y < GROUND + 34) || car.mode === "glide", p = tail();
         if (plough || pull) {
-          if (pull) { const d = hypot(p.x - px, p.z - pz); far += d < 120 ? d : 0; if (far > 165) { far = 0; sow(p.x - car.dir * 60, p.z, 0.5); } if (abs(car.grip!.vx) > 60) st.look(car, car.grip!.vx); }
+          if (pull) { const d = hypot(p.x - px, p.z - pz); far += d < 120 ? d : 0; if (far > 165) { far = 0; sow(p.x - car.dir * 60, p.z, 0.5); } if (car.grip && abs(car.grip.vx) > 60) st.look(car, car.grip.vx); }
           furrow.add(p.x, GROUND + 2.5, p.z, 34);
         } else furrow.lift();
         px = p.x; pz = p.z;

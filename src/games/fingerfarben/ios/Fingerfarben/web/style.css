@@ -58,6 +58,11 @@ nav button[aria-pressed=true]::after { content: ""; position: absolute; inset: 0
 #app nav .thirsty { background: #a7abad; }
 .thirsty .dull { display: grid; filter: grayscale(1) brightness(1.12); opacity: .62; }
 .thirsty .wand .stick, .thirsty .wand .spark { animation: none; } #app nav .thirsty .spark { display: none; }
+/* Ohne Abo schläft er: grau, ganz still, unten ein kleines Schloss */
+#app nav .asleep { background: #a7abad; } .asleep .wand, .asleep .tank { filter: grayscale(1) brightness(1.12); opacity: .55; } .asleep .wand * { animation: none !important; } .asleep .wand .wand, .asleep .tank .wand { filter: none; opacity: 1; }
+#app nav .asleep .dull { display: none; } #app nav .asleep .pool, #app nav .asleep .pool .wand { transform: none; -webkit-mask: none; mask: none; } #app nav .asleep .foam { display: none; }
+#app nav .big .padlock { display: none; } #app nav .asleep .padlock { display: block; position: absolute; right: 8px; bottom: 8px; width: 40%; max-width: 46px; height: auto; max-height: none; aspect-ratio: 1; padding: 7px; border-radius: 50%; background: #eabf4b; color: #45444d; stroke-width: 2.4; } .leave #app nav .asleep .padlock { display: none; }
+#nap { position: fixed; z-index: 4; background: #22262b; color: #fff; min-height: 60px; border-radius: 18px; padding: 0 24px; font-size: 20px; font-weight: 600; box-shadow: 0 4px 14px #0006; } #nap[hidden] { display: none; }
 .thirsty .tank { overflow: hidden; }
 .thirsty .pool, .thirsty .pool .wand { transition: transform .55s ease-out; will-change: transform; }
 .thirsty .pool { transform: translateY(var(--dry, 100%)); -webkit-mask: var(--wave) 0 0 / 100% 100%; mask: var(--wave) 0 0 / 100% 100%; --wave: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Cpath d='M0 5Q12.5 0 25 5T50 5T75 5T100 5V100H0Z'/%3E%3C/svg%3E"); }
@@ -176,19 +181,17 @@ nav { transition: opacity .35s .3s; }
 
 /* Bilderpakete, nur in der iPad-App */
 .dialog > .shop { width: min(820px, 100%); }
-.shop h3 { margin-top: 6px; }
-.shop .packs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 10px; }
-.shop .packs .thumbs { grid-template-columns: repeat(6, 1fr); }
-.shop .packs article { align-content: start; }
-.shop .whole { background: #f6e7b8; }
-.shop .thumbs:empty { display: none; }
-.shop article { display: grid; grid-template-columns: 1fr auto; gap: 2px 14px; align-items: center; background: #eef2ef; border-radius: 16px; padding: 12px 14px; }
-.shop .thumbs { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(62px, 1fr)); gap: 6px; margin-bottom: 6px; }
-.shop .thumbs canvas { width: 100%; min-width: 0; border-radius: 6px; background: #fffdf7; }
-.shop small { grid-column: 1; font-size: 15px; color: #4d5a60; }
-.shop article button { grid-column: 2; grid-row: 2 / span 2; min-width: 110px; background: #22262b; color: #fff; }
-.shop .whole .thumbs:empty ~ button { grid-row: 1 / span 2; }
+.shop .thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(40px, 1fr)); gap: 4px; }
+.shop .thumbs canvas { width: 100%; min-width: 0; border-radius: 6px; background: #f3efe2; }
+.shop .plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 10px; }
+.shop article { display: grid; align-content: start; justify-items: center; text-align: center; background: #eef2ef; border-radius: 16px; padding: 14px; }
+.shop article:first-child { background: #f6e7b8; }
+.shop strong { font-size: 32px; line-height: 1.2; }
+.shop small, .shop .small { font-size: 14px; line-height: 1.4; color: #4d5a60; } .shop .month { min-height: 1.4em; }
+.shop article button { justify-self: stretch; margin-top: 8px; background: #22262b; color: #fff; } .shop article button[hidden] { display: none; }
 .shop article button:disabled { background: #cfd8d5; color: #4d5a60; }
+.shop .ends { border: 2px solid #eabf4b; border-radius: 16px; padding: 10px 14px; } .shop .ends h3 { margin: 0; } .shop ul { margin: 4px 0 0; padding-left: 20px; }
+.shop .links { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; } .shop .links button { font-size: 15px; min-height: 46px; }
 .shop .state:empty { display: none; }
 /* Der Zauber beginnt mit dem Tipp, auch wenn die Bühne noch nicht fertig ist. Läuft in der Grafik weiter, während gerechnet wird. */
 .loading #sheet { animation: stir .34s ease-in-out infinite; will-change: transform; }

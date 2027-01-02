@@ -3,8 +3,10 @@ import { AmbientLight, BufferAttribute, BufferGeometry, CanvasTexture, Color, Da
 import { H, W, type SheetId } from "../../shared";
 import { PICTURES } from "../pictures";
 import { bounds, card, half, INK, inkSheet, lines, ribbon, SHEET, shape, top, type Box, type P2 } from "./cut";
+import { NUDGE, slower } from "./glide";
 import type { Act, Piece, Play, Script } from "./script";
 import { skin } from "./skin";
+import * as sound from "../sound";
 import { Thing } from "./thing";
 import { Trail } from "./trail";
 
@@ -484,7 +486,7 @@ export class Theater {
     if (!this.shut) {
       this.hands(dt);
       for (const t of this.things) this.physics(t, dt);
-      const p = this.play!, lead = p.lead.root, free = !lead.grip && !this.pull && lead.mode === "rest";
+      const p = this.play!, lead = p.lead.root, free = !lead.grip && !this.pull && lead.mode === "rest" && !this.things.some((t) => t.mode === "glide");
       if (this.t >= START && free) {
         if (!this.act && !this.open && this.t < START + 0.2) this.act = p.film();
         if (this.act?.next().done) { this.act = null; this.quiet = 0; }
@@ -562,6 +564,17 @@ export class Theater {
       if (Math.hypot(t.vx, t.vy) < 30) { t.mode = "rest"; t.vx = t.vy = 0; }
       return;
     }
+    if (t.mode === "glide") {
+      t.vx = slower(t.vx, dt, t.rolls); t.x += t.vx * dt; t.y = floor;
+      if (!t.upright) t.r *= 1 - min(1, dt * 8);
+      // Eine halbe Wendung aus der Hand noch zu Ende drehen
+      if (sin(t.ry) > 0.01) t.ry += ((Math.cos(t.ry) < 0 ? PI : 0) - t.ry) * min(1, dt * 9);
+      // Am Rand prallt es sanft zurück. Wer es halb hinausgeschoben hat, sieht es wieder hereinrollen.
+      if (abs(t.x) > edge && t.x * t.vx < 0) t.vx = -sgn(t.x) * max(abs(t.vx), 220);
+      else if (abs(t.x) > edge) { const hit = abs(t.vx); t.vx = -sgn(t.x) * max(hit * 0.42, 220); if (hit > 150) { t.plop(min(4, hit / 300)); t.sway(-sgn(t.vx) * min(2, hit / 500)); this.shake(min(0.35, hit / 3500)); sound.blip("thud"); } }
+      if (abs(t.vx) < 10) { t.vx = 0; t.mode = "rest"; this.quiet = 0; }
+      return;
+    }
     if (t.round) t.r -= t.vx * dt / (t.round * t.s);
     if (t.mode === "roll") {
       t.x += t.vx * dt; t.vx *= 1 - min(1, dt * 0.9);
@@ -574,14 +587,15 @@ export class Theater {
       const k = this.t * 3.1 + t.flat * 9;
       t.y -= (120 + abs(Math.cos(k)) * 90) * dt; t.x = lim(t.x + (Math.cos(k) * 190 + t.vx) * dt, -edge, edge); t.vx *= 1 - min(1, dt * 1.2); t.r = sin(k) * 0.5;
     } else {
-      t.vy -= 3400 * dt; t.y += t.vy * dt; t.x = lim(t.x + t.vx * dt, -edge, edge); t.vx *= 1 - min(1, dt * 1.5);
+      const room = t.rolls && t.vx ? max(edge, abs(t.x)) : edge;
+      t.vy -= 3400 * dt; t.y += t.vy * dt; t.x = lim(t.x + t.vx * dt, -room, room); t.vx *= 1 - min(1, dt * 1.5);
     }
     if (t.y > floor) return;
     t.y = floor;
     const hit = -t.vy;
     t.plop(min(4.5, hit / 420));
     if (t.mode === "fall" && hit > 700 && t.bounce) { t.vy = hit * t.bounce; return; }
-    t.mode = t.round && abs(t.vx) > 20 ? "roll" : "rest"; t.vy = 0;
+    t.mode = t.round && abs(t.vx) > 20 ? "roll" : t.rolls && abs(t.vx) > NUDGE / 2 ? "glide" : "rest"; t.vy = 0;
     if (t.mode === "rest") t.vx = 0;
     this.play?.landed?.(t);
   }
@@ -697,10 +711,15 @@ export class Theater {
     if (!t || !g || !this.running) return;
     t.grip = null; t.stretch = 0; this.quiet = 0;
     if (g.since < 0.3 && g.moved < 14) { t.mode = t.kind === "sky" ? "rest" : "fall"; t.sway(t.kind === "plant" ? 4 : 2); const a = this.play!.tap?.(t); if (a) this.act = a; return; }
+    t.push = lim(g.vx, -2000, 2000);
     if (this.play!.drop?.(t)) return;
+    // Ein Schubs: Was Räder hat, rollt damit weiter
+    if (t.rolls && abs(t.push) > NUDGE && g.vy < 500 && t.y < this.ground(t) + 45) return this.shove(t);
     if (t.kind === "sky" || (t.kind === "plant" && g.root)) return;
-    t.vx = lim(g.vx, -700, 700) * 0.5; t.vy = lim(g.vy, -900, 700); t.mode = "fall";
+    t.vx = t.rolls ? t.push * 0.8 : lim(g.vx, -700, 700) * 0.5; t.vy = lim(g.vy, -900, 700); t.mode = "fall";
   }
+  /** Losrollen mit dem Schwung des Fingers */
+  shove(t: Thing): void { t.y = this.ground(t); t.vy = 0; t.vx = t.push; t.mode = "glide"; t.plop(1.5); sound.blip("whoosh"); }
   /** Befreit sich selbst aus der Hand */
   slip(t: Thing): void { for (const [id, q] of this.held) if (q === t) { this.held.delete(id); t.grip = null; t.stretch = 0; } }
   touches(ids: Set<number | string>): void { if (this.finger && typeof this.finger.id === "string" && !ids.has(this.finger.id)) this.finger = null; if (this.pull && typeof this.pull.id === "string" && !ids.has(this.pull.id)) this.up(this.pull.id); for (const id of [...this.held.keys()]) if (typeof id === "string" && !ids.has(id)) this.up(id); }

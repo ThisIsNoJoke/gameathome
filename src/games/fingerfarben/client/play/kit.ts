@@ -30,7 +30,7 @@ export function wheels(car: Thing, list: Thing[], radius: number): (dt: number) 
   return (dt) => {
     const d = (car.x - x) * car.dir * car.faces;
     x = car.x;
-    for (const w of list) if (w.parent) w.r -= car.grip ? dt * 2.5 * car.faces : abs(d) < 400 ? d * car.faces / (radius * car.s) : 0;
+    for (const w of list) if (w.parent) w.r -= car.grip && car.y > GROUND + car.rest * car.s + 15 ? dt * 2.5 * car.faces : abs(d) < 400 ? d * car.faces / (radius * car.s) : 0;
   };
 }
 /** Wagen fährt zu einer Stelle, wippt beim Anfahren und Bremsen */
@@ -92,7 +92,7 @@ export const heldNear = (st: Theater, t: Thing, home: Spot, front = home.z): voi
 /** Ein Wagen mit Rädern, schaut nach rechts */
 export function vehicle(st: Theater, name: string, tires: string[], radius: number, reach: number, x = 0, z = 0) {
   const car = st.get(name), list = tires.map((n) => st.get(n)), roll = wheels(car, list, radius);
-  car.grab = true; car.faces = 1; car.reach = reach; car.bounce = 0.15;
+  car.grab = true; car.faces = 1; car.reach = reach; car.bounce = 0.15; car.rolls = 1;
   stand(car, x, z);
   /** So weit darf er nach links und rechts, ohne aus dem Bild zu fahren */
   return { car, tires: list, roll, edge: () => max(40, st.half(car.z) - reach * car.s) };
