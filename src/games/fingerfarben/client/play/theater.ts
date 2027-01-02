@@ -2,7 +2,7 @@
 import { AmbientLight, BufferAttribute, BufferGeometry, CanvasTexture, Color, DataTexture, DirectionalLight, DoubleSide, Float32BufferAttribute, Group, HemisphereLight, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshLambertMaterial, MirroredRepeatWrapping, type Object3D, PCFShadowMap, PerspectiveCamera, Plane, PlaneGeometry, Raycaster, Scene, SRGBColorSpace, type Texture, Vector2, Vector3, WebGLRenderer } from "three";
 import { H, W, type SheetId } from "../../shared";
 import { PICTURES } from "../pictures";
-import { bounds, card, INK, inkSheet, K, SHEET, shape, top, type Box, type P2 } from "./cut";
+import { bounds, card, half, INK, inkSheet, ribbon, SHEET, shape, top, type Box, type P2 } from "./cut";
 import type { Act, Piece, Play, Script } from "./script";
 import { skin } from "./skin";
 import { Thing } from "./thing";
@@ -66,7 +66,11 @@ export class Theater {
 
   // ---------- Aufbauen ----------
   private paths(sheet: SheetId, p: Piece): string[] {
-    const all = (p.areas ?? []).map((i) => PICTURES[sheet].areas[i]);
+    const pic = PICTURES[sheet];
+    if (p.dark !== undefined) return [pic.black![p.dark]];
+    if (p.line !== undefined) { const all = ribbon(pic.ink![p.line]); return p.bit ? p.bit.map((i) => all[i]) : all; }
+    const all = (p.areas ?? []).map((i) => pic.areas[i]);
+    if (p.half) return all.map((d) => half(d, p.pivot[0], p.half!));
     return p.part ? all.flatMap((d) => { const q = d.split(/(?=M)/); return p.part === "first" ? q.slice(0, 1) : q.slice(1); }) : all;
   }
   /** Formen und Linien vorab ausschneiden, sobald das Blatt offen ist: dann geht es nach dem Zauberstab sofort los */
@@ -88,16 +92,17 @@ export class Theater {
     };
     const round = (b: Box): Box => { const x = Math.floor(b.x), y = Math.floor(b.y); return { x, y, w: Math.ceil(b.x + b.w) - x, h: Math.ceil(b.y + b.h) - y }; };
     for (const [name, p] of Object.entries(script.pieces)) {
-      if (!p.areas) continue;
-      const paths = this.paths(sheet, p), box = round(bounds(paths, 16));
-      weave(name, p.areas, p.part ? paths : null, p, box);
-      cuts.set(name, card(paths, { box, pivot: p.pivot, thick: p.thick ?? 40, step: p.step ?? 6 }));
+      const paths = this.paths(sheet, p), inky = p.dark !== undefined || p.line !== undefined;
+      if (!paths.length) continue;
+      const box = round(bounds(paths, 16));
+      if (!inky) weave(name, p.areas!, p.part ? paths : null, p, box);
+      cuts.set(name, card(paths, { box, pivot: p.pivot, thick: p.thick ?? 40, step: p.step ?? (inky ? 3 : 6), grow: inky ? 0 : 6 }));
     }
     weave("sky", [], [], {}, SHEET, true);
     if (script.land) {
-      const { ridge, floor } = script.land, strip = (i: number): Box => { const y = Math.floor(bounds([pic.areas[i]]).y - 16); return { x: 0, y, w: W, h: H - y }; };
+      const { ridge, floor, marks = [] } = script.land, strip = (i: number): Box => { const y = Math.floor(bounds([pic.areas[i]]).y - 16); return { x: 0, y, w: W, h: H - y }; };
       weave("ridge", [ridge], null, {}, strip(ridge));
-      if (floor !== ridge) weave("floor", [floor], null, {}, strip(floor));
+      if (floor !== ridge) weave("floor", [floor, ...marks], null, {}, strip(floor));
       const b = cloth.get("ridge")!.box, one = top(pic.areas[ridge])!, long: P2[] = [];
       for (let k = -2; k <= 2; k++) for (const [x, y] of k % 2 ? [...one].reverse() : one) long.push([(k + (k % 2 ? 1 - x / W : x / W)) * W, y]);
       const cut = card([shape([...long, [3 * W, H], [-2 * W, H]])], { box: b, pivot: [800, 600], thick: 60, step: 14 });
@@ -130,22 +135,33 @@ export class Theater {
   }
   private skinned(g: BufferGeometry, m: MeshLambertMaterial): Skin { const o = new Mesh(g, m); o.castShadow = o.receiveShadow = true; return o; }
   private build(name: string, wob: { value: Vector3 }, wide = false): [Skin, Skin] {
-    const { cloth, cuts } = this.made!, c = cloth.get(name)!, k = cuts.get(name)!;
+    const { cloth, cuts } = this.made!, c = cloth.get(name), k = cuts.get(name)!;
+    if (!c) return [this.skinned(k.face, new MeshLambertMaterial({ color: INK, side: DoubleSide })), this.skinned(k.edge, new MeshLambertMaterial({ color: INK, side: DoubleSide }))];
     return [this.skinned(k.face, this.tint(c, wob, wide)), this.skinned(k.edge, new MeshLambertMaterial({ map: c.map, color: "#cfcac6", side: DoubleSide, clippingPlanes: wide ? this.paper : null }))];
   }
   private still = { value: new Vector3(1, 0, 0) };
   /** Ein Ding aus der Liste. Kopien desselben Teils sind erlaubt. */
-  private make(name: string, copy = false): Thing {
-    const p = this.made!.script.pieces[name], parent = p.on && !copy ? this.get(p.on) : null, index = p.areas ? max(...p.areas) : 0;
+  private make(name: string, copy = false, on?: Thing): Thing {
+    const p = this.made!.script.pieces[name], parent = on ?? (p.on && !copy ? this.get(p.on) : null), index = p.areas ? max(...p.areas) : 60;
     const t = new Thing(name, p.pivot, p.kind ?? "loose", 1 + index * 0.6, parent, p.deep ?? 0);
     if (!parent) { this.world.add(t.g); t.s = this.made!.script.scale; }
-    if (p.areas) { const wob = { value: new Vector3(1, 0, 0) }; t.wob.push(wob); for (const m of this.build(name, wob)) { m.userData.thing = t; t.g.add(m); } const b = bounds(this.paths(this.made!.sheet, p)); t.reach = max(p.pivot[0] - b.x, b.x + b.w - p.pivot[0]); }
+    if (this.made!.cuts.has(name)) { const wob = { value: new Vector3(1, 0, 0) }; t.wob.push(wob); for (const m of this.build(name, wob)) { m.userData.thing = t; t.g.add(m); } const b = bounds(this.paths(this.made!.sheet, p)); t.reach = max(p.pivot[0] - b.x, b.x + b.w - p.pivot[0]); }
     this.things.push(t);
     return t;
   }
   get(name: string): Thing { const t = this.things.find((q) => q.name === name); if (!t) throw new Error(`${name} fehlt`); return t; }
   /** Noch einmal dasselbe Teil. Wächst beim Aufklappen heraus. */
   copy(name: string): Thing { const t = this.make(name, true); t.hidden = true; return t; }
+  /** Die ganze Figur noch einmal, mit allen Teilen. get() findet immer das Original. */
+  twin(name: string): Record<string, Thing> {
+    const all: Record<string, Thing> = { [name]: this.copy(name) };
+    for (const [n, p] of Object.entries(this.made!.script.pieces)) if (p.on && all[p.on]) all[n] = this.make(n, true, all[p.on]);
+    return all;
+  }
+  /** Leuchtet in der eigenen Farbe, 0 bis 1 */
+  glow(t: Thing, v: number): void { for (const o of t.g.children as Skin[]) if (o.isMesh) { const m = o.material; if (!m.emissiveMap) { m.emissiveMap = m.map; m.needsUpdate = true; } m.emissive.setScalar(v); } }
+  /** Helligkeit der Bühne: 1 = Tag */
+  day = 1; private sunny = 1;
 
   private scenery(): void {
     const { cloth, script } = this.made!, sky = new PlaneGeometry(9600, 7200), q = sky.attributes;
@@ -188,7 +204,7 @@ export class Theater {
     for (const [name] of Object.entries(script.pieces)) this.make(name);
     this.fit();
     this.play = script.setup(this);
-    this.f = 0; this.t = 0; this.quiet = 0; this.open = false; this.act = null; this.panX = 0;
+    this.f = 0; this.t = 0; this.quiet = 0; this.open = false; this.act = null; this.panX = 0; this.day = this.sunny = 1; this.finger = null;
     this.view.hidden = false;
     // Das erste Bild dauert am längsten (Shader, Texturen), die Uhr läuft erst danach
     this.began = this.last = performance.now();
@@ -283,7 +299,7 @@ export class Theater {
       } else { floor.position.set(0, GROUND, z0); floor.scale.z = max(1, z1 - z0); }
       land.lip.position.set(0, GROUND - 450, z1);
     }
-    this.flat.intensity = PI * (1 - f); this.air.intensity = 1.95 * f; this.key.intensity = 2.25 * f; this.key.shadow.intensity = 0.95 * f;
+    this.flat.intensity = PI * (1 - f); this.sunny += (this.day - this.sunny) * min(1, dt * 3); this.air.intensity = 1.95 * f * mix(0.5, 1, this.sunny); this.key.intensity = 2.25 * f * this.sunny; this.key.shadow.intensity = 0.95 * f;
     // Die Kamera geht ein wenig mit, daran sieht man die Tiefe
     const lead = this.play?.lead.root;
     this.panX += ((lead ? lim(lead.x * 0.16, -130, 130) : 0) - this.panX) * min(1, dt * 4);
@@ -313,7 +329,25 @@ export class Theater {
     if (t.upright) { t.rv += (-t.r * 81 - t.rv * 3.2) * dt; t.r += t.rv * dt; }
     if (t.parent || t.mode === "rest") return;
     const edge = this.half(t.z) - min(t.reach * t.s, this.half(t.z) * 0.7), floor = this.ground(t);
-    if (t.mode === "drift") {
+    if (t.mode === "coast") {
+      // Gleitet aus und stößt sanft an den Rändern ab
+      t.x += t.vx * dt; t.y += t.vy * dt;
+      const top = this.ceiling(t.z) - 120, k = 1 - min(1, dt * 1.1);
+      if (abs(t.x) > edge) { t.x = edge * sgn(t.x); t.vx *= -0.7; }
+      if (t.y > top || t.y < floor) { t.y = lim(t.y, floor, top); t.vy *= -0.7; }
+      t.vx *= k; t.vy *= k;
+      if (Math.hypot(t.vx, t.vy) < 30) { t.mode = "rest"; t.vx = t.vy = 0; }
+      return;
+    }
+    if (t.round) t.r -= t.vx * dt / (t.round * t.s);
+    if (t.mode === "roll") {
+      t.x += t.vx * dt; t.vx *= 1 - min(1, dt * 0.9);
+      if (abs(t.x) > edge) { t.x = edge * sgn(t.x); t.vx *= -0.6; }
+      if (t.y > floor + 2) t.mode = "fall"; else if (abs(t.vx) < 14) { t.mode = "rest"; t.vx = 0; }
+      return;
+    }
+    if (t.mode === "float") { t.y -= 190 * dt; t.x = lim(t.x + t.vx * dt, -edge, edge); t.vx *= 1 - min(1, dt); t.r = sin(this.t * 2.4) * 0.05; }
+    else if (t.mode === "drift") {
       const k = this.t * 3.1 + t.flat * 9;
       t.y -= (120 + abs(Math.cos(k)) * 90) * dt; t.x = lim(t.x + (Math.cos(k) * 190 + t.vx) * dt, -edge, edge); t.vx *= 1 - min(1, dt * 1.2); t.r = sin(k) * 0.5;
     } else {
@@ -324,14 +358,21 @@ export class Theater {
     const hit = -t.vy;
     t.plop(min(4.5, hit / 420));
     if (t.mode === "fall" && hit > 700 && t.bounce) { t.vy = hit * t.bounce; return; }
-    t.mode = "rest"; t.vx = t.vy = 0;
+    t.mode = t.round && abs(t.vx) > 20 ? "roll" : "rest"; t.vy = 0;
+    if (t.mode === "rest") t.vx = 0;
+    this.play?.landed?.(t);
   }
   private at(px: number, py: number, z: number): Vector3 {
     const w = this.view.clientWidth || innerWidth, h = this.view.clientHeight || innerHeight, r = this.ray;
     r.setFromCamera(new Vector2(px / w * 2 - 1, 1 - py / h * 2), this.cam);
     return r.ray.at((z - r.ray.origin.z) / r.ray.direction.z, new Vector3());
   }
+  /** Ein Finger, der ruhig auf einer leeren Stelle liegt */
+  finger: { id: number | string; px: number; py: number; since: number } | null = null;
+  /** Wo der ruhige Finger in dieser Tiefe wäre */
+  touch(z = 0): Vector3 | null { return this.finger && this.finger.since > 0.35 ? this.at(this.finger.px, this.finger.py, z) : null; }
   private hands(dt: number): void {
+    if (this.finger) this.finger.since += dt;
     for (const t of this.things) {
       const g = t.grip;
       if (!g) continue;
@@ -389,7 +430,8 @@ export class Theater {
     if (!this.running || this.f < 0.9) return;
     this.quiet = 0;
     const t = this.hit(px, py);
-    if (!t || t.grip) return;
+    if (!t) { this.finger = { id, px, py, since: 0 }; return; }
+    if (t.grip) return;
     if (t.parent && t.peel) this.loosen(t);
     const m = t.parent ? t.root : t;
     if (m.grip) return;
@@ -401,8 +443,9 @@ export class Theater {
     this.held.set(id, m);
     this.play!.taken?.(m);
   }
-  move(id: number | string, px: number, py: number): void { const g = this.held.get(id)?.grip; if (g) { g.moved += Math.hypot(px - g.px, py - g.py); g.px = px; g.py = py; } }
+  move(id: number | string, px: number, py: number): void { const e = this.finger; if (e?.id === id && Math.hypot(px - e.px, py - e.py) > 26) Object.assign(e, { px, py, since: 0 }); const g = this.held.get(id)?.grip; if (g) { g.moved += Math.hypot(px - g.px, py - g.py); g.px = px; g.py = py; } }
   up(id: number | string): void {
+    if (this.finger?.id === id) this.finger = null;
     const t = this.held.get(id), g = t?.grip;
     this.held.delete(id);
     if (!t || !g || !this.running) return;
@@ -412,7 +455,9 @@ export class Theater {
     if (t.kind === "sky" || (t.kind === "plant" && g.root)) return;
     t.vx = lim(g.vx, -700, 700) * 0.5; t.vy = lim(g.vy, -900, 700); t.mode = "fall";
   }
-  touches(ids: Set<number | string>): void { for (const id of [...this.held.keys()]) if (typeof id === "string" && !ids.has(id)) this.up(id); }
+  /** Befreit sich selbst aus der Hand */
+  slip(t: Thing): void { for (const [id, q] of this.held) if (q === t) { this.held.delete(id); t.grip = null; t.stretch = 0; } }
+  touches(ids: Set<number | string>): void { if (this.finger && typeof this.finger.id === "string" && !ids.has(this.finger.id)) this.finger = null; for (const id of [...this.held.keys()]) if (typeof id === "string" && !ids.has(id)) this.up(id); }
   /** Worauf liegt das Ding gerade, vom Betrachter aus? */
   under(t: Thing): Thing | null { const [x, y] = this.on(t); return this.hit(x, y, t, false); }
 
@@ -436,6 +481,8 @@ export class Theater {
   }
   /** Punkt am Ding (Blattkoordinaten) auf der Bühne */
   point(t: Thing, [x, y]: P2): Vector3 { t.g.updateWorldMatrix(true, false); return t.g.localToWorld(new Vector3(x - t.home[0], t.home[1] - y, 0)); }
+  /** Jetzt das, egal was gerade lief */
+  begin(a: Act): void { this.act = a; this.quiet = 0; }
   *wait(s: number): Act { for (let a = 0; a < s; a += this.dt) yield; }
   *tween(s: number, fn: (k: number, raw: number) => void): Act { for (let a = 0; a < s;) { a += this.dt; fn(ease(a / s), min(1, a / s)); yield; } }
   *all(...list: Act[]): Act { let left = list; while (left.length) { left = left.filter((a) => !a.next().done); if (left.length) yield; } }
@@ -455,7 +502,7 @@ export class Theater {
     }
   }
   /** Ein Stück in Blickrichtung drehen: dx < 0 nach links */
-  look(t: Thing, dx: number): void { t.ry += ((dx > 0 ? PI : 0) - t.ry) * min(1, this.dt * 9); }
+  look(t: Thing, dx: number): void { t.ry += ((dx * t.faces < 0 ? PI : 0) - t.ry) * min(1, this.dt * 9); }
   *face(t: Thing, dx: () => number): Act { for (let a = 0; a < 0.45; a += this.dt) { this.look(t, dx()); yield; } }
   *hop(t: Thing, h: number, s = 0.45): Act {
     yield* this.tween(0.1, (k) => { t.stretch = 0.14 * k; });
@@ -476,4 +523,3 @@ export class Theater {
   }
 }
 const sgn = (v: number) => v < 0 ? -1 : 1;
-export { K };

@@ -43,7 +43,8 @@ export function skin(paint: Uint8ClampedArray, layers: { d: string; own: boolean
     for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) if (px[(y * cw + x) * 4 + 3] > 127) id[(y + y0) * w + x + x0] = n + 1;
   }
   const same = (u: number, v: number, n: number) => ok(u, v) && id[v * w + u] === n;
-  const holes = gaps(w, h, (x, y) => !ok(x, y) && (!whole || whole[(y * w + x) * 4 + 3] > 127));
+  const deep = back || w < W ? H : Math.floor(Math.max(...layers.filter((l) => l.own).map((l) => { const q = bounds([l.d]); return q.y + q.h; }))) - by - 2;
+  const holes = gaps(w, h, (x, y) => !ok(x, y) && (!whole || y >= deep || whole[(y * w + x) * 4 + 3] > 127));
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     let u = x, v = y;
     if (!ok(x, y)) {
@@ -57,8 +58,16 @@ export function skin(paint: Uint8ClampedArray, layers: { d: string; own: boolean
     to[y * w + x] = from[(v + by) * W + u + bx];
   }
   // Verdecktes: Zeile für Zeile von links und rechts herein gespiegelt, in der Mitte weich übergeblendet
+  let last = -1;
   for (const { y, a, b, A, B } of holes) {
     const left = A, right = w - 1 - B;
+    if (w >= W && left <= 24 && right <= 24) {
+      // Ganze Zeile verdeckt (Hügel hinter der Straße): von oben herunter gespiegelt
+      const up = last - fold(y - last, 90);
+      if (last > 90) for (let x = a; x <= b; x++) to[y * w + x] = to[up * w + x];
+      continue;
+    }
+    last = y;
     for (let x = a; x <= b; x++) {
       const l = left > 24 ? A - 1 - fold(x - A, left) : -1, r = right > 24 ? B + 1 + fold(B - x, right) : -1, n = id[y * w + x], L = same(l, y, n), R = same(r, y, n);
       if (!L && !R) {

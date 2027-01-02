@@ -65,9 +65,9 @@ body:not(.locked) .shut { display: none; }
 #stage > canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 nav { transition: opacity .35s .3s; }
 .staged nav { opacity: 0; }
-#home { position: absolute; left: max(18px, env(safe-area-inset-left)); top: max(18px, env(safe-area-inset-top)); width: clamp(104px, 15vmin, 168px); aspect-ratio: 4 / 3; border-radius: 18px; background: #fffdf7; border: 6px solid #fff; box-shadow: 0 5px 18px #0005; animation: arrive .45s cubic-bezier(.3, 1.6, .5, 1); }
+#home { position: absolute; left: max(18px, env(safe-area-inset-left)); top: max(18px, env(safe-area-inset-top)); width: clamp(132px, 23vmin, 240px); aspect-ratio: 4 / 3; border-radius: 18px; background: #fffdf7; border: 6px solid #fff; box-shadow: 0 5px 18px #0005; animation: arrive .45s cubic-bezier(.3, 1.6, .5, 1); }
 #home canvas { width: 100%; height: 100%; display: block; border-radius: 12px; }
-#home svg { position: absolute; right: -16px; bottom: -16px; width: clamp(48px, 7vmin, 72px); height: clamp(48px, 7vmin, 72px); padding: 10px; border-radius: 50%; background: #c4493b; color: #fff; stroke-width: 3.2; border: 4px solid #fff; box-shadow: 0 3px 10px #0004; }
+#home svg { position: absolute; right: -16px; bottom: -16px; width: clamp(58px, 10vmin, 100px); height: clamp(58px, 10vmin, 100px); padding: 12px; border-radius: 50%; background: #c4493b; color: #fff; stroke-width: 3.2; border: 4px solid #fff; box-shadow: 0 3px 10px #0004; }
 #home:active { transform: scale(.94); }
 #home.wink { animation: wink 1s ease-in-out .3s 2; }
 @keyframes arrive { from { transform: scale(0); } }

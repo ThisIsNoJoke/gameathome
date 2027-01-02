@@ -1,7 +1,8 @@
 // client/play/dino.ts — Das große Niesen: Das Blatt kitzelt, und alle Punkte fliegen davon
 import * as sound from "../sound";
 import type { Act, Script } from "./script";
-import { GROUND, lim, mix, type Theater } from "./theater";
+import { GROUND, Jobs, lim, mix, sunny, sunPieces } from "./kit";
+import type { Theater } from "./theater";
 import type { Thing } from "./thing";
 
 const { sin, PI, abs, max, min } = Math;
@@ -13,8 +14,7 @@ export const dino: Script = {
   scale: 0.6,
   land: { ridge: 1, floor: 1, band: [1010, 1186] },
   pieces: {
-    sonne: { areas: [0], part: "first", pivot: [1330, 210], kind: "sky" },
-    strahlen: { areas: [0], part: "rest", pivot: [1330, 210], on: "sonne", thick: 30, step: 5 },
+    ...sunPieces(0, [1330, 210]),
     dino: { pivot: [790, 1088], kind: "walk" },
     hl: { areas: [7], pivot: [680, 852], on: "dino", deep: -60, thick: 44 }, hr: { areas: [8], pivot: [1040, 852], on: "dino", deep: -60, thick: 44 },
     rumpf: { areas: [2, 3, 4, 5, 6, 9, 10, 16], ink: [0], black: [0, 1], pivot: [750, 860], on: "dino", thick: 64 },
@@ -23,14 +23,10 @@ export const dino: Script = {
     blatt: { areas: [17], ink: [1], pivot: [210, 1130], kind: "plant", thick: 44 },
   },
   setup(st: Theater) {
-    const d = st.get("dino"), body = st.get("rumpf"), sun = st.get("sonne"), rays = st.get("strahlen"), legs = ["vl", "hr", "vr", "hl"].map((n) => st.get(n)), spots = SPOTS.map((n) => st.get(n));
+    const d = st.get("dino"), body = st.get("rumpf"), jobs = new Jobs(), sky = sunny(st, jobs, 1), sun = sky.sun, legs = ["vl", "hr", "vr", "hl"].map((n) => st.get(n)), spots = SPOTS.map((n) => st.get(n));
     const leaf = st.get("blatt"), leaves = [leaf];
-    /** Was nebenher läuft */
-    const jobs: Act[] = [];
     d.grab = true; d.reach = 560; d.x = 0; d.y = GROUND;
-    sun.grab = leaf.grab = true;
-    sun.s = 1.22; sun.x = min(700, st.half(-850) * 0.62); sun.y = min(410, st.ceiling(-850) - 235); sun.z = -850;
-    const sunHome = sun.x;
+    leaf.grab = true;
     const near = st.half(120);
     leaf.s = 1.3; leaf.x = -min(800, near * 0.9); leaf.y = GROUND; leaf.z = 120;
     for (const [i, [x, z, s]] of GROVE.entries()) {
@@ -41,7 +37,7 @@ export const dino: Script = {
     }
     for (const p of spots) { p.grab = p.peel = true; p.rest = 48; p.bounce = 0.2; }
     for (const t of leaves) t.bounce = 0;
-    function grow(t: Thing, s: number, after: number): void { jobs.push(st.after(after, (function* () { t.hidden = false; yield* st.tween(0.45, (k) => { t.s = s * (k + sin(k * PI) * 0.18); }); })())); }
+    function grow(t: Thing, s: number, after: number): void { jobs.add(st.after(after, (function* () { t.hidden = false; yield* st.tween(0.45, (k) => { t.s = s * (k + sin(k * PI) * 0.18); }); })())); }
 
     const nose = () => st.point(body, [215, 405]), snout: [number, number] = [215, 405];
     const tipOf = (t: Thing) => st.point(t, [210, 900]);
@@ -51,7 +47,6 @@ export const dino: Script = {
       const cost = (x: number) => abs(x - d.x) * 0.3 + max(0, abs(x) - room) * 3;
       return [lim(cost(left) <= cost(right) ? left : right, -room, room), lim(t.z - 130, -560, 200)];
     };
-    const busy = () => jobs.length > 0;
     let cool = 0, tickled: Thing | null = null, last: Thing | null = null, onNose: Thing | null = null;
 
     function* nod(to: number, s: number): Act { const a = body.r; yield* st.tween(s, (k) => { body.r = mix(a, to, k); }); }
@@ -78,11 +73,11 @@ export const dino: Script = {
         p.mode = "drift"; p.slim = 0.35;
         const a = i / 2, up = 360 + i * 70, x = p.x, y = p.y, to = lim(x + (i - 1) * 430 + dir * 90, -st.half(0) + 70, st.half(0) - 70);
         p.mode = "rest";
-        jobs.push((function* () { yield* st.tween(0.5 + a * 0.1, (_, q) => { const k = 1 - (1 - q) ** 2; p.x = mix(x, to, k); p.y = min(y + up * k, st.ceiling(p.z) - 60); p.z = mix(p.z, 120, k * 0.1); p.r += st.dt * 6 * (i % 2 ? 1 : -1); if (p.grip) return; }); if (!p.grip) p.mode = "drift"; })());
+        jobs.add((function* () { yield* st.tween(0.5 + a * 0.1, (_, q) => { const k = 1 - (1 - q) ** 2; p.x = mix(x, to, k); p.y = min(y + up * k, st.ceiling(p.z) - 60); p.z = mix(p.z, 120, k * 0.1); p.r += st.dt * 6 * (i % 2 ? 1 : -1); if (p.grip) return; }); if (!p.grip) p.mode = "drift"; })());
       }
       onNose = null;
       for (const l of leaves) if (!l.grip) l.sway((l.x < d.x ? 1 : -1) * 5 * lim(1.3 - abs(l.x - d.x) / 1600, 0.4, 1));
-      jobs.push(st.tween(1.2, (k) => { rays.r = k * PI / 2; }));
+      sky.spin(1.2);
       const x0 = d.x;
       yield* st.tween(0.12, (k) => { body.r = mix(-0.31, 0.42, k); d.stretch = mix(-0.09, 0.16, k); });
       yield* st.tween(0.4, (k) => { d.x = lim(x0 + dir * 110 * k, -far - 60, far + 60); body.r = mix(0.42, 0.05, k); d.stretch = 0.16 * (1 - k); });
@@ -118,7 +113,7 @@ export const dino: Script = {
         yield* sneeze(leaf);
       },
       update(dt) {
-        for (let i = jobs.length - 1; i >= 0; i--) if (jobs[i].next().done) jobs.splice(i, 1);
+        jobs.run();
         cool = max(0, cool - dt);
         const held = d.grip, air = held || d.mode !== "rest";
         // Läuft es, schreiten die Beine. Hängt es am Finger, paddeln sie.
@@ -129,11 +124,10 @@ export const dino: Script = {
         if (d.walk > 0.02) { d.lift = d.walk * abs(sin(d.way / 30)) * 7; }
         if (held) body.r += (0.06 * sin(st.t * 5) - body.r) * min(1, dt * 6);
         for (const p of spots) p.slim = p.parent ? 1 : 0.35;
-        st.light((sun.x - sunHome) * 0.9);
-        if (sun.grip) rays.r -= sun.grip.vx * dt * 0.003;
+        sky.update(dt);
       },
       watch() {
-        if (cool || busy()) return null;
+        if (cool || jobs.busy) return null;
         // Ein Blatt an der Nase, und schon kitzelt es
         const n = nose();
         tickled = leaves.find((l) => { const q = tipOf(l); return Math.hypot(q.x - n.x, q.y - n.y) < 130 && abs(l.z - d.z) < 420; }) ?? null;
@@ -161,7 +155,7 @@ export const dino: Script = {
       taken(t) { if (t === onNose) onNose = null; cool = max(cool, 0.6); },
       tap(t) {
         if (t === d) return (function* () { yield* st.hop(d, 110); yield* st.hop(d, 70, 0.35); })();
-        if (t === sun) jobs.push(st.tween(0.9, (k) => { rays.r = k * PI / 2; }));
+        if (t === sun) sky.spin();
         if (spots.includes(t)) { t.mode = "drift"; }
       },
     };

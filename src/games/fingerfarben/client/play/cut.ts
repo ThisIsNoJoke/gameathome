@@ -23,6 +23,21 @@ export function lines(d: string): P2[][] {
 }
 /** Form aus eigenen Punkten, ohne Umweg über den Browser */
 export function shape(pts: P2[]): string { const d = "M" + pts.map((p) => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join("L") + "Z"; cache.set(d, [[...pts, pts[0]]]); return d; }
+/** Aus einer Linie wird ein schmaler Streifen zum Ausschneiden: Fühler, Schnurrhaare, Stiele */
+export function ribbon(d: string, wide = 7): string[] {
+  return lines(d).map((l) => {
+    const n = l.length, dir = (i: number): P2 => { const a = l[Math.max(0, i - 1)], b = l[Math.min(n - 1, i + 1)], k = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[0] - a[0]) / k, (b[1] - a[1]) / k]; };
+    const side = (i: number, s: number): P2 => { const [u, v] = dir(i); return [l[i][0] - v * s * wide, l[i][1] + u * s * wide]; };
+    const cap = (i: number, s: number): P2[] => { const [u, v] = dir(i); return [-60, -30, 0, 30, 60].map((g) => { const a = g * Math.PI / 180, c = Math.cos(a) * wide * s, q = Math.sin(a) * wide * s; return [l[i][0] + u * c - v * q, l[i][1] + v * c + u * q]; }); };
+    return shape([...l.map((_, i) => side(i, -1)), ...cap(n - 1, 1), ...l.map((_, i) => side(n - 1 - i, 1)), ...cap(0, -1)]);
+  });
+}
+/** Linke (-1) oder rechte (1) Hälfte einer Form */
+export function half(d: string, x: number, s: number): string {
+  const l = lines(d)[0], out: P2[] = [], in_ = (p: P2) => (p[0] - x) * s >= 0;
+  for (let i = 1; i < l.length; i++) { const a = l[i - 1], b = l[i]; if (in_(a)) out.push(a); if (in_(a) !== in_(b)) out.push([x, a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0])]); }
+  return shape(out);
+}
 export function bounds(paths: string[], pad = 0): Box {
   let a = 1e9, b = 1e9, c = -1e9, e = -1e9;
   for (const d of paths) for (const l of lines(d)) for (const [x, y] of l) { a = Math.min(a, x); b = Math.min(b, y); c = Math.max(c, x); e = Math.max(e, y); }

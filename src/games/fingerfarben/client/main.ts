@@ -63,7 +63,7 @@ app.innerHTML = `
     <i class="group sizes"></i>${SIZES.map((_, i) => `<button data-size="${i}" class="tool s${i}" aria-label="${say("Pinsel", "Brush")} ${i + 1}"><i style="--s:${[18, 38, 66][i]}%"></i></button>`).join("")}
     <button data-play class="tool big" aria-label="${WAND}" aria-pressed="false">${ICON.wand}${ICON.stop}</button></nav>
   <div id="net" role="status" hidden>Keine Verbindung. Weitermalen geht trotzdem.</div>
-  <section id="stage" hidden><button id="home" hidden aria-label="${say("Zurück zu meinem Bild", "Back to my picture")}"><canvas width="240" height="180"></canvas><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.500 5 7.500 12l7 7"/></svg></button></section>
+  <section id="stage" hidden><button id="home" hidden aria-label="${say("Zurück zu meinem Bild", "Back to my picture")}"><canvas width="480" height="360"></canvas><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.500 5 7.500 12l7 7"/></svg></button></section>
   <section id="picker" hidden></section>
   <section id="start" ${watch ? "hidden" : ""}><div><button id="solo"><svg viewBox="0 0 100 100" aria-hidden="true">${hand(0, 0, 1, "#e5322d")}</svg><b>Allein</b></button>
     <button id="team"><svg viewBox="0 0 100 100" aria-hidden="true">${hand(24, -4, 0.52, "#23964a")}${hand(-2, 44, 0.52, "#e5322d")}${hand(48, 44, 0.52, "#5b3fc4")}</svg><b>Zusammen</b></button></div>
@@ -226,7 +226,7 @@ let rehearse = 0;
 /** Vorhang auf: Das Blatt selbst wird zur Bühne. Auf dem Knopf zurück steht das eigene Bild. */
 function curtainUp(): void {
   measure();
-  home.querySelector("canvas")!.getContext("2d")!.drawImage(paper.picture(), 0, 0, 240, 180);
+  home.querySelector("canvas")!.getContext("2d")!.drawImage(paper.picture(), 0, 0, 480, 360);
   stage.hidden = false;
   theater.start(paper.sheet, paper.colors(), box);
   document.body.classList.toggle("staged", theater.running);
@@ -609,7 +609,7 @@ requestAnimationFrame(function frame(now) {
 tools();
 fresh();
 // Nur zum Prüfen (README): Seite mit #probe öffnen, dann lässt sich die Bühne von außen Bild für Bild weiterdrehen
-if (location.hash === "#probe") Object.assign(window, { probe: { theater, paper, begun, send } });
+if (location.hash === "#probe") Object.assign(window, { probe: { theater, paper, begun, send, PICTURES } });
 if (native.app) {
   // Direkt aufs Blatt: ohne Auswahl, ohne Server
   choose("solo");

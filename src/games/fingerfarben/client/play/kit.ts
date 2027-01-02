@@ -1,0 +1,71 @@
+// client/play/kit.ts — Was mehrere Geschichten brauchen: Sonne, Räder, Nebenherläufer, Fahrten
+import * as sound from "../sound";
+import type { Act, Piece } from "./script";
+import { ease, GROUND, lim, mix, type Theater } from "./theater";
+import type { Thing } from "./thing";
+
+const { sin, abs, min, max, PI } = Math;
+
+/** Kleine Bewegungen neben der Geschichte her */
+export class Jobs {
+  private readonly list: Act[] = [];
+  get busy(): boolean { return this.list.length > 0; }
+  add(a: Act): void { this.list.push(a); }
+  run(): void { for (const a of [...this.list]) if (a.next().done) this.list.splice(this.list.indexOf(a), 1); }
+}
+export const sunPieces = (i: number, pivot: [number, number]): Record<string, Piece> => ({ sonne: { areas: [i], part: "first", pivot, kind: "sky" }, strahlen: { areas: [i], part: "rest", pivot, on: "sonne", thick: 30, step: 5 } });
+/** Sonne weit hinten am Himmel. side: wo auf dem Schirm (-1 bis 1). Antippen dreht die Strahlen, wer sie verschiebt, verschiebt die Schatten. */
+export function sunny(st: Theater, jobs: Jobs, side: number, s = 1.22) {
+  const sun = st.get("sonne"), rays = st.get("strahlen"), home = { x: lim(st.half(-850) * side * 0.62, -700, 700), y: min(410, st.ceiling(-850) - 235), z: -850 };
+  sun.grab = true; sun.s = s;
+  Object.assign(sun, home);
+  const spin = (s = 0.9) => jobs.add((function* (): Act { const a = rays.r; yield* st.tween(s, (k) => { rays.r = a + k * PI / 2; }); })());
+  return { sun, rays, home, s, spin, update: (dt: number) => { st.light((sun.x - home.x) * 0.9); if (sun.grip) rays.r -= sun.grip.vx * dt * 0.003; } };
+}
+/** Räder drehen sich mit dem Weg, den der Wagen macht */
+export function wheels(car: Thing, list: Thing[], radius: number): (dt: number) => void {
+  let x = car.x;
+  return (dt) => {
+    const d = (car.x - x) * car.dir * car.faces;
+    x = car.x;
+    for (const w of list) if (w.parent) w.r -= car.grip ? dt * 2.5 * car.faces : abs(d) < 400 ? d * car.faces / (radius * car.s) : 0;
+  };
+}
+/** Wagen fährt zu einer Stelle, wippt beim Anfahren und Bremsen */
+export function* drive(st: Theater, t: Thing, to: () => number, speed: number, z?: number): Act {
+  let v = 0;
+  for (let n = 0; n < 8; n += st.dt) {
+    const d = to() - t.x;
+    if (abs(d) < 4) break;
+    const want = Math.sign(d) * speed * lim(abs(d) / 150, 0.12, 1), was = v;
+    v += lim(want - v, -speed * 3.5 * st.dt, speed * 3.5 * st.dt);
+    const go = v * st.dt;
+    t.x += abs(go) > abs(d) && Math.sign(go) === Math.sign(d) ? d : go;
+    if (z !== undefined) t.z += (z - t.z) * min(1, st.dt * 2);
+    t.r += (lim((v - was) / max(0.001, st.dt) * 0.00004, -0.07, 0.07) * t.dir * t.faces - t.r) * min(1, st.dt * 9);
+    t.lift = abs(sin(t.x / 38)) * 3 * min(1, abs(v) / 300);
+    yield;
+  }
+  t.lift = 0; t.sway(Math.sign(v) * -0.5);
+}
+/** Rechts hinaus und links wieder herein */
+export function* lap(st: Theater, t: Thing, speed: number, pass?: () => void): Act {
+  const out = () => st.half(t.z) + t.reach * t.s + 90;
+  sound.blip("whoosh");
+  for (let v = speed * 0.35; t.x < out();) { v = min(speed, v + speed * 2.4 * st.dt); t.x += v * st.dt; t.lift = abs(sin(t.x / 30)) * 4; t.stretch = -0.05; yield; }
+  t.lift = 0; t.stretch = 0;
+  pass?.();
+  t.x = -out();
+}
+/** Zurückgezogen wie ein Spielzeugauto: je weiter, desto schneller. Dreht eine Runde und rollt aus. */
+export function* windUp(st: Theater, t: Thing, pull: number, home: number): Act {
+  const power = lim(pull / 400, 0.25, 1);
+  yield* st.tween(0.18, (k) => { t.stretch = 0.1 * k; });
+  t.stretch = 0;
+  if (power > 0.4) { yield* lap(st, t, 900 + 1700 * power); if (power > 0.85) yield* lap(st, t, 2600); }
+  yield* drive(st, t, () => home, 500 + 700 * power);
+  yield* st.hop(t, 40, 0.3);
+}
+/** Steht auf dem Boden */
+export const stand = (t: Thing, x: number, z = 0): void => { t.x = x; t.y = GROUND + t.rest * t.s; t.z = z; };
+export { ease, GROUND, lim, mix };

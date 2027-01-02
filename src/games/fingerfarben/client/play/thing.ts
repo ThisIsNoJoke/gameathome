@@ -4,8 +4,8 @@ import type { P2 } from "./cut";
 
 /** Wie es sich verhält, wenn niemand es führt: walk und loose fallen auf den Boden, plant wächst dort, sky bleibt in der Luft stehen */
 export type Kind = "walk" | "loose" | "plant" | "sky";
-/** fall: fällt. drift: segelt wie ein Blatt. */
-export type Mode = "rest" | "fall" | "drift";
+/** fall: fällt. drift: segelt wie ein Blatt. float: sinkt sanft. roll: rollt aus. coast: gleitet durch die Luft. */
+export type Mode = "rest" | "fall" | "drift" | "float" | "roll" | "coast";
 export type Grip = { /** Bildschirmpunkt des Fingers */ px: number; py: number; /** Griff, vom Drehpunkt aus */ gx: number; gy: number; /** zuletzt */ x: number; y: number; vx: number; vy: number; since: number; moved: number; /** Pflanze: noch angewachsen */ root: boolean };
 
 export class Thing {
@@ -27,6 +27,11 @@ export class Thing {
   /** Abstand vom Drehpunkt bis zum Boden */
   rest = 0;
   bounce = 0.25;
+  /** Rollt mit diesem Halbmesser (Blatteinheiten) */
+  round = 0;
+  /** So herum ist es gemalt: -1 schaut nach links, 1 nach rechts */
+  faces = -1;
+
   /** Dünner, solange es lose ist (steckt sonst als dicker Zapfen in beiden Seiten) */
   slim = 1; private thin = 1;
   parent: Thing | null = null;
@@ -53,6 +58,8 @@ export class Thing {
   }
   /** An seinen gemalten Platz am Elternteil */
   get spot(): { x: number; y: number; z: number } { const o = this.origin!; return { x: this.home[0] - o.home[0], y: o.home[1] - this.home[1], z: this.deep }; }
+  /** Blickrichtung auf dem Schirm: -1 links, 1 rechts */
+  get dir(): number { return Math.cos(this.ry) < 0 ? -this.faces : this.faces; }
   join(p: Thing): void { this.parent = p; p.g.add(this.g); if (p === this.origin) { Object.assign(this, this.spot); this.r = this.ry = 0; this.s = 1; } this.mode = "rest"; this.slim = 1; }
   get root(): Thing { return this.parent ? this.parent.root : this; }
   /** Schubs: schwingt und federt nach */
