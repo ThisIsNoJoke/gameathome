@@ -468,7 +468,7 @@ function choose(next: "solo" | "team"): void {
     // Weiter, wo zuletzt gemalt wurde
     const a = album.arts.get(album.last) ?? album.list[0], last = () => { if (!current) { if (a) bring(a); else begun("leer"); } };
     // In der App liegen zuerst alle Bilder da. Das letzte wird dahinter aufgeschlagen, sobald sie zu sehen sind.
-    if (native.app && !current) { pick(); requestAnimationFrame(() => setTimeout(last, 30)); } else last();
+    if (native.app && !current) { pick(); requestAnimationFrame(() => setTimeout(() => { native.shown(); last(); }, 30)); } else last();
     return;
   }
   turn(paper.sheet);
@@ -675,6 +675,7 @@ if (native.app) {
     if (!openSheets(native.ownedPacks()).includes(paper.sheet)) begun("leer");
   });
   for (const kind of ["pointerdown", "pointerup"]) addEventListener(kind, sound.wake, { capture: true });
+  addEventListener("pointerdown", native.hurry, { capture: true, once: true });
   document.addEventListener("visibilitychange", () => { if (document.hidden) sound.quiet(); });
   // Nur gekaufte Bilder brauchen noch die andere Art von Figuren
   setTimeout(() => { if (openSheets(native.ownedPacks()).some((s) => PICTURES[s].areas.length && !STAGED.has(s))) alive.warm(); }, 6000);
