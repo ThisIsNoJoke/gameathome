@@ -277,7 +277,7 @@ export class Theater {
     for (const [name] of Object.entries(script.pieces)) this.make(name);
     this.fit();
     this.play = script.setup(this);
-    this.f = 0; this.t = 0; this.quiet = 0; this.open = false; this.act = null; this.panX = 0; this.day = this.sunny = 1; this.finger = this.pull = null; this.held.clear();
+    this.f = 0; this.t = 0; this.quiet = 0; this.open = false; this.act = null; this.panX = 0; this.day = this.sunny = 1; this.finger = this.pull = null; this.held.clear(); this.early.clear();
     for (const m of this.spare) m.dispose();
     this.spare.length = 0;
     this.pose();
@@ -455,6 +455,7 @@ export class Theater {
     if (abs(t.r) > m) { t.r = m * sgn(t.r); t.rv *= 0.5; }
   }
   private hands(dt: number): void {
+    if (this.early.size && this.f >= 0.9) { const list = [...this.early]; this.early.clear(); for (const [id, [x, y]] of list) this.down(id, x, y); }
     if (this.finger) this.finger.since += dt;
     for (const t of this.things) {
       const g = t.grip;
@@ -509,8 +510,11 @@ export class Theater {
   private on(t: Thing): [number, number] { const v = this.middle(t).project(this.cam); return [(v.x + 1) / 2 * (this.view.clientWidth || innerWidth), (1 - v.y) / 2 * (this.view.clientHeight || innerHeight)]; }
   private middle(t: Thing): Vector3 { const m = t.g.children.find((o) => (o as Mesh).isMesh) as Skin | undefined; if (!m) return t.g.getWorldPosition(new Vector3()); if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere(); return m.localToWorld(m.geometry.boundingSphere!.center.clone()); }
   private readonly held = new Map<number | string, Thing>();
+  private readonly early = new Map<number | string, [number, number]>();
   down(id: number | string, px: number, py: number): void {
-    if (!this.running || this.f < 0.9) return;
+    if (!this.running) return;
+    // Zu früh zugegriffen, die Bühne geht noch auf: gleich nachholen
+    if (this.f < 0.9) { this.early.set(id, [px, py]); return; }
     this.quiet = 0;
     const t = this.hit(px, py);
     if (!t) { this.finger = { id, px, py, since: 0 }; return; }
@@ -527,8 +531,9 @@ export class Theater {
     this.held.set(id, m);
     this.play!.taken?.(m);
   }
-  move(id: number | string, px: number, py: number): void { if (this.pull?.id === id) { this.pull.px = px; this.pull.py = py; return; } const e = this.finger; if (e?.id === id && Math.hypot(px - e.px, py - e.py) > 26) Object.assign(e, { px, py, since: 0 }); const g = this.held.get(id)?.grip; if (g) { g.moved += Math.hypot(px - g.px, py - g.py); g.px = px; g.py = py; } }
+  move(id: number | string, px: number, py: number): void { if (this.early.has(id)) { this.early.set(id, [px, py]); return; } if (this.pull?.id === id) { this.pull.px = px; this.pull.py = py; return; } const e = this.finger; if (e?.id === id && Math.hypot(px - e.px, py - e.py) > 26) Object.assign(e, { px, py, since: 0 }); const g = this.held.get(id)?.grip; if (g) { g.moved += Math.hypot(px - g.px, py - g.py); g.px = px; g.py = py; } }
   up(id: number | string): void {
+    if (this.early.delete(id)) return;
     if (this.finger?.id === id) this.finger = null;
     if (this.pull?.id === id) { const { t } = this.pull; this.pull = null; this.quiet = 0; if (this.running) this.play!.drop?.(t); return; }
     const t = this.held.get(id), g = t?.grip;
