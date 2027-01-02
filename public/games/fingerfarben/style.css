@@ -154,13 +154,34 @@ nav { transition: opacity .35s .3s; }
 /* Bilderpakete, nur in der iPad-App */
 .dialog > .shop { width: min(680px, 100%); }
 .shop article { display: grid; grid-template-columns: 1fr auto; gap: 2px 14px; align-items: center; background: #eef2ef; border-radius: 16px; padding: 12px 14px; }
-.shop .thumbs { grid-column: 1 / -1; display: flex; gap: 6px; margin-bottom: 6px; }
-.shop .thumbs canvas { flex: 1 1 0; min-width: 0; border-radius: 6px; background: #fffdf7; }
+.shop .thumbs { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(62px, 1fr)); gap: 6px; margin-bottom: 6px; }
+.shop .thumbs canvas { width: 100%; min-width: 0; border-radius: 6px; background: #fffdf7; }
 .shop small { grid-column: 1; font-size: 15px; color: #4d5a60; }
 .shop article button { grid-column: 2; grid-row: 2 / span 2; min-width: 110px; background: #22262b; color: #fff; }
-.shop article:last-of-type button { grid-row: 1 / span 2; }
 .shop article button:disabled { background: #cfd8d5; color: #4d5a60; }
 .shop .state:empty { display: none; }
 /* Der Zauber beginnt mit dem Tipp, auch wenn die Bühne noch nicht fertig ist. Läuft in der Grafik weiter, während gerechnet wird. */
 .loading #sheet { animation: stir .34s ease-in-out infinite; will-change: transform; }
 @keyframes stir { 0%, 100% { transform: none; } 25% { transform: rotate(.5deg) scale(1.006); } 75% { transform: rotate(-.5deg) scale(1.01); } }
+
+/* Verschlossene Bilder, nur in der iPad-App: ein zugeklapptes Buch, aus dem Bilder schauen, und dahinter alle auf getöntem Papier */
+#picker .fresh .book { grid-column: span 2; aspect-ratio: auto; min-height: min(157px, 21vw); background: none; overflow: visible; border-radius: 16px; transition: transform .12s; }
+#picker .book:active { transform: scale(.97); }
+#picker .book .peek { position: absolute; top: 2%; width: 30%; height: auto; background: #f1e9d6; border-radius: 8px; box-shadow: 0 2px 6px #0004; }
+#picker .book .peek:nth-of-type(1) { left: 3%; transform: rotate(-9deg); } #picker .book .peek:nth-of-type(2) { left: 25%; top: -5%; transform: rotate(-2deg); } #picker .book .peek:nth-of-type(3) { left: 46%; top: -3%; transform: rotate(4deg); } #picker .book .peek:nth-of-type(4) { left: 67%; top: 4%; transform: rotate(10deg); }
+#picker .book .cover { position: absolute; left: 0; bottom: 0; width: 100%; height: 66%; filter: drop-shadow(0 -2px 4px #0003); }
+#picker .book b { position: absolute; left: 7%; bottom: 0; height: 66%; display: grid; align-items: center; color: #fffdf7; font-size: clamp(19px, 2.6vmin, 26px); text-shadow: 0 1px 4px #0006; }
+.closed { margin-top: 22px; } .closed.alone { margin-top: 0; }
+.closed header { position: sticky; top: calc(-1 * max(16px, env(safe-area-inset-top))); z-index: 1; display: flex; align-items: center; gap: 14px; margin: 0 -20px; padding: 8px 20px; background: #33454df5; }
+.closed:not(.alone) header { padding-right: 92px; }
+#picker .closed h2 { margin: 0; flex: 1; }
+.closed header button { background: #5d717a; color: #fff; min-height: 52px; border-radius: 16px; padding: 0 20px; font-size: 18px; font-weight: 600; }
+.closed [data-front] { width: 64px; height: 56px; padding: 0; background: #c4493b; display: grid; place-items: center; }
+.closed [data-front] svg { stroke-width: 3.2; }
+.closed > div { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(210px, 28vw), 1fr)); gap: 16px; padding-top: 8px; }
+.closed > div button { background: #cfc8b6; border-radius: 16px; position: relative; aspect-ratio: 4 / 3; overflow: hidden; }
+.closed > div canvas { opacity: .62; }
+.closed .padlock { position: absolute; right: 10px; bottom: 10px; width: 44px; height: 44px; padding: 8px; border-radius: 50%; background: #eabf4b; color: #45444d; stroke-width: 2.4; }
+.closed .no { animation: no .5s ease-in-out; } .closed header .no { animation: hint 1.1s ease-in-out .4s; }
+@keyframes no { 20%, 60% { transform: rotate(-2.5deg); } 40%, 80% { transform: rotate(2.5deg); } }
+@keyframes hint { 30%, 70% { background: #eabf4b; color: #22262b; } }

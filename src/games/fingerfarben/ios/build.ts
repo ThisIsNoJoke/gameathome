@@ -1,9 +1,9 @@
-// ios/build.ts — Packt Fingerfarben für die iPad-App: bun run src/games/fingerfarben/ios/build.ts [--shop]
-// Ohne --shop entsteht die kostenlose Startversion ganz ohne Kauf-Code. Zu --shop gehört in Xcode der Schalter SHOP (README).
+// ios/build.ts — Packt Fingerfarben für die iPad-App: bun run src/games/fingerfarben/ios/build.ts
+// Ob Käufe drin sind, entscheidet allein der Schalter SHOP im Xcode-Projekt (README). Ohne ihn entsteht eine Fassung ganz ohne Kauf-Code.
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 const here = import.meta.dir, web = `${here}/Fingerfarben/web`, page = `${here}/../../../../public/games/fingerfarben`;
-const SHOP = process.argv.includes("--shop");
+const SHOP = /SWIFT_ACTIVE_COMPILATION_CONDITIONS = [^;]*\bSHOP\b/.test(await Bun.file(`${here}/Fingerfarben.xcodeproj/project.pbxproj`).text());
 mkdirSync(web, { recursive: true });
 const out = await Bun.build({ entrypoints: [`${here}/../client/main.ts`], target: "browser", format: "iife", minify: true, naming: "app.js", outdir: web, plugins: SHOP ? [] : [{ name: "ohne-shop", setup(b) { b.onResolve({ filter: /^\.\/shop$/ }, () => ({ path: resolve(here, "../client/shop-off.ts") })); } }] });
 if (!out.success) { console.error(out.logs.join("\n")); process.exit(1); }

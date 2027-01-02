@@ -11,8 +11,8 @@ import { outline, Paper } from "./paper";
 import { lines } from "./play/cut";
 import * as native from "./native";
 import { Album, strokesOf, type Art } from "./album";
-import { openSheets } from "../packs";
-import { counted, gate, guide, note } from "./parents";
+import { closedSheets, openSheets } from "../packs";
+import { adults, counted, gate, guide, note } from "./parents";
 import { PICTURES } from "./pictures";
 import { shop } from "./shop";
 import { NAME, say, sheetName, texture } from "./words";
@@ -22,7 +22,7 @@ import { SCRIPTS } from "./play";
 import { STAGED } from "./play/list";
 import { Theater } from "./play/theater";
 import * as shelf from "./shelf";
-import { dressSheets, dressWand } from "./wand";
+import { book, dressSheets, dressWand } from "./wand";
 
 /** Jeder Finger bekommt eine eigene Farbe */
 const MIXED = RAINBOW + 1;
@@ -131,6 +131,10 @@ function press(b: HTMLElement): void {
     if (!send({ t: "play", on: !playing })) ready();
   }
   else if ("sheets" in d) pick();
+  else if (d.closed) tease(b);
+  else if ("book" in d) pick(true);
+  else if ("front" in d) pick();
+  else if ("adults" in d) adults(() => void shop?.());
   else if ("shut" in d) { trash = false; picker.hidden = true; }
   else if (d.art) { if (trash) bin(b, d.art); else { picker.hidden = true; if (d.art !== current) bring(album.arts.get(d.art)!); } }
   else if (d.sheet) { trash = false; picker.hidden = true; if (den) begun(d.sheet as SheetId); else if (d.sheet !== paper.sheet) turn(d.sheet as SheetId); }
@@ -327,9 +331,42 @@ function badges(): void {
 const PLUS = `<svg class="plus" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>`;
 /** Die Karten der leeren Bilder bleiben fertig gezeichnet liegen */
 const cards = new Map<SheetId, HTMLElement>();
-function pick(): void {
+/** Noch verschlossene Bilder: ansehen darf sie jedes Kind, auf geht es nur über die Rechenaufgabe. Hier steht kein Preis und keine Aufforderung (README). */
+const PADLOCK = `<svg class="padlock" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 11V8a4 4 0 0 1 8 0v3"/><rect x="5.500" y="11" width="13" height="9.500" rx="2.500"/></svg>`;
+const shutCards = new Map<SheetId, HTMLElement>();
+function closed(list: SheetId[], alone: boolean): HTMLElement {
+  const part = document.createElement("section"), grid = document.createElement("div");
+  part.className = "closed"; part.classList.toggle("alone", alone);
+  part.innerHTML = `<header>${alone ? `<button data-front aria-label="${say("Zurück zu meinen Bildern", "Back to my pictures")}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.500 5 7.500 12l7 7"/></svg></button>` : ""}<h2>${say("Noch verschlossen", "Still closed")}</h2><button data-adults>${say("Für Erwachsene", "For grown-ups")}</button></header>`;
+  const todo: [SheetId, HTMLCanvasElement][] = [];
+  for (const id of list) {
+    let b = shutCards.get(id);
+    if (!b) {
+      b = document.createElement("button");
+      const c = document.createElement("canvas");
+      shutCards.set(id, b); todo.push([id, c]);
+      b.dataset.closed = id; b.setAttribute("aria-label", `${sheetName(id, PICTURES[id].name)}, ${say("verschlossen", "closed")}`);
+      b.append(c); b.insertAdjacentHTML("beforeend", PADLOCK);
+    }
+    grid.append(b);
+  }
+  // Nach und nach, damit das Bilderbuch sofort aufgeht
+  const draw = () => { for (const t = performance.now(); todo.length && performance.now() - t < 8;) { const [id, c] = todo.shift()!, g = c.getContext("2d")!; c.width = W / 4; c.height = H / 4; g.scale(0.25, 0.25); outline(g, id); } if (todo.length) requestAnimationFrame(draw); };
+  requestAnimationFrame(draw);
+  part.append(grid);
+  return part;
+}
+function tease(b: HTMLElement): void {
+  for (const x of [b, picker.querySelector<HTMLElement>("[data-adults]")!]) { x.classList.remove("no"); void x.offsetWidth; x.classList.add("no"); }
+  // Sachlich, ohne „frag Mama“: Kinder zum Kaufen zu drängen ist verboten, und es wäre auch nicht nett
+  sound.speak(say("Dieses Bild ist noch zu. Aufmachen können es nur Erwachsene.", "This picture is still closed. Only grown-ups can open it."), say("de-DE", "en-US"));
+}
+function pick(inside = false): void {
   keep();
   picker.replaceChildren();
+  const rest = native.app && shop && !trash ? closedSheets(native.ownedPacks()) : [];
+  picker.classList.toggle("inside", inside && rest.length > 0);
+  if (inside && rest.length) { picker.classList.remove("trash"); picker.append(closed(rest, true)); picker.hidden = false; picker.scrollTop = 0; return; }
   const part = (title: string, kind: string) => { const h = document.createElement("h2"), box = document.createElement("div"); h.textContent = title; box.className = kind; picker.append(h, box); return box; };
   const shut = document.createElement("button");
   shut.dataset.shut = ""; shut.className = "shut-book"; shut.setAttribute("aria-label", say("Weiter malen", "Keep painting"));
@@ -347,7 +384,6 @@ function pick(): void {
   }
   if (!trash) {
     const grid = part(den ? say("Neues Bild", "New picture") : say("Bild aussuchen", "Choose a picture"), "fresh");
-    // In der App sehen Kinder nur, was offen ist. Kein Schloss, kein Kaufknopf: Pakete stehen, wenn es sie gibt, im Bereich für Erwachsene.
     for (const id of native.app ? openSheets(native.ownedPacks()) : SHEETS) {
       if (den && id === "leer-2") continue; // Jedes neue Bild ist ein eigenes, da genügt ein leeres Blatt
       const had = cards.get(id);
@@ -361,6 +397,8 @@ function pick(): void {
       grid.append(b);
     }
     if (!den) badges();
+    if (rest.length && native.teaser() === "buch") grid.append(book(rest, say(`Noch ${rest.length} Bilder`, `${rest.length} more pictures`)));
+    else if (rest.length) picker.append(closed(rest, false));
   }
   picker.hidden = false;
   picker.scrollTop = 0;
@@ -671,12 +709,14 @@ if (native.app) {
   choose("solo");
   native.onOwned(() => {
     if (!picker.hidden) pick();
-    // Erstattet, während das Bild offen ist: zurück zu einem freien
-    if (!openSheets(native.ownedPacks()).includes(paper.sheet)) begun("leer");
+    // Erstattet, während das Bild offen ist: zurück zu einem freien. Was schon gemalt ist, bleibt dem Kind.
+    if (!openSheets(native.ownedPacks()).includes(paper.sheet) && !album.arts.has(current)) begun("leer");
   });
   for (const kind of ["pointerdown", "pointerup"]) addEventListener(kind, sound.wake, { capture: true });
   document.addEventListener("visibilitychange", () => { if (document.hidden) sound.quiet(); });
   // Nur gekaufte Bilder brauchen noch die andere Art von Figuren
   setTimeout(() => { if (openSheets(native.ownedPacks()).some((s) => PICTURES[s].areas.length && !STAGED.has(s))) alive.warm(); }, 6000);
   setInterval(() => { if (!fingers.size && !busy && !lives()) keep(true); }, 15_000);
+  // Nur für die Vorführung (offline.ts --shop): Bilderbuch neu zeigen, nachdem dort umgeschaltet wurde
+  if (native.file) Object.assign(window, { ffShow: () => pick() });
 } else connect();
