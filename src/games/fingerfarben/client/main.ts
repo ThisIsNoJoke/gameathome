@@ -82,6 +82,7 @@ sheetBox.append(paper.layers[0], cover, paper.layers[1], ...alive.layers);
 /** Manche Bilder spielen auf der großen Bühne, füllen den ganzen Schirm und bleiben offen */
 const theater = new Theater((id) => SCRIPTS[id]), stage = $("#stage"), home = $("#home");
 stage.prepend(theater.view);
+theater.veil = (region, ms) => paper.under(region, ms);
 const staged = () => STAGED.has(paper.sheet);
 /** Läuft gerade etwas, hier oder dort? */
 const lives = () => alive.running || theater.running;
