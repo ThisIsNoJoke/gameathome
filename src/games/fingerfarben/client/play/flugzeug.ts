@@ -28,7 +28,9 @@ export const flugzeug: Script = {
     const first = new Map([...homes].map(([t, h]) => [t, { ...h }]));
     for (const t of [prop, tail, ship, ...clouds, sun]) t.upright = false;
     ship.grab = true; ship.faces = 1; ship.reach = 300; ship.s = S; ship.x = -wide() * 0.35; ship.y = 60;
-    const trail = st.trail("rumpf", false, 9, 1, 0.92);
+    // In der Farbe des Flugzeugs. Ist daran noch nichts ausgemalt, wird es ein Bleistiftstrich, sonst wäre die Spur auf dem Papier kaum zu sehen.
+    const tone = ["rumpf", "fluegel", "heck", "propeller"].find((n) => { const c = st.color(n); return min(c.r, c.g, c.b) < 0.5; });
+    const trail = st.trail(tone ?? "rumpf", false, 9, 1, 0.92); if (!tone) trail.mesh.material.color.set("#4a423b");
     /** Blickrichtung in der Luft und Wende: 1 fliegt nach rechts, -1 nach links und damit auf den Kopf gedreht, darum gespiegelt */
     let head = 0, way = 1, draw = false, spin = 1, px = ship.x, py = ship.y, face = 0;
     const path: At[] = [];

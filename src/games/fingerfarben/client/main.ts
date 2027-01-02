@@ -240,7 +240,7 @@ function ahead(now: number): void {
   if (now - still < CALM_MS || paper.hold) return;
   // So viel, wie in ein Bild passt
   if (staged()) for (const t = performance.now(); !theater.ripe(paper.sheet, paper.version) && performance.now() - t < 7;) theater.idle(paper.sheet, paper.version, () => paper.colors());
-  if (!staged() || theater.ripe(paper.sheet, paper.version)) theater.ahead(STAGED);
+  if (!staged() || theater.ripe(paper.sheet, paper.version)) theater.ahead(native.app ? openSheets(native.ownedPacks()) : STAGED);
   paper.rework(5);
   // Gemalt und dann still: Der Zauberstab macht kurz auf sich aufmerksam
   if (paper.count && !blank() && now - still > 5000 && now - called > 14_000) { called = now; const b = $("[data-play]"); b.classList.remove("call"); void b.offsetWidth; b.classList.add("call"); }
