@@ -7,8 +7,8 @@ const STEPS = [48, 12, 6, 2];
 const PAINTED = 0.35;
 const bare = (r: number, g: number, b: number): boolean => { const lo = Math.min(r, g, b); return lo > 226 && Math.max(r, g, b) - lo < 26; };
 
-/** px: Ausschnitt mit Farbe. ok: davon sichtbar und echt (Deckkraft 255 im vierten Byte). Verändert px. */
-export function spread(px: Uint8ClampedArray, seen: Uint8ClampedArray, w: number, h: number): void {
+/** px: Ausschnitt mit Farbe. seen: davon sichtbar und echt (Deckkraft 255 im vierten Byte). under: was an einer verdeckten Stelle wirklich gemalt ist, falls bekannt. Verändert px. */
+export function spread(px: Uint8ClampedArray, seen: Uint8ClampedArray, w: number, h: number, under?: ((k: number) => number) | null): void {
   const nx = Math.ceil(w / G), ny = Math.ceil(h / G), N = nx * ny, sum = new Float32Array(N * 3), part = new Float32Array(N), ok = new Uint8Array(N).fill(1), few = new Uint8Array(N);
   const eye = new Uint32Array(seen.buffer, seen.byteOffset, w * h), FULL = 0xff000000;
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) look: for (let y = j * G, e = Math.min(h, y + G), q = Math.min(w, i * G + G); y < e; y++) for (let k = y * w + i * G, z = y * w + q; k < z; k++) if (eye[k] < FULL) { ok[j * nx + i] = 0; break look; }
@@ -21,6 +21,8 @@ export function spread(px: Uint8ClampedArray, seen: Uint8ClampedArray, w: number
   }
   if (!all) return;
   for (let k = 0; k < N; k++) if (few[k]) { part[k] /= few[k]; for (let c = 0; c < 3; c++) sum[k * 3 + c] /= few[k]; }
+  // Nur ein paar Striche: Die gehen hinter den Figuren genau so weiter, wie sie gemalt sind
+  if (under && full / all < PAINTED) { const to = new Uint32Array(px.buffer, px.byteOffset, w * h); for (let k = 0; k < to.length; k++) if (eye[k] < FULL) to[k] = under(k); return; }
   // Gut ist, was sichtbar und ringsum bemalt ist. Ist fast alles frei, gilt das Papier mit.
   const share = full / all, good = new Uint8Array(N), bad = new Int32Array((nx + 1) * (ny + 1));
   const clean = (x0: number, y0: number, x1: number, y1: number) => x0 >= 0 && y0 >= 0 && x1 <= nx && y1 <= ny && bad[y1 * (nx + 1) + x1] - bad[y0 * (nx + 1) + x1] - bad[y1 * (nx + 1) + x0] + bad[y0 * (nx + 1) + x0] === 0;

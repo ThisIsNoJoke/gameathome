@@ -34,6 +34,13 @@ export class Album {
     if (!strokes.length) { this.arts.delete(id); return; }
     this.arts.set(id, { id, sheet, at, thumb, ink: strokes.map((s) => [s.id, s.tex, s.color, s.size, s.region, pack(s.pts)]) });
   }
+  /** Was sich nicht geändert hat, wird nicht noch einmal umgewandelt: So kostet Speichern auch bei vielen Bildern kaum etwas */
+  private readonly texts = new WeakMap<Art, { thumb: string; text: string }>();
+  private text(a: Art): string {
+    let t = this.texts.get(a);
+    if (t?.thumb !== a.thumb) this.texts.set(a, (t = { thumb: a.thumb, text: JSON.stringify(a) }));
+    return t!.text;
+  }
   /** false: Der Speicher ist voll, der letzte Stand bleibt erhalten */
-  save(): boolean { return this.write(JSON.stringify({ v: 2, last: this.last, arts: [...this.arts.values()] })); }
+  save(): boolean { return this.write(`{"v":2,"last":${JSON.stringify(this.last)},"arts":[${[...this.arts.values()].map((a) => this.text(a)).join()}]}`); }
 }
