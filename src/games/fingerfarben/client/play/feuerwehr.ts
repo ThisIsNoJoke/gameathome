@@ -22,7 +22,7 @@ export const feuerwehr: Script = {
   setup(st: Theater) {
     const car = st.get("wagen"), ladder = st.get("leiter"), more = st.get("korb"), lamp = st.get("licht"), cloud = st.get("wolke"), jobs = new Jobs(), sky = sunny(st, jobs, 1, 1.1), { sun, rays } = sky;
     const roll = wheels(car, [st.get("rad1"), st.get("rad2")], 118);
-    car.grab = cloud.grab = sun.peel = true; car.faces = 1; car.reach = 640; ladder.upright = more.upright = false;
+    car.grab = cloud.grab = sun.peel = true; car.faces = 1; car.reach = 640; car.rolls = 0.9; ladder.upright = more.upright = false;
     stand(car, 0, -40);
     cloud.x = -st.half(-850) * 0.22; cloud.y = sky.home.y + 20; cloud.z = -850; cloud.s = 1.1;
     sun.bounce = 0.55; sun.rest = 118; sun.round = 88;
