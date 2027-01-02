@@ -204,6 +204,8 @@ export class Paper {
     }
     const at = this.drawn.get(s.id) ?? { n: 0, way: 0 };
     if (at.n >= s.pts.length) return;
+    // Gleich wird direkt aufs Blatt gemalt: Was noch trocknet, muss vorher ganz darauf sein
+    if (!this.stale) this.settle();
     this.push();
     const way = this.render(this.paint, s, at.n, at.way);
     this.drawn.set(s.id, { n: s.pts.length, way });
@@ -217,9 +219,9 @@ export class Paper {
     this.stale = false;
   }
   /** Ein Stück Blatt: Trockenes und darüber alle nassen Striche */
-  private mix(r: Rect): void {
+  private mix(r: Rect, wet = true): void {
     const px = this.cut(r);
-    for (const b of this.wet.values()) b.lay(px.data, r, this.stencil(b.s.region));
+    if (wet) for (const b of this.wet.values()) b.lay(px.data, r, this.stencil(b.s.region));
     this.paint.putImageData(px, r[0], r[1]);
   }
   private cut([x0, y0, x1, y1]: Rect): ImageData {
@@ -260,7 +262,14 @@ export class Paper {
     const until = performance.now() + ms;
     for (const [id, b] of this.wet) if (b.s.done) {
       // Hat inzwischen jemand mit einem Muster dazwischengemalt, zählt, was auf dem Blatt ist
-      if (this.stale) { if (this.wet.size > 1) continue; b.free(); this.wet.delete(id); continue; }
+      if (this.stale) {
+        if (this.wet.size > 1) continue;
+        // Nur das letzte Stück fehlt dort noch
+        b.end(); this.sync();
+        const r = b.take();
+        if (r) { this.lay(b, r); this.mix(r, false); }
+        this.version++; b.free(); this.wet.delete(id); continue;
+      }
       const q = b.box;
       if (b.gone < 0) { b.end(); b.gone = q ? Math.max(0, Math.floor(q[1])) : H; this.version++; }
       const x0 = Math.max(0, Math.floor(b.box![0])), x1 = Math.min(W, Math.ceil(b.box![2])), low = Math.min(H, Math.ceil(b.box![3]));
