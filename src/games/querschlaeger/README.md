@@ -9,7 +9,7 @@ Zwei Panzerteams, bis zu 8 Panzer, freie Plätze fahren Computer. Jeder wählt s
 - **Sprengkraft:** Rakete (explodiert beim Aufprall), Lenkrakete (folgt sichtbaren Gegnern), Mine (scharf nach 1 Sekunde). Wände schützen, Holz zerbricht, die eigene Explosion trifft auch den Schützen. Alles lässt sich abschießen.
 - **Einstellbar:** Ziel (Abschüsse oder je 3 Leben), Spielzeit, Mitspieler treffen an/aus, Stärke jedes Computers.
 
-**Steuerung:** links fahren, rechts zielen, weit ziehen feuert. Am PC: WASD, Maus zielt, Klick feuert.
+**Steuerung:** links fahren, rechts zielen, weit ziehen feuert. Im Menü umschaltbar auf „Loslassen feuert“ (zurück zur Mitte bricht ab) oder „zielt von selbst“ (rechts nur tippen oder halten). Am PC: WASD, Maus zielt, Klick feuert.
 
 | Datei | Inhalt |
 |---|---|

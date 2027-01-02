@@ -2,7 +2,7 @@
 import { expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { Troop } from "../src/games/glutwacht/bots";
-import { BEACON, BEASTS, DAY, DRAGON, FIRE, LEASH, SIZES, type Size } from "../src/games/glutwacht/defs";
+import { BASICS, BEACON, BEASTS, BUILDS, DAY, DRAGON, FIRE, GOODS, LEASH, MIX_MAX, NODE, RECIPES, SIZES, sorts, UPGRADES, type Good, type Size } from "../src/games/glutwacht/defs";
 import { Wilds } from "../src/games/glutwacht/engine";
 import { Rooms, type HandMsg, type LobbyMsg, type StateMsg } from "../src/games/glutwacht/host";
 import { generateMap } from "../src/games/glutwacht/map";
@@ -29,6 +29,7 @@ test("Karten: gleich bei gleichem Startwert, Orte liegen frei und genug Rohstoff
     let stone = 0;
     for (let i = 0; i < beacons; i++) stone += BEACON.cost(i).stone ?? 0;
     expect(m.nodes.filter((n) => n.t === 2).length * 6).toBeGreaterThan(stone * 1.5);
+    expect(m.nodes.filter((n) => n.t === NODE.clay).length * 5).toBeGreaterThan(25); // genug für Ofen, Turm und Wall
   }
 });
 
@@ -121,13 +122,95 @@ test("Bauen und Verbessern prüfen Vorrat, Platz und Feuer; Palisaden halten nur
   expect(new Set(w.structures.map((s) => `${s.x},${s.y}`)).size).toBe(w.structures.length);
   run(w, 1.5, () => w.input(p.pid, { x: Math.SQRT1_2, y: Math.SQRT1_2 })); // Karte nach rechts
   expect(p.x).toBeGreaterThan(wall.x);
-  w.stock.stone = 40;
+  w.stock.stone = 40; w.stock.fur = 5;
   expect(w.upgrade(p.pid, "constructor")).not.toBe("");
   p.x = w.sites[0].x + 1; p.y = w.sites[0].y;
+  expect(w.upgrade(p.pid, "blade")).toBe("Die Idee fehlt euch noch");
+  for (const q of RECIPES) w.known.add(q.id);
   expect(w.upgrade(p.pid, "blade")).toBe("");
   expect(w.up.blade).toBe(1);
+  w.stock.iron = 9;
+  expect(w.upgrade(p.pid, "blade")).toBe("Nur an einem brennenden Ofen");
   p.x += 15;
-  expect(w.upgrade(p.pid, "blade")).toBe("Nur an einem Feuer");
+  expect(w.upgrade(p.pid, "axe")).toBe("Nur an einem Feuer");
+});
+
+test("Rezepte: jedes lässt sich durch Kombinieren finden, und zwar ohne schon Eisen zu brauchen, das es noch nicht gibt", () => {
+  const w = calm(), p = w.players[0];
+  expect(new Set(RECIPES.map((r) => r.id)).size).toBe(RECIPES.length);
+  const reach = new Set<Good>(["wood", "food", "stone", "fur", "clay"]);
+  for (const need of ["pick1", "oven"]) expect(sorts(RECIPES.find((r) => r.id === need)!.cost).every((g) => reach.has(g))).toBe(true);
+  for (const g of GOODS) w.had.add(g);
+  for (const r of RECIPES) { expect(sorts(r.cost).length).toBeLessThanOrEqual(MIX_MAX); w.mix(p.pid, sorts(r.cost)); expect(w.known.has(r.id)).toBe(true); }
+});
+
+test("Kombinieren: nur vorhandene Rohstoffe, Hinweis wenn etwas fehlt, kostet nichts", () => {
+  const w = calm(), p = w.players[0];
+  run(w, 0.1);
+  expect(w.mix(p.pid, ["wood", "stone"]).ok).toBe(false); // noch nie Stein gehabt
+  expect(w.known.size).toBe(BASICS.length);
+  w.stock.stone = 5; w.stock.clay = 5;
+  run(w, 0.1);
+  const before = { ...w.stock };
+  expect(w.mix(p.pid, ["food", "stone"])).toEqual({ ok: false, text: "Daraus wird nichts" });
+  expect(w.mix(p.pid, ["stone", "wood"]).text).toBe("Neue Idee: Stachelbarrikade und Steinaxt!");
+  expect(w.mix(p.pid, ["wood", "stone"]).text).toStartWith("Das kennt ihr schon");
+  expect(w.mix(p.pid, ["clay"]).text).toStartWith("Fast!");
+  expect(w.mix(p.pid, ["stone", "clay", "wood"]).text).toBe("Neue Idee: Ofen!");
+  expect(w.stock).toEqual(before);
+  for (const bad of [null, "wood", [], ["gold"], ["wood", "stone", "clay", "fur"], [{}], ["__proto__"]]) expect(w.mix(p.pid, bad).ok).toBe(false);
+});
+
+test("Ofen: Lehm graben, Erz aus dem Fels, Eisen schmelzen, Eisenklingen", () => {
+  const w = calm(), p = w.players[0], go = (t: number) => {
+    const [id] = [...w.nodes].find(([i, n]) => n.t === t && !w.solid[i + 1])!;
+    p.x = (id % w.size) + 1.5; p.y = Math.floor(id / w.size) + 0.5; p.dir = Math.PI; p.hp = p.warm = 100;
+    w.input(p.pid, { a: true }); run(w, 2, () => { w.beasts.length = 0; }); w.input(p.pid, {});
+  };
+  for (const q of RECIPES) w.known.add(q.id);
+  go(NODE.clay);
+  expect(w.stock.clay).toBeGreaterThan(2);
+  go(NODE.mine);
+  expect(w.stock.ore).toBe(0);
+  w.up.pick = 1;
+  go(NODE.mine);
+  expect(w.stock.ore).toBeGreaterThan(2);
+  Object.assign(w.stock, { wood: 40, stone: 20, clay: 6 });
+  p.x = w.sites[0].x + 5; p.y = w.sites[0].y + 1;
+  expect(w.build(p.pid, "oven")).toBe("");
+  const oven = w.structures.at(-1)!;
+  p.x = oven.x - 1; p.y = oven.y;
+  expect(w.verb(p)).toBe("Eisen schmelzen");
+  const ore = w.stock.ore;
+  w.input(p.pid, { a: true }); run(w, 3.2); w.input(p.pid, {});
+  expect(w.stock.iron).toBeGreaterThanOrEqual(3);
+  expect(w.stock.iron + w.stock.ore).toBe(ore);
+  w.up.blade = 1;
+  expect(w.upgrade(p.pid, "blade")).toBe("");
+  expect(w.stock.iron).toBe(ore - w.stock.ore - UPGRADES.blade[1].cost.iron!);
+  oven.fuel = 0;
+  w.stock.iron = 9;
+  expect(w.upgrade(p.pid, "blade")).not.toBe("");
+});
+
+test("Stachelbarrikade verletzt, wer hineinbeißt, und Heilsalbe heilt nur Verletzte", () => {
+  const w = calm(), p = w.players[0];
+  w.nodes.clear(); w.solid.fill(0); w.structures.length = 0;
+  for (const q of RECIPES) w.known.add(q.id);
+  Object.assign(w.stock, { wood: 99, stone: 99, food: 20, clay: 9 });
+  p.x = Math.floor(p.x) + 0.5; p.y = Math.floor(p.y) + 0.5; p.dir = 0; // aus der Feldmitte ergeben acht Stück einen geschlossenen Ring
+  for (let i = 0; i < 8; i++) expect(w.build(p.pid, "spikes")).toBe("");
+  w.clock = DAY - 1;
+  run(w, 25, () => { p.hp = p.warm = 100; });
+  expect(w.structures.some((s) => s.hp < BUILDS[s.kind].hp) || w.structures.length < 8).toBe(true);
+  expect(p.stats.kills).toBe(0);
+  expect(w.stock.fur).toBeGreaterThan(0); // Wölfe sind an den Stacheln gestorben
+  p.hp = 100;
+  expect(w.craft(p.pid, "salve")).toBe("Hier ist niemand verletzt");
+  p.hp = 30;
+  expect(w.craft(p.pid, "salve")).toBe("");
+  expect(p.hp).toBe(75);
+  expect(w.craft(p.pid, "toString")).not.toBe("");
 });
 
 test("Alle Leuchtfeuer wecken den Urbären, nach ihm kommt der Drache, sein Tod ist der Sieg", () => {
@@ -210,7 +293,7 @@ test("Räume: Spielleiter, Fernseher, Wiederkommen, kaputte Nachrichten", () => 
   const intro = tv.got.find((m) => m.t === "world") as { size: number; terrain: string };
   expect(intro.terrain.length).toBe(intro.size ** 2);
   expect(a.got.some((m) => m.t === "world")).toBe(false); // Handys brauchen keine Karte
-  for (const bad of [{ t: "in", x: "NaN", y: null }, { t: "in", x: 1e9, y: -1e9 }, { t: "build", kind: "__proto__" }, { t: "upgrade", kind: {} }]) b.say(bad);
+  for (const bad of [{ t: "in", x: "NaN", y: null }, { t: "in", x: 1e9, y: -1e9 }, { t: "build", kind: "__proto__" }, { t: "upgrade", kind: {} }, { t: "craft" }, { t: "mix" }, { t: "mix", goods: { length: 1 } }]) b.say(bad);
   for (let i = 0; i < 8; i++) rooms.tick();
   expect(tv.last<StateMsg>("s").pl.length).toBe(2);
   expect(a.last<HandMsg>("hand")).toMatchObject({ hp: 100, down: 0 });
@@ -227,6 +310,26 @@ test("Räume: Spielleiter, Fernseher, Wiederkommen, kaputte Nachrichten", () => 
   expect((tv2.last<{ explored: string }>("world")).explored).toContain("1");
   a.say({ t: "stop" });
   expect(a.last<LobbyMsg>("lobby").running).toBe(false);
+});
+
+test("Ein Fernseher, der nicht nachkommt, bleibt dran und verpasst nichts Entdecktes", () => {
+  const rooms = new Rooms(() => 7), line: string[] = [], a = device(rooms, "anna");
+  const good = device(rooms, "tv-gut", true), c = { pid: "tv-lahm", room: a.c.room, name: "", watch: true, send: (d: string | Uint8Array) => { line.push(d as string); } };
+  rooms.join(c); a.say({ t: "start" });
+  const seen = new Set<number>(), all = new Set<number>(); let worst = 0, k = 0, x = 1;
+  const read = () => { const m = JSON.parse(line.shift()!); if (m.t !== "s") return; for (const i of m.tiles) seen.add(i); k = m.k; rooms.receive(c, JSON.stringify({ t: "got", k })); };
+  for (let i = 0; i < 20 * 60; i++) {
+    if (i % 100 === 0) a.say({ t: "in", x: (x = -x), y: x * 0.4 });
+    rooms.tick();
+    if (i % 2 === 0 && line.length) read(); // nur jeder zweite Stand passt durch
+    if (i > 200) worst = Math.max(worst, line.length);
+  }
+  expect(worst).toBeLessThan(30);
+  while (line.length) read();
+  for (let i = 0; i < 30; i++) { rooms.tick(); while (line.length) read(); }
+  for (const m of good.got) if (m.t === "s") for (const i of (m as StateMsg).tiles) all.add(i);
+  expect(all.size).toBeGreaterThan(50);
+  expect(seen).toEqual(all);
 });
 
 test("Modellpaket enthält alles, was die Szene zeichnet", () => {

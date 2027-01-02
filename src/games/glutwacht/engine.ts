@@ -1,14 +1,14 @@
 // src/games/glutwacht/engine.ts — Spielregeln, 20 Takte pro Sekunde, ohne Browser und Server lauffähig.
 // Alle Mitspieler teilen Vorrat, Karte und Glut. Nichts ist geheim, geschickt wird nur, was die Gruppe gerade sieht.
 import {
-  BEACON, BEASTS, BEAST_KEYS, BUILDS, BUILD_KEYS, canPay, DAY, DRAGON, FIRE, GOODS, GOOD_NAMES, LEASH, MOODS, NIGHT, NODES, PLAYER, SIGHT, SITE_KEYS, SIZES, STOMP, TICK_RATE, TOWER, UPGRADES,
-  type BeastKind, type Build, type Cost, type Mood, type SiteKind, type Size, type Stock, type Upgrade,
+  ARMOR, BASICS, BEACON, BEASTS, BEAST_KEYS, BUILDS, BUILD_KEYS, canPay, DAY, DRAGON, FIRE, GOODS, GOOD_NAMES, LEASH, MIX_MAX, MOODS, NIGHT, NODE, NODES, OVEN, PLAYER, RECIPES, SALVE, SIGHT, SITE_KEYS, SIZES, sorts, SPIKES, STOMP, TICK_RATE, TORCH, TOWER, UPGRADES, UPGRADE_KEYS,
+  type BeastKind, type Build, type Cost, type Good, type Mood, type Recipe, type SiteKind, type Size, type Stock, type Upgrade,
 } from "./defs";
 import { footprint, generateMap, rng, type GameMap } from "./map";
 
 const DT = 1 / TICK_RATE, SQ = Math.SQRT1_2;
 export const enum Act { None, Chop, Pick, Mine, Hit, Work, Shoot }
-export type Stats = { wood: number; food: number; stone: number; fur: number; kills: number; saves: number };
+export type Stats = Record<Good | "kills" | "saves" | "ideas", number>;
 export type Player = {
   id: number; pid: string; name: string; color: number;
   x: number; y: number; vx: number; vy: number; dir: number;
@@ -33,7 +33,7 @@ export type Beast = {
 export type Blast = { x: number; y: number; r: number; t: number; dmg: number; frost: boolean };
 export type Structure = { id: number; kind: Build; x: number; y: number; hp: number; fuel: number; cool: number };
 export type Site = { id: number; kind: SiteKind; x: number; y: number; done: boolean; known: boolean; seen: boolean; progress: number; guarded: boolean };
-type Target = { k: "beast"; id: number } | { k: "node"; id: number } | { k: "ally"; id: number } | { k: "site"; id: number } | { k: "fire"; id: number } | null;
+type Target = { k: "beast"; id: number } | { k: "node"; id: number } | { k: "ally"; id: number } | { k: "site"; id: number } | { k: "fire" | "smelt"; id: number } | null;
 /** Ereignis für den Fernseher: Art, Stelle, Zusatz */
 export type Ev = [string, number, number, (string | number)?, number?];
 export type News = { text: string; tone: "gut" | "schlecht" | "info" };
@@ -52,11 +52,16 @@ export class Wilds {
   readonly sites: Site[];
   /** Kachel → übrige Menge. Der Schlüssel ist zugleich die Nummer für den Fernseher */
   readonly nodes = new Map<number, { t: number; left: number }>();
-  /** 1 Baum/Fels, 2 Ort, 3 Palisade (nur für Tiere), 4 Turm */
+  /** 1 Baum/Fels, 2 Ort, 3 Palisade und Ähnliches (nur für Tiere), 4 Turm, Ofen */
   readonly solid: Uint8Array;
   readonly explored: Uint8Array;
-  readonly stock: Stock = { wood: 6, food: 4, stone: 0, fur: 0 };
-  readonly up: Record<Upgrade, number> = { blade: 0, coat: 0, bow: 0 };
+  readonly stock: Stock = { wood: 6, food: 4, stone: 0, fur: 0, clay: 0, ore: 0, iron: 0 };
+  readonly up: Record<Upgrade, number> = { blade: 0, coat: 0, bow: 0, axe: 0, pick: 0, torch: 0 };
+  /** Rezepte, die die Gruppe herausgefunden hat */
+  readonly known = new Set<string>(BASICS);
+  /** Rohstoffe, die schon einmal im Vorrat lagen. Nur die lassen sich kombinieren */
+  readonly had = new Set<Good>();
+  private tips = 0;
   embers: number;
   private readonly start: number;
   tick = 0;
@@ -133,7 +138,7 @@ export class Wilds {
     let p = this.players.find((q) => q.pid === pid);
     const first = !p;
     if (!p) {
-      p = { id: this.players.length, pid, name, color, x: 0, y: 0, vx: 0, vy: 0, dir: 1, hp: 100, warm: 100, food: 90, down: 0, revive: 0, on: false, idle: 0, ix: 0, iy: 0, a: false, b: false, act: Act.None, actT: 0, aim: null, cool: 0, stats: { wood: 0, food: 0, stone: 0, fur: 0, kills: 0, saves: 0 }, buzz: 0 };
+      p = { id: this.players.length, pid, name, color, x: 0, y: 0, vx: 0, vy: 0, dir: 1, hp: 100, warm: 100, food: 90, down: 0, revive: 0, on: false, idle: 0, ix: 0, iy: 0, a: false, b: false, act: Act.None, actT: 0, aim: null, cool: 0, stats: { wood: 0, food: 0, stone: 0, fur: 0, clay: 0, ore: 0, iron: 0, kills: 0, saves: 0, ideas: 0 }, buzz: 0 };
       this.players.push(p);
     }
     p.name = name;
@@ -191,10 +196,13 @@ export class Wilds {
 
   /** Alle Wärmequellen mit Reichweite */
   private heat(x: number, y: number): boolean {
-    for (const s of this.structures) if (s.kind === "fire" && s.fuel > 0 && Math.hypot(s.x - x, s.y - y) < FIRE.warm) return true;
+    for (const s of this.structures) if (s.fuel > 0 && Math.hypot(s.x - x, s.y - y) < (s.kind === "oven" ? OVEN.warm : FIRE.warm)) return true;
     for (const s of this.sites) if (s.done && ((s.kind === "beacon" && Math.hypot(s.x - x, s.y - y) < BEACON.warm) || (s.kind === "hut" && Math.hypot(s.x - x, s.y - y) < 3.2))) return true;
     return false;
   }
+
+  /** Brennender Ofen in Reichweite */
+  private oven(p: { x: number; y: number }): boolean { return this.structures.some((s) => s.kind === "oven" && s.fuel > 0 && near(s, p) < OVEN.warm); }
 
   // ---------- Takt ----------
   step(): void {
@@ -207,7 +215,8 @@ export class Wilds {
     this.blastStep();
     this.structuresStep();
     if (this.tick % 4 === 0) this.look();
-    if (this.tick % 20 === 0) this.wildlife();
+    for (const g of GOODS) if (this.stock[g] > 0) this.had.add(g);
+    if (this.tick % 20 === 0) { this.wildlife(); this.advise(); }
     this.fate();
   }
 
@@ -269,10 +278,10 @@ export class Wilds {
     }
 
     // Kälte, Hunger, Heilung
-    const warm = this.heat(p.x, p.y), cold = (this.night ? PLAYER.coldNight : PLAYER.cold) * (this.storm > 0 ? PLAYER.storm : 1) * this.mood.cold * [1, 0.68, 0.45][this.up.coat];
+    const warm = this.heat(p.x, p.y), cold = (this.night ? PLAYER.coldNight : PLAYER.cold) * (this.storm > 0 ? PLAYER.storm : 1) * this.mood.cold * [1, 0.68, 0.45][this.up.coat] * (this.night && this.up.torch ? TORCH.cold : 1);
     p.warm = clamp(p.warm + (warm ? FIRE.heat : -cold) * DT, 0, 100);
     p.food = Math.max(0, p.food - PLAYER.hunger * DT);
-    if (p.food < PLAYER.eatAt && this.stock.food > 0) { this.stock.food--; p.food += PLAYER.meal; p.hp = Math.min(100, p.hp + 6); this.ev("eat", p.x, p.y); }
+    if (p.food < PLAYER.eatAt && this.stock.food > 0) { this.stock.food--; p.food = Math.min(100, p.food + (this.oven(p) ? OVEN.meal : PLAYER.meal)); p.hp = Math.min(100, p.hp + 6); this.ev("eat", p.x, p.y); }
     if (p.warm <= 0) p.hp -= PLAYER.freeze * DT;
     if (p.food <= 0) p.hp -= PLAYER.starve * DT;
     if (p.warm > 0 && p.food > 0) p.hp = Math.min(100, p.hp + (warm ? FIRE.heal : p.warm > 40 ? 0.5 : 0) * DT);
@@ -290,7 +299,11 @@ export class Wilds {
     for (const q of this.players) if (q !== p && q.on && q.down > 0 && near(p, q) < 1.7 && d > 1) return { k: "ally", id: q.id };
     if (best) return best;
     for (const s of this.sites) if (!s.done && near(s, p) < (s.kind === "hut" ? 2.4 : 2)) return { k: "site", id: s.id };
-    for (const f of this.structures) if (f.kind === "fire" && f.fuel < FIRE.max - FIRE.perWood && near(f, p) < 1.8 && this.stock.wood > 0) return { k: "fire", id: f.id };
+    if (this.stock.wood > 0) for (const f of this.structures) {
+      if ((f.kind !== "fire" && f.kind !== "oven") || near(f, p) >= 1.8) continue;
+      if (f.kind === "oven" && f.fuel > 0 && this.stock.ore > 0) return { k: "smelt", id: f.id };
+      if (f.fuel < FIRE.max - FIRE.perWood) return { k: "fire", id: f.id };
+    }
     const tx = Math.floor(p.x), ty = Math.floor(p.y);
     for (let y = ty - 2; y <= ty + 2; y++) for (let x = tx - 2; x <= tx + 2; x++) {
       const id = this.at(x, y);
@@ -307,6 +320,7 @@ export class Wilds {
     if (t.k === "beast") return "Angreifen";
     if (t.k === "ally") return "Aufhelfen";
     if (t.k === "fire") return "Holz nachlegen";
+    if (t.k === "smelt") return "Eisen schmelzen";
     if (t.k === "node") return NODES[this.nodes.get(t.id)!.t].verb;
     const s = this.sites[t.id];
     return s.kind !== "beacon" ? "Öffnen" : s.progress > 0 || canPay(this.stock, BEACON.cost(this.lit)) ? "Entzünden" : `Braucht ${GOODS.filter((g) => BEACON.cost(this.lit)[g]).map((g) => `${BEACON.cost(this.lit)[g]} ${GOOD_NAMES[g]}`).join(", ")}`;
@@ -332,15 +346,22 @@ export class Wilds {
       this.hurt(b, PLAYER.damage + PLAYER.perBlade * this.up.blade, p);
     } else if (t.k === "node") {
       const n = this.nodes.get(t.id)!, x = (t.id % this.size) + 0.5, y = Math.floor(t.id / this.size) + 0.5, good = NODES[n.t].good;
-      this.face(p, { x, y }); p.act = [Act.Chop, Act.Pick, Act.Mine][n.t];
-      this.stock[good]++; p.stats[good]++;
-      this.ev(["chop", "pick", "mine"][n.t], x, y);
+      this.face(p, { x, y }); p.act = [Act.Chop, Act.Pick, Act.Mine, Act.Mine][n.t];
+      const got = (n.t === NODE.tree && this.up.axe) || (n.t === NODE.mine && this.up.pick) ? 2 : 1;
+      this.stock[good] += got; p.stats[good] += got;
+      if (n.t === NODE.mine && this.up.pick) { p.stats.ore++; this.gain({ ore: 1 }, x, y); }
+      this.ev(["chop", "pick", "mine", "dig"][n.t], x, y);
       if (--n.left <= 0) { this.nodes.delete(t.id); this.solid[t.id] = 0; this.freshNodes.push(t.id); this.ev("gone", x, y, n.t); }
     } else if (t.k === "fire") {
       const f = this.structures.find((q) => q.id === t.id)!;
       this.face(p, f); p.act = Act.Work;
       this.stock.wood--; f.fuel = Math.min(FIRE.max, f.fuel + FIRE.perWood);
       this.ev("feed", f.x, f.y);
+    } else if (t.k === "smelt") {
+      const f = this.structures.find((q) => q.id === t.id)!;
+      this.face(p, f); p.act = Act.Work; p.cool = p.actT = OVEN.smelt;
+      this.stock.ore--; this.stock.wood--; p.stats.iron++;
+      this.gain({ iron: 1 }, f.x, f.y); this.ev("feed", f.x, f.y);
     } else if (t.k === "site") { p.act = Act.Work; this.open(p, this.sites[t.id]); }
   }
   private face(p: Player, q: { x: number; y: number }): void { p.dir = Math.atan2(q.y - p.y, q.x - p.x); }
@@ -382,6 +403,9 @@ export class Wilds {
     this.gain(gain, s.x, s.y);
     this.ev("open", s.x, s.y);
     if (s.kind === "hut") this.tell(`${p.name} öffnet eine Hütte. Drinnen ist es warm`, "gut");
+    // Skizzen früherer Bewohner verraten eine Idee, zuerst die ohne Eisen
+    const open = RECIPES.filter((q) => !this.known.has(q.id)).sort((a, b) => Number(!!a.cost.iron) - Number(!!b.cost.iron)), easy = open.filter((q) => !q.cost.iron), list = easy.length ? easy : open;
+    if (list.length && (s.kind === "hut" || this.rand() < 0.3)) { const q = list[Math.floor(this.rand() * list.length)]; this.known.add(q.id); this.ev("idea", s.x, s.y); this.tell(`Ihr findet eine Skizze: ${q.name} aus ${sorts(q.cost).map((g) => GOOD_NAMES[g]).join(" + ")}`, "gut"); }
     else if (r > 0.9) { this.embers++; this.tell(`${p.name} findet eine Glut!`, "gut"); }
   }
   private gain(c: Cost, x: number, y: number): void {
@@ -425,7 +449,7 @@ export class Wilds {
   }
   private wound(p: Player, dmg: number): void {
     if (p.down > 0 || !p.on) return;
-    p.hp -= dmg * this.mood.damage; p.buzz = Math.max(p.buzz, 1);
+    p.hp -= dmg * this.mood.damage * (this.up.coat > 1 ? ARMOR : 1); p.buzz = Math.max(p.buzz, 1);
     this.ev("hurt", p.x, p.y, p.id);
     if (p.hp <= 0) this.fall(p);
   }
@@ -456,7 +480,7 @@ export class Wilds {
     this.embers--;
     this.tell(`Alle lagen am Boden. Eine Glut bringt euch zurück, noch ${this.embers}`, "info");
     for (const p of all) this.wake(p, true);
-    for (const f of this.structures) if (f.kind === "fire") f.fuel = Math.max(f.fuel, 40);
+    for (const f of this.structures) if (f.kind === "fire" || f.kind === "oven") f.fuel = Math.max(f.fuel, 40);
     // Verschnaufpause: die Angreifer ziehen ab, nur Urbär und Drache bleiben
     for (let i = this.beasts.length - 1; i >= 0; i--) if (this.beasts[i].raid && this.beasts[i].kind !== "boss" && this.beasts[i].kind !== "dragon") this.beasts.splice(i, 1);
   }
@@ -475,13 +499,14 @@ export class Wilds {
   build(pid: string, kind: string): string {
     const p = this.players.find((q) => q.pid === pid), b = BUILDS[kind as Build];
     if (!p || !p.on || p.down || !BUILD_KEYS.includes(kind as Build) || this.over) return "Geht gerade nicht";
+    if (!this.known.has(kind)) return "Die Idee fehlt euch noch";
     if (!canPay(this.stock, b.cost)) return "Dafür reicht der Vorrat nicht";
-    const s = this.spot(p, kind === "wall");
+    const s = this.spot(p, !!b.pass);
     if (!s) return "Hier ist kein Platz";
     if (this.structures.length >= 90) return "Mehr könnt ihr nicht bauen";
     this.pay(b.cost);
-    this.structures.push({ id: this.ids++, kind: kind as Build, x: s.x, y: s.y, hp: b.hp, fuel: kind === "fire" ? FIRE.start : 0, cool: 0 });
-    if (kind !== "fire") this.solid[this.at(s.x, s.y)] = kind === "wall" ? 3 : 4;
+    this.structures.push({ id: this.ids++, kind: kind as Build, x: s.x, y: s.y, hp: b.hp, fuel: kind === "fire" || kind === "oven" ? FIRE.start : 0, cool: 0 });
+    if (kind !== "fire") this.solid[this.at(s.x, s.y)] = b.pass ? 3 : 4;
     p.act = Act.Work; p.actT = 0.5;
     this.ev("build", s.x, s.y, kind);
     return "";
@@ -489,20 +514,61 @@ export class Wilds {
   upgrade(pid: string, kind: string): string {
     const p = this.players.find((q) => q.pid === pid), u = Object.hasOwn(UPGRADES, kind) ? UPGRADES[kind as Upgrade] : null;
     if (!p || !p.on || p.down || !u || this.over) return "Geht gerade nicht";
-    const cost = u.costs[this.up[kind as Upgrade]];
-    if (!cost) return "Schon auf höchster Stufe";
-    if (!this.heat(p.x, p.y)) return "Nur an einem Feuer";
+    const lvl = this.up[kind as Upgrade], next = u[lvl], cost = next?.cost;
+    if (!next) return "Schon auf höchster Stufe";
+    if (!this.known.has(kind + (lvl + 1))) return "Die Idee fehlt euch noch";
+    if (cost.iron ? !this.oven(p) : !this.heat(p.x, p.y)) return cost.iron ? "Nur an einem brennenden Ofen" : "Nur an einem Feuer";
     if (!canPay(this.stock, cost)) return "Dafür reicht der Vorrat nicht";
     this.pay(cost);
     this.up[kind as Upgrade]++;
-    this.ev("upgrade", p.x, p.y, u.name);
-    this.tell(`${p.name} verbessert: ${u.name}. ${u.text}`, "gut");
+    this.ev("upgrade", p.x, p.y, next.name);
+    this.tell(`${p.name} fertigt: ${next.name}. ${next.text}`, "gut");
     return "";
+  }
+  /** Rohstoffe probeweise zusammenlegen. Kostet nichts, nur die Sorten zählen */
+  mix(pid: string, raw: unknown): { ok: boolean; text: string } {
+    const no = (text: string) => ({ ok: false, text }), p = this.players.find((q) => q.pid === pid);
+    if (!p || !p.on || p.down || this.over || !Array.isArray(raw)) return no("Geht gerade nicht");
+    const pick = GOODS.filter((g) => raw.includes(g));
+    if (!pick.length || pick.length > MIX_MAX || raw.length > MIX_MAX || pick.some((g) => !this.had.has(g))) return no("Geht gerade nicht");
+    const all = RECIPES.filter((r) => { const s = sorts(r.cost); return s.length === pick.length && s.every((g) => pick.includes(g)); }), fresh = all.filter((r) => !this.known.has(r.id));
+    const names = (l: readonly Recipe[]) => l.map((r) => r.name).join(" und ");
+    if (fresh.length) {
+      for (const r of fresh) this.known.add(r.id);
+      p.stats.ideas += fresh.length;
+      this.ev("idea", p.x, p.y);
+      this.tell(`${p.name} hat eine Idee: ${names(fresh)}!`, "gut");
+      return { ok: true, text: `Neue Idee: ${names(fresh)}!` };
+    }
+    if (all.length) return no(`Das kennt ihr schon: ${names(all)}`);
+    const close = RECIPES.some((r) => !this.known.has(r.id) && pick.every((g) => r.cost[g]));
+    return no(close ? "Fast! Da fehlt noch eine Zutat" : "Daraus wird nichts");
+  }
+  craft(pid: string, kind: string): string {
+    const p = this.players.find((q) => q.pid === pid);
+    if (!p || !p.on || p.down || this.over || kind !== "salve") return "Geht gerade nicht";
+    if (!this.known.has("salve")) return "Die Idee fehlt euch noch";
+    if (!canPay(this.stock, SALVE.cost)) return "Dafür reicht der Vorrat nicht";
+    const hurt = this.standing().filter((q) => near(q, p) < SALVE.radius && q.hp < 100);
+    if (!hurt.length) return "Hier ist niemand verletzt";
+    this.pay(SALVE.cost);
+    for (const q of hurt) { q.hp = Math.min(100, q.hp + SALVE.heal); this.ev("heal", q.x, q.y); }
+    return "";
+  }
+  /** Hinweise am Fernseher, jeder nur einmal */
+  private advise(): void {
+    const once = (bit: number, when: boolean, text: string) => { if (when && !(this.tips & bit)) { this.tips |= bit; this.tell(text, "info"); } };
+    if (this.phase !== "wild") return;
+    once(1, this.had.has("stone") && this.known.size === BASICS.length, "Holz und Stein! Tippt am Handy auf „Bauen“ und kombiniert sie");
+    once(2, this.clock > DAY - 24 && !this.night, "Bald wird es dunkel. Zieht einen Ring aus Palisaden um euer Feuer");
+    once(4, this.had.has("clay") && !this.known.has("oven"), "Lehm! Mit den richtigen Zutaten wird daraus etwas Großes");
+    once(8, this.had.has("ore") && !this.structures.some((s) => s.kind === "oven"), "Erz! Um es zu schmelzen, braucht ihr einen Ofen");
+    once(16, this.had.has("iron") && !RECIPES.some((r) => r.cost.iron && this.known.has(r.id)), "Eisen! Kombiniert es mit anderen Rohstoffen");
   }
   private pay(c: Cost): void { for (const g of GOODS) this.stock[g] -= c[g] ?? 0; }
   private structuresStep(): void {
     for (const s of this.structures) {
-      if (s.kind === "fire" && s.fuel > 0) { s.fuel = Math.max(0, s.fuel - DT * (this.storm > 0 ? 1.6 : 1)); if (!s.fuel) this.ev("out", s.x, s.y); }
+      if (s.fuel > 0) { s.fuel = Math.max(0, s.fuel - DT * (s.kind === "oven" ? OVEN.burn : this.storm > 0 ? 1.6 : 1)); if (!s.fuel) this.ev("out", s.x, s.y); }
       if (s.kind === "tower" && (s.cool -= DT) <= 0) {
         s.cool = 0.25;
         let best: Beast | null = null, d = TOWER.range;
@@ -709,7 +775,12 @@ export class Wilds {
       if (b.windup > 0) return;
       b.rest = d.rest / rage;
       this.ev("bite", b.x, b.y, BEAST_KEYS.indexOf(b.kind));
-      if (b.wall) { this.damageStructure(b.wall, d.damage * (boss ? 4 : 1.6)); b.wall = 0; return; }
+      if (b.wall) {
+        const spiked = this.structures.find((s) => s.id === b.wall)?.kind === "spikes";
+        this.damageStructure(b.wall, d.damage * (boss ? 4 : 1.6)); b.wall = 0;
+        if (spiked) this.hurt(b, SPIKES.bite, null);
+        return;
+      }
       for (const p of this.standing()) {
         const gap = near(p, b) - d.radius * 0.5, turn = Math.cos(Math.atan2(p.y - b.y, p.x - b.x) - b.dir);
         if (gap < d.reach + 0.15 && turn > 0.3) { this.wound(p, d.damage); if (b.kind === "wolf" || b.kind === "boar") break; }
@@ -726,7 +797,11 @@ export class Wilds {
       b.charge -= DT;
       const ok = this.go(b, b.dir, d.speed * 2.3, r);
       for (const p of this.standing()) if (near(p, b) < d.radius + 0.6) { this.wound(p, d.damage); b.charge = 0; b.rest = d.rest; }
-      if (!ok) { b.charge = 0; b.rest = 1.4; }
+      if (!ok) {
+        b.charge = 0; b.rest = 1.4;
+        const at = this.at(b.x + Math.cos(b.dir) * (r + 0.4), b.y + Math.sin(b.dir) * (r + 0.4)), s = this.structures.find((q) => q.kind === "spikes" && this.at(q.x, q.y) === at);
+        if (s) { this.damageStructure(s.id, d.damage * (boss ? 4 : 1.6)); this.hurt(b, SPIKES.charge, null); }
+      }
       return;
     }
     if (!prey || (!b.raid && !b.angry && dist > d.notice) || (!b.raid && Math.hypot(b.x - b.hx, b.y - b.hy) > 16 && !b.angry)) return this.stroll(b, 1.1, r);
@@ -748,7 +823,10 @@ export class Wilds {
     let px = 0, py = 0;
     for (const q of this.beasts) if (q !== b) { const g = Math.hypot(q.x - b.x, q.y - b.y), m = d.radius + BEASTS[q.kind].radius; if (g < m && g > 0.01) { px += ((b.x - q.x) / g) * (m - g); py += ((b.y - q.y) / g) * (m - g); } }
     if (px || py) this.slide(b, clamp(px, -0.08, 0.08), clamp(py, -0.08, 0.08), r, true);
-    if (!this.go(b, dir, d.speed * rage, r) || boss) this.obstacle(b, dir, r);
+    // Wer kaum vorankommt, steht vor einem Hindernis. Ein winziges Rutschen zur Seite zählt nicht als Weg
+    const x0 = b.x, y0 = b.y;
+    this.go(b, dir, d.speed * rage, r);
+    if (boss || Math.hypot(b.x - x0, b.y - y0) < d.speed * rage * DT * 0.3) this.obstacle(b, dir, r);
   }
   private go(b: Beast, dir: number, speed: number, r: number): boolean { return this.slide(b, Math.cos(dir) * speed * DT, Math.sin(dir) * speed * DT, r, true); }
   /** Was im Weg steht, wird angegriffen. Der Urbär walzt auch Bäume nieder */
@@ -773,7 +851,7 @@ export class Wilds {
   }
 
   // ---------- Entdecken ----------
-  sight(): number { return this.storm > 0 ? SIGHT.storm : this.night ? SIGHT.night : SIGHT.day; }
+  sight(): number { return this.storm > 0 ? SIGHT.storm : this.night ? SIGHT.night + (this.up.torch ? TORCH.sight : 0) : SIGHT.day; }
   private reveal(cx: number, cy: number, r: number): void {
     const s = this.size;
     for (let y = Math.max(0, Math.floor(cy - r)); y <= Math.min(s - 1, cy + r); y++) for (let x = Math.max(0, Math.floor(cx - r)); x <= Math.min(s - 1, cx + r); x++) {
@@ -805,7 +883,7 @@ export class Wilds {
   snapshot() {
     return {
       k: this.tick, day: this.day, clock: r2(this.clock), night: this.night, boss: this.finale, storm: this.storm > 0, over: this.over,
-      stock: GOODS.map((g) => this.stock[g]), embers: this.embers, up: [this.up.blade, this.up.coat, this.up.bow], sight: this.sight(), seen: Math.round((this.seen / (this.size * this.size)) * 100),
+      stock: GOODS.map((g) => this.stock[g]), embers: this.embers, had: GOODS.map((g) => Number(this.had.has(g))), sight: this.sight(), seen: Math.round((this.seen / (this.size * this.size)) * 100),
       pl: this.players.filter((p) => p.on).map((p) => [p.id, r2(p.x), r2(p.y), r2(p.dir), Math.ceil(p.hp), Math.round(p.warm), Math.round(p.food), p.act, Math.ceil(p.down), r2(p.revive / PLAYER.revive)] as const),
       be: this.beasts.filter((b) => b.kind === "dragon" || this.visible(b)).map((b) => [b.id, BEAST_KEYS.indexOf(b.kind), r2(b.x), r2(b.y), r2(b.dir), r2(b.hp / b.max), b.mode === "breath" ? 3 : b.windup > 0 || b.stomp <= -1 ? 1 : b.charge > 0 ? 2 : 0, r2(b.air)] as const),
       st: this.structures.map((s) => [s.id, BUILD_KEYS.indexOf(s.kind), s.x, s.y, r2(s.hp / BUILDS[s.kind].hp), Math.round(s.fuel)] as const),
@@ -822,7 +900,7 @@ export class Wilds {
   hand(p: Player) {
     return {
       hp: Math.ceil(p.hp), warm: Math.round(p.warm), food: Math.round(p.food), down: Math.ceil(p.down), verb: this.verb(p), fire: this.heat(p.x, p.y),
-      stock: GOODS.map((g) => this.stock[g]), embers: this.embers, up: [this.up.blade, this.up.coat, this.up.bow], day: this.day, night: this.night, over: this.over,
+      stock: GOODS.map((g) => this.stock[g]), embers: this.embers, up: UPGRADE_KEYS.map((u) => this.up[u]), known: [...this.known], had: GOODS.map((g) => Number(this.had.has(g))), oven: this.oven(p), day: this.day, night: this.night, over: this.over,
     };
   }
 }

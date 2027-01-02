@@ -12,13 +12,13 @@ const MAX_HP = 3;
 const RESPAWN = 3;
 /** Geschosse: 0 normal, danach Fundstücke. Abpraller gelten auch für den Schützen: Eigentreffer sind möglich */
 export const SHOTS = [
-  { name: "Granate", speed: 5.5, bounces: 2, damage: 1, reload: 0.7, live: 3, blast: 0 },
-  { name: "Flummi", speed: 6.8, bounces: 6, damage: 1, reload: 0.5, live: 5, blast: 0 },
-  { name: "Fächer", speed: 5.8, bounces: 1, damage: 1, reload: 0.9, live: 9, blast: 0 },
-  { name: "Brocken", speed: 4.4, bounces: 1, damage: 2, reload: 1, live: 3, blast: 0 },
-  { name: "Rakete", speed: 6, bounces: 0, damage: 2, reload: 1.1, live: 2, blast: 1.5 },
-  { name: "Lenkrakete", speed: 4.3, bounces: 0, damage: 1, reload: 1.3, live: 2, blast: 1.1 },
-  { name: "Mine", speed: 0, bounces: 0, damage: 2, reload: 0.8, live: 3, blast: 1.5 },
+  { name: "Granate", speed: 5.5, bounces: 2, damage: 1, reload: 1.1, live: 3, blast: 0 },
+  { name: "Flummi", speed: 6.8, bounces: 6, damage: 1, reload: 0.8, live: 5, blast: 0 },
+  { name: "Fächer", speed: 5.8, bounces: 1, damage: 1, reload: 1.4, live: 9, blast: 0 },
+  { name: "Brocken", speed: 4.4, bounces: 1, damage: 2, reload: 1.5, live: 3, blast: 0 },
+  { name: "Rakete", speed: 6, bounces: 0, damage: 2, reload: 1.6, live: 2, blast: 1.5 },
+  { name: "Lenkrakete", speed: 4.3, bounces: 0, damage: 1, reload: 1.8, live: 2, blast: 1.1 },
+  { name: "Mine", speed: 0, bounces: 0, damage: 2, reload: 1.2, live: 3, blast: 1.5 },
 ];
 export const HOMING = 5, MINE = 6;
 /** Fundstücke: erst die Munition wie in SHOTS, dann 7 Schild, 8 Turbo, 9 Reparatur */

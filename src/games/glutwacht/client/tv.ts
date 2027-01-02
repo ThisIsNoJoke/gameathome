@@ -1,4 +1,5 @@
 // client/tv.ts — der gemeinsame Bildschirm: 3D-Wildnis, entdeckte Karte, Vorrat und alle Mitspieler
+import { Playback } from "../../../kit/playback";
 import { BEASTS, BEAST_KEYS, BUILD_KEYS, COLORS, DAY, GOOD_NAMES, GOODS, MOODS, NIGHT, SITE_KEYS, SIZES, TICK_RATE } from "../defs";
 import type { Ev } from "../engine";
 import type { LobbyMsg, StateMsg, WorldMsg } from "../host";
@@ -6,7 +7,7 @@ import { generateMap } from "../map";
 import { loadAssets } from "./assets";
 import * as audio from "./audio";
 import { $, connect, esc, FLAME, GOOD_ICONS, HEART, shareUrl, WARM } from "./net";
-import { weakScreen } from "./lite";
+import { tablet, weakScreen } from "./lite";
 import { Scene } from "./scene";
 
 type Mover = { x: number; y: number; dir: number; phase: number; walk: number; act: number; since: number; flash: number; seen: number };
@@ -23,10 +24,10 @@ export function startTv(pid: string): void {
     <section id="lobby"></section><div id="load"><p>Die Wildnis wird geladen …</p><div><i></i></div></div>`;
   // Bild: "auto" sucht selbst, "flott" und "schoen" sind fest. ?bild=flott geht auch in der Adresse.
   const recall = (k: string) => { try { return localStorage.getItem(k) ?? ""; } catch { return ""; } }, keep = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* privates Fenster */ } };
-  const LOOKS = ["auto", "flott", "schoen"], LOOK_NAMES: Record<string, string> = { auto: "automatisch", flott: "flüssig", schoen: "schön" }, ROWS = [432, 540, 648, 720, 900];
+  const LOOKS = ["auto", "flott", "schoen"], LOOK_NAMES: Record<string, string> = { auto: "automatisch", flott: "flüssig", schoen: "schön" }, PAD = tablet(), ROWS = [432, 540, 648, 720, 900, ...(PAD ? [1080, 1300] : [])];
   let look = [new URLSearchParams(location.search).get("bild") ?? "", recall("glut.bild")].find((v) => LOOKS.includes(v)) ?? "auto";
   const weak = weakScreen() || recall("glut.schwach") === "1", startLite = look === "flott" || (look === "auto" && weak);
-  let row = Math.max(0, ROWS.indexOf(Number(recall("glut.zeilen")) || 720)), roof = ROWS.length - 1;
+  let row = Math.max(0, ROWS.indexOf(Number(recall("glut.zeilen")) || (PAD ? 900 : 720))), roof = ROWS.length - 1;
   const scene = new Scene($<HTMLCanvasElement>("#view"), startLite);
   function quality(q: number): void {
     scene.rows = ROWS[row];
@@ -57,21 +58,26 @@ export function startTv(pid: string): void {
       else slow = frames = 0;
     }
   }
-  let lobby: LobbyMsg | null = null, world: WorldMsg | null = null, a: StateMsg | null = null, b: StateMsg | null = null, at = 0, gap = 50, ready = false, qr = "", url = "";
+  let lobby: LobbyMsg | null = null, world: WorldMsg | null = null, a: StateMsg | null = null, b: StateMsg | null = null, play = new Playback<StateMsg>(1000 / TICK_RATE), got = 0, ready = false, qr = "", url = "";
   let demo = false, vis = new Uint8Array(1), explored = new Uint8Array(1), names: { name: string; color: number }[] = [];
   const people = new Map<number, Mover>(), beasts = new Map<number, Mover>();
+  /** Neuester Stand, auch wenn er noch nicht gezeigt wird */
+  let last: StateMsg | null = null;
+  /** Was sich tat, während die Modelle noch luden */
+  let early: { tiles: number[]; gone: number[] } = { tiles: [], gone: [] };
   let marks: { x: number; y: number; r: number; t: number; dur: number }[] = [], flyby: { x: number; y: number; t: number } | null = null;
 
   const send = connect({ pid, watch: "1" }, (m) => {
-    if (m.t === "lobby") { lobby = m; if (!m.running) { world = a = b = null; if (ready && !demo) showDemo(); } show(); }
-    else if (m.t === "world") { world = m; a = b = null; if (ready) loadWorld(); show(); }
+    if (m.t === "lobby") { lobby = m; if (!m.running) { world = null; restart(); if (ready && !demo) showDemo(); } show(); }
+    else if (m.t === "world") { world = m; restart(); if (ready) loadWorld(); show(); }
     else if (m.t === "s") {
       const now = performance.now();
-      if (b) gap = gap * 0.9 + Math.min(200, now - at) * 0.1;
-      a = b ?? m; b = m; at = now;
-      take(m);
+      last = m; play.push(m.k, m, now);
+      if (m.over || m.k - got >= 3) { got = m.k; send({ t: "got", k: got }); }
+      if (play.waiting > 40) play.advance(now, take); // lädt noch oder im Hintergrund: Die Schlange darf nicht wachsen
     }
-  });
+  }, () => !!lobby?.running && !!world && !last?.over);
+  function restart(): void { a = b = last = null; got = 0; play = new Playback<StateMsg>(1000 / TICK_RATE); early = { tiles: [], gone: [] }; }
   void shareUrl("/join").then((u) => { url = u; const c = (window as any).qrcode(0, "M"); c.addData(u); c.make(); qr = c.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); show(); });
 
   void loadAssets("/g/glutwacht/world/", true, 4, (f) => { $("#load i").style.width = f * 100 + "%"; }).then((x) => {
@@ -103,6 +109,9 @@ export function startTv(pid: string): void {
     $("#news").innerHTML = "";
     scene.target.set(w.sites[0].x, 0, w.sites[0].y);
     chart.reset(w);
+    for (const i of early.tiles) explored[i] = 1;
+    for (const id of early.gone) scene.removeNode(id);
+    chart.touch(early.tiles, early.gone);
   }
 
   // ---------- Aufstellung und Ergebnis ----------
@@ -114,16 +123,16 @@ export function startTv(pid: string): void {
     if (!l) return;
     names = l.people;
     if (over && b?.result) {
-      const best = (k: "wood" | "food" | "stone" | "kills" | "saves") => Math.max(1, ...b!.result!.map((r) => r[k]));
+      const best = (k: "wood" | "food" | "stone" | "ideas" | "kills" | "saves") => Math.max(1, ...b!.result!.map((r) => r[k]));
       const cell = (v: number, k: Parameters<typeof best>[0]) => `<td class="${v === best(k) ? "top" : ""}">${v}</td>`;
       $("#lobby").innerHTML = `<div class="end"><h1>${over === "won" ? "Die Wildnis gehört euch" : "Die letzte Glut ist erloschen"}</h1>
         <p>${over === "won" ? "Urbär und Drache sind besiegt, alle Leuchtfeuer brennen." : "Beim nächsten Mal: mehr Holz ans Feuer und eng zusammenbleiben."} Tag ${b.day}, ${Math.round(b.k / TICK_RATE / 60)} Minuten, ${b.seen} % der Karte entdeckt.</p>
-        <table><tr><th></th><th>Holz</th><th>Nahrung</th><th>Stein</th><th>Tiere besiegt</th><th>Aufgeholfen</th></tr>${b.result.map((r) => `<tr><th><i style="background:${COLORS[r.color]}"></i>${esc(r.name)}</th>${cell(r.wood, "wood")}${cell(r.food, "food")}${cell(r.stone, "stone")}${cell(r.kills, "kills")}${cell(r.saves, "saves")}</tr>`).join("")}</table>
+        <table><tr><th></th><th>Holz</th><th>Nahrung</th><th>Stein</th><th>Ideen</th><th>Tiere besiegt</th><th>Aufgeholfen</th></tr>${b.result.map((r) => `<tr><th><i style="background:${COLORS[r.color]}"></i>${esc(r.name)}</th>${cell(r.wood, "wood")}${cell(r.food, "food")}${cell(r.stone, "stone")}${cell(r.ideas, "ideas")}${cell(r.kills, "kills")}${cell(r.saves, "saves")}</tr>`).join("")}</table>
         <p class="soft">${esc(l.people.find((p) => p.on)?.name ?? "Jemand")} kann am Handy gleich neu starten.</p></div>`;
       return;
     }
     if (l.running) return;
-    $("#lobby").innerHTML = `<div class="intro"><h1>Glutwacht</h1><p class="lead">Findet die Leuchtfeuer, haltet die Glut am Leben und trotzt gemeinsam der Wildnis.</p>
+    $("#lobby").innerHTML = `<div class="intro"><h1>Glutwacht</h1><p class="lead">Findet die Leuchtfeuer, tüftelt aus Holz, Stein und Lehm bessere Werkzeuge und trotzt gemeinsam der Wildnis.</p>
       <ul class="folk">${l.people.map((p) => `<li class="${p.on ? "" : "off"}" style="--c:${COLORS[p.color]}"><i></i>${esc(p.name)}</li>`).join("")}${l.people.length < 8 ? `<li class="free">${l.people.length ? "Noch Platz für mehr" : "Noch niemand da"}</li>` : ""}</ul>
       <p class="soft">${l.people.length ? `Karte ${SIZES[l.size].label.split(",")[0].toLowerCase()}, Winter ${MOODS[l.mood].label.toLowerCase()}. ${esc(l.people.find((p) => p.on)?.name ?? "Jemand")} startet am Handy.` : "Scannt den Code mit dem Handy, um mitzuspielen."}</p></div>
       <aside>${qr}<small>${esc(url.replace(/^https?:\/\//, ""))}</small></aside>
@@ -143,7 +152,9 @@ export function startTv(pid: string): void {
   // ---------- Neuer Stand ----------
   const wasOver = { v: "" };
   function take(m: StateMsg): void {
-    if (!world || !ready) return;
+    b = m;
+    if (!world) return;
+    if (!ready) { early.tiles.push(...m.tiles); early.gone.push(...m.gone); return; }
     for (const i of m.tiles) explored[i] = 1;
     for (const id of m.gone) scene.removeNode(id);
     if (m.tiles.length || m.gone.length) chart.touch(m.tiles, m.gone);
@@ -174,6 +185,9 @@ export function startTv(pid: string): void {
       case "pick": scene.burst(x, y, 4, [0.35, 0.5, 0.25], 0.6); break;
       case "mine": scene.burst(x, y, 7, [0.62, 0.66, 0.72], 0.9); break;
       case "gone": scene.burst(x, y, e === 0 ? 22 : 10, [0.93, 0.96, 1], 1.5, 1); break;
+      case "dig": scene.burst(x, y, 7, [0.62, 0.34, 0.2], 0.8); break;
+      case "idea": float("Neue Idee!", x, y, "gut"); scene.burst(x, y, 30, [1, 0.9, 0.5], 1.4, 1.6); break;
+      case "heal": scene.burst(x, y, 12, [0.5, 0.95, 0.55], 1, 0.8); break;
       case "hit": scene.burst(x, y, 7, [0.85, 0.2, 0.15], 0.9, 0.6); flash(beasts, () => true); break;
       case "kill": scene.burst(x, y, 16, [0.9, 0.93, 1], 1.3, 0.4); break;
       case "hurt": flash(people, (i) => i === e); scene.burst(x, y, 6, [0.9, 0.25, 0.18], 0.9, 0.9); break;
@@ -202,7 +216,7 @@ export function startTv(pid: string): void {
   const parts: Record<string, string> = {};
   const set = (q: string, html: string) => { if (parts[q] !== html) { parts[q] = html; $(q).innerHTML = html; } };
   function hud(m: StateMsg): void {
-    set("#hud .stock", m.stock.map((n, i) => `<span title="${GOOD_NAMES[GOODS[i]]}">${GOOD_ICONS[i]}<b>${n}</b></span>`).join("") + `<span class="ember" title="Glut">${FLAME}<b>${m.embers}</b></span>`);
+    set("#hud .stock", m.stock.map((n, i) => (i < 3 || m.had[i] ? `<span title="${GOOD_NAMES[GOODS[i]]}">${GOOD_ICONS[i]}<b>${n}</b></span>` : "")).join("") + `<span class="ember" title="Glut">${FLAME}<b>${m.embers}</b></span>`);
     const done = m.si.filter((s, i) => world!.sites[i].kind === 1 && s[0]).length, all = world!.sites.filter((s) => s.kind === 1).length;
     set("#hud .time b", m.boss ? "Die letzte Nacht" : `Tag ${m.day}${m.storm ? ", Schneesturm" : m.night ? ", Nacht" : m.clock > DAY - 20 ? ", es dämmert" : ""}`);
     set("#hud .time p", m.boss ? m.boss > 1 ? "Besiegt den Frostdrachen" : "Besiegt den Urbären" : `Leuchtfeuer ${done} von ${all}`);
@@ -224,7 +238,7 @@ export function startTv(pid: string): void {
     const base = document.createElement("canvas"), bg = base.getContext("2d")!, view = $<HTMLCanvasElement>(".map canvas"), g = view.getContext("2d")!;
     let size = 0, terrain = "", kinds = new Map<number, number>(), img: ImageData;
     const paint = (i: number) => {
-      const t = kinds.get(i), n = ((i * 2654435761) >>> 0) % 14, c = !explored[i] ? [30, 41, 46, 255] : t === 0 ? [62 + n, 92 + n, 80 + n, 255] : t === 1 ? [176, 84, 74, 255] : t === 2 ? [116, 124, 134, 255] : terrain[i] === "1" ? [138 + n, 188 + n, 212, 255] : [214 + n, 221 + n, 222 + n, 255];
+      const t = kinds.get(i), n = ((i * 2654435761) >>> 0) % 14, c = !explored[i] ? [30, 41, 46, 255] : t === 0 ? [62 + n, 92 + n, 80 + n, 255] : t === 1 ? [176, 84, 74, 255] : t === 2 ? [116, 124, 134, 255] : t === 3 ? [170, 96, 60, 255] : terrain[i] === "1" ? [138 + n, 188 + n, 212, 255] : [214 + n, 221 + n, 222 + n, 255];
       img.data.set(c, i * 4);
     };
     return {
@@ -260,7 +274,7 @@ export function startTv(pid: string): void {
           } else if (kind === "hut") { const p = at(s.x, s.y), r = 2.6 * u; g.beginPath(); g.moveTo(p.x - r, p.y + r); g.lineTo(p.x - r, p.y - r * 0.2); g.lineTo(p.x, p.y - r * 1.3); g.lineTo(p.x + r, p.y - r * 0.2); g.lineTo(p.x + r, p.y + r); g.closePath(); g.fillStyle = done ? "#ffb066" : "#8a5a31"; g.fill(); g.lineWidth = 0.9 * u; g.strokeStyle = "#10191c"; g.stroke(); }
           else dot(s.x, s.y, 1.4, "#d9a94a");
         });
-        for (const [, kind, x, y, , fuel] of m.st) if (BUILD_KEYS[kind] === "fire") dot(x, y, 1.6, fuel ? "#ff8a3d" : "#5b5552");
+        for (const [, kind, x, y, , fuel] of m.st) if (BUILD_KEYS[kind] === "fire" || BUILD_KEYS[kind] === "oven") dot(x, y, 1.6, fuel ? "#ff8a3d" : "#5b5552");
         for (const [id, , , , , , , , down] of m.pl) { const q = people.get(id); if (q) dot(q.x, q.y, 2.3, down ? "#5b5552" : COLORS[names[id]?.color ?? 0], "#ffffff"); }
       },
     };
@@ -292,12 +306,15 @@ export function startTv(pid: string): void {
 
   function loop(now: number): void {
     requestAnimationFrame(loop);
+    if (now - before < 11) return; // 120-Hz-Schirme: 60 Bilder reichen und halten das Gerät kühl
     const real = Math.max(0, (now - before) / 1000), dt = Math.min(0.1, real), sec = now / 1000;
     before = now;
     if (innerWidth !== width || innerHeight !== height) { width = innerWidth; height = innerHeight; scene.resize(); }
     pace(real);
     scene.beginFrame();
-    if (demo) drawDemo(dt, sec); else if (world && a && b) draw(dt, now, sec);
+    const t = world && !demo ? play.advance(performance.now(), take) : null;
+    a = play.a?.s ?? null;
+    if (demo) drawDemo(dt, sec); else if (t !== null && world && a && b) draw(dt, now, sec, t);
     scene.render(dt);
     if (world && b && !demo) labels(b);
   }
@@ -315,8 +332,8 @@ export function startTv(pid: string): void {
   }
   const generateDemoCenter = { x: SIZES.klein.tiles / 2, y: SIZES.klein.tiles / 2 };
 
-  function draw(dt: number, now: number, sec: number): void {
-    const A = a!, B = b!, t = Math.min(1.1, (now - at) / Math.max(20, gap)), w = world!;
+  function draw(dt: number, now: number, sec: number, t: number): void {
+    const A = a!, B = b!, w = world!;
     // Tageszeit
     const dark = B.boss ? 1 : B.night ? 1 - smooth((B.clock - (DAY + NIGHT - 9)) / 9) * 0.6 : Math.max(smooth((B.clock - (DAY - 16)) / 16), 0.4 * (1 - smooth(B.clock / 9)) * (B.day > 1 ? 1 : 0));
     const dusk = B.boss ? 0 : Math.max(0, 1 - Math.abs(B.clock - (DAY - 9)) / 14, B.day > 1 ? 1 - B.clock / 14 : 0);
@@ -387,8 +404,16 @@ export function startTv(pid: string): void {
         if (!inSight(x, y)) continue;
         scene.thing("fire", x, y, x);
         if (s) { flames(x, y, 0.25, s, dt); close = Math.max(close, s); if (fuel < 25) scene.bar(x, 1.5, y, 0.9, fuel / 25, 2); }
+      } else if (kind === "oven") {
+        const s = fuel > 0 ? 0.6 + Math.min(1, fuel / 90) * 0.4 : 0;
+        lights.push({ x: x + 0.9, z: y + 0.9, y: 0.9, power: s * 0.8 });
+        if (!inSight(x, y)) continue;
+        scene.thing("oven", x, y, 0, 1.3);
+        if (s) { flames(x + 0.53, y + 0.53, 0.32, 0.34, dt); close = Math.max(close, s * 0.8); if (Math.random() < dt * 4) scene.smoke(x - 0.2, scene.height(x, y) + 1.75, y - 0.26, true); if (fuel < 25) scene.bar(x, 2.2, y, 0.9, fuel / 25, 2); }
+        if (hp < 1) scene.bar(x, 2.5, y, 1, hp, 0);
       } else if (inSight(x, y)) {
         if (kind === "tower") scene.model("tower", x, y, 0);
+        else if (kind === "spikes" || kind === "mud") scene.thing(kind, x, y, 0);
         else {
           scene.model("w1_post", x, y, 0, 0.72);
           const i = Math.floor(x), j = Math.floor(y);
@@ -408,6 +433,7 @@ export function startTv(pid: string): void {
       else if (kind === "hut") { scene.model(i % 2 ? "a1_house" : "a1_house2", s.x, s.y, 0, 1.15); if (done && Math.random() < dt * 2) scene.smoke(s.x, scene.height(s.x, s.y) + 1.9, s.y); }
       else scene.thing(done ? "chestOpen" : "chest", s.x, s.y, Math.PI / 4 + (i % 3) * 0.3);
     });
+    scene.clay();
     scene.fires(lights);
     audio.ambience(0.12 + dark * 0.12 + storm * 0.7, close * 0.8);
     if (now - chartAt > (scene.lite ? 400 : 120)) { chartAt = now; chart.draw(B, sec); }

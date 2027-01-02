@@ -3,9 +3,9 @@ export const TICK_RATE = 20;
 export const MAX_PLAYERS = 8;
 export const COLORS = ["#ff5a3c", "#2f9bff", "#ffd02e", "#3ecf6a", "#b36bff", "#ff8ad1", "#23d3c8", "#f4efe4"];
 
-export type Good = "wood" | "food" | "stone" | "fur";
-export const GOODS: readonly Good[] = ["wood", "food", "stone", "fur"];
-export const GOOD_NAMES: Record<Good, string> = { wood: "Holz", food: "Nahrung", stone: "Stein", fur: "Fell" };
+export type Good = "wood" | "food" | "stone" | "fur" | "clay" | "ore" | "iron";
+export const GOODS: readonly Good[] = ["wood", "food", "stone", "fur", "clay", "ore", "iron"];
+export const GOOD_NAMES: Record<Good, string> = { wood: "Holz", food: "Nahrung", stone: "Stein", fur: "Fell", clay: "Lehm", ore: "Erz", iron: "Eisen" };
 export type Stock = Record<Good, number>;
 export type Cost = Partial<Stock>;
 
@@ -38,11 +38,12 @@ export const PLAYER = {
 /** Weiter dürfen sich zwei Mitspieler nicht voneinander entfernen: halbe Breite und Höhe des Bildes in Kacheln */
 export const LEASH = { u: 12, v: 8 };
 
-export const NODE = { tree: 0, bush: 1, mine: 2 } as const;
+export const NODE = { tree: 0, bush: 1, mine: 2, clay: 3 } as const;
 export const NODES = [
   { good: "wood" as Good, amount: 4, verb: "Holz hacken" },
   { good: "food" as Good, amount: 4, verb: "Beeren pflücken" },
   { good: "stone" as Good, amount: 6, verb: "Stein brechen" },
+  { good: "clay" as Good, amount: 5, verb: "Lehm graben" },
 ];
 
 export type BeastKind = "hare" | "deer" | "wolf" | "boar" | "bear" | "boss" | "dragon";
@@ -66,24 +67,64 @@ export const DRAGON = {
   /** Frost kühlt aus und drückt getroffene Feuer */ chill: 28, douse: 18,
 };
 
-export type Build = "fire" | "wall" | "tower";
-export const BUILDS: Record<Build, { name: string; text: string; cost: Cost; hp: number }> = {
+export type Build = "fire" | "wall" | "tower" | "spikes" | "mud" | "oven";
+/** pass: Mitspieler können hindurch, Tiere nicht. Steht auch auf Eis */
+export const BUILDS: Record<Build, { name: string; text: string; cost: Cost; hp: number; pass?: boolean }> = {
   fire: { name: "Lagerfeuer", text: "Wärmt und heilt. Braucht Holz.", cost: { wood: 5 }, hp: 60 },
-  wall: { name: "Palisade", text: "Hält Tiere auf, ihr könnt durch.", cost: { wood: 2 }, hp: 110 },
-  tower: { name: "Wachturm", text: "Schießt von selbst auf Raubtiere.", cost: { wood: 12, stone: 8 }, hp: 260 },
+  wall: { name: "Palisade", text: "Hält Tiere auf, ihr könnt durch.", cost: { wood: 2 }, hp: 110, pass: true },
+  tower: { name: "Wachturm", text: "Schießt von selbst auf Raubtiere.", cost: { stone: 10, clay: 4 }, hp: 260 },
+  spikes: { name: "Stachelbarrikade", text: "Hält auf und verletzt, wer dagegen anrennt.", cost: { wood: 4, stone: 2 }, hp: 90, pass: true },
+  mud: { name: "Lehmwall", text: "Hält dreimal so viel aus wie eine Palisade.", cost: { wood: 3, clay: 3 }, hp: 330, pass: true },
+  oven: { name: "Ofen", text: "Wärmt weit, spart Holz, gart Essen und schmilzt Erz zu Eisen.", cost: { wood: 6, stone: 8, clay: 6 }, hp: 320 },
 };
 export const BUILD_KEYS = Object.keys(BUILDS) as Build[];
 export const FIRE = { start: 70, max: 160, perWood: 28, warm: 4.3, heat: 11, heal: 3.2 };
+/** burn: Verbrauch gegenüber dem Lagerfeuer, auch im Sturm. meal: so viel sättigt Gegartes. smelt: Sekunden je Eisen */
+export const OVEN = { warm: 6.5, burn: 0.5, meal: 42, smelt: 1 };
 export const TOWER = { range: 9, damage: 11, every: 1.1 };
+/** Schaden am Tier bei jedem Biss in die Stacheln und beim Hineinrennen */
+export const SPIKES = { bite: 13, charge: 34 };
 
-export type Upgrade = "blade" | "coat" | "bow";
-/** Gilt für die ganze Gruppe, eine Stufe nach der anderen, nur an einem Feuer */
-export const UPGRADES: Record<Upgrade, { name: string; text: string; costs: Cost[] }> = {
-  blade: { name: "Klingen", text: "Alle schlagen härter zu.", costs: [{ stone: 6, wood: 4 }, { stone: 12, fur: 3 }, { stone: 20, fur: 6 }] },
-  coat: { name: "Pelzmäntel", text: "Alle frieren langsamer.", costs: [{ fur: 7 }, { fur: 16 }] },
-  bow: { name: "Bögen", text: "Alle können schießen.", costs: [{ wood: 10, fur: 2 }, { wood: 14, stone: 10 }] },
+export type Upgrade = "blade" | "coat" | "bow" | "axe" | "pick" | "torch";
+/** Gilt für die ganze Gruppe, eine Stufe nach der anderen, nur an einem Feuer. Was Eisen braucht, entsteht nur am Ofen */
+export const UPGRADES: Record<Upgrade, { name: string; text: string; cost: Cost }[]> = {
+  blade: [
+    { name: "Steinklingen", text: "Alle schlagen härter zu.", cost: { stone: 4, fur: 1 } },
+    { name: "Eisenklingen", text: "Alle schlagen viel härter zu.", cost: { iron: 3, wood: 6 } },
+    { name: "Geschliffene Klingen", text: "Die schärfsten Klingen der Wildnis.", cost: { iron: 4, stone: 10 } },
+  ],
+  coat: [
+    { name: "Pelzmäntel", text: "Alle frieren langsamer.", cost: { fur: 7 } },
+    { name: "Beschlagene Mäntel", text: "Noch wärmer, und Bisse tun weniger weh.", cost: { fur: 8, iron: 2 } },
+  ],
+  bow: [
+    { name: "Bögen", text: "Alle können schießen.", cost: { wood: 10, fur: 2 } },
+    { name: "Eisenpfeile", text: "Pfeile treffen viel härter.", cost: { wood: 8, fur: 2, iron: 2 } },
+  ],
+  axe: [{ name: "Steinaxt", text: "Jeder Hieb bringt doppelt Holz.", cost: { wood: 3, stone: 4 } }],
+  pick: [{ name: "Spitzhacke", text: "Doppelt Stein, und im Fels steckt Erz.", cost: { wood: 5, stone: 6, fur: 2 } }],
+  torch: [{ name: "Fackeln", text: "Nachts seht ihr weiter und friert weniger.", cost: { wood: 6, food: 3 } }],
 };
 export const UPGRADE_KEYS = Object.keys(UPGRADES) as Upgrade[];
+export const TORCH = { sight: 1.8, cold: 0.8 };
+/** Anteil des Schadens, der durch beschlagene Mäntel geht */
+export const ARMOR = 0.82;
+
+/** Sofort verbraucht, geht überall */
+export const SALVE = { name: "Heilsalbe", text: "Heilt alle in der Nähe sofort.", cost: { food: 3, clay: 2 } as Cost, heal: 45, radius: 7 };
+
+/** Alles, was man herausfinden kann. Die Zutaten ergeben sich aus den Kosten: Wer genau diese Sorten zusammenlegt, hat die Idee.
+ *  id: Bau, "salve" oder Ausrüstung mit Stufe, z. B. "blade1" */
+export type Recipe = { id: string; name: string; text: string; cost: Cost };
+export const RECIPES: readonly Recipe[] = [
+  ...BUILD_KEYS.map((id) => ({ id: id as string, ...BUILDS[id] })),
+  { id: "salve", ...SALVE },
+  ...UPGRADE_KEYS.flatMap((u) => UPGRADES[u].map((q, i) => ({ id: u + (i + 1), ...q }))),
+];
+/** Das kann jeder von Anfang an */
+export const BASICS: readonly string[] = ["fire", "wall"];
+export const MIX_MAX = 3;
+export const sorts = (c: Cost): Good[] => GOODS.filter((g) => c[g]);
 
 export type SiteKind = "camp" | "beacon" | "hut" | "chest";
 export const SITE_KEYS: readonly SiteKind[] = ["camp", "beacon", "hut", "chest"];

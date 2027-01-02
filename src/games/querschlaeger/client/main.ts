@@ -16,6 +16,18 @@ const TINT: Record<string, string[]> = {
 };
 /** Abpraller in der Zielhilfe je Geschoss; -1 = keine */
 const GUIDE = [2, 2, 1, 1, 0, 0, -1];
+/** Steuerung am Handy, merkt sich jedes Gerät selbst */
+const AIMS = [
+  { id: "ziehen", label: "weit ziehen feuert", hint: "Zielen, weit ziehen feuert" },
+  { id: "loslassen", label: "Loslassen feuert", hint: "Ziehen zielt, loslassen feuert" },
+  { id: "selbst", label: "zielt von selbst", hint: "Tippen oder halten feuert" },
+];
+const aims = {
+  i: (() => { try { return Math.max(0, AIMS.findIndex((a) => a.id === localStorage.getItem("qs-steuerung"))); } catch { return 0; } })(),
+  get now() { return AIMS[this.i]; },
+  show() { const el = document.querySelector("#right span"); if (el) el.textContent = this.now.hint; },
+  next() { this.i = (this.i + 1) % AIMS.length; try { localStorage.setItem("qs-steuerung", this.now.id); } catch { /* privater Modus */ } this.show(); },
+};
 const disc = (g: G, x: number, y: number, r: number, c: string) => { g.fillStyle = c; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
 const box = (g: G, x: number, y: number, w: number, h: number, r: number, c: string) => { g.fillStyle = c; g.beginPath(); g.roundRect(x, y, w, h, r); g.fill(); };
 const hash = (x: number, y: number) => { const r = Math.sin(x * 127.1 + y * 311.7) * 43758.5; return r - Math.floor(r); };
@@ -57,15 +69,18 @@ class PanzerView implements View<Snap> {
   private rings: { x: number; y: number; left: number; r: number }[] = [];
   private kick: number[] = [];
   private me = { x: 0, y: 0 }; private aimNow = NaN; private keyAim = NaN; private at = { ox: 0, oy: 0, s: 1 };
+  /** Loslassen feuert: bis wann der Schuss gemeldet wird, und wie weit dieser Daumen schon gezogen hat */
+  private fireTill = 0; private held = false; private pulled = 0; private pull = 0; private now: Snap | null = null;
 
-  start(m: Intro, l: LobbyMsg): void { this.m = m; this.grid = m.g; this.lobby = l; this.ground = this.cover = this.tracks = null; this.bits.list = []; this.smoke.list = []; this.pops = []; this.rings = []; this.last = []; this.kick = []; this.keyAim = NaN; }
+  start(m: Intro, l: LobbyMsg): void { this.m = m; this.grid = m.g; this.lobby = l; this.ground = this.cover = this.tracks = null; this.bits.list = []; this.smoke.list = []; this.pops = []; this.rings = []; this.last = []; this.kick = []; this.keyAim = NaN; this.fireTill = 0; this.held = false; this.now = null; aims.show(); }
   private color(i: number): string { return TEAM[this.lobby.seats[i]?.team ?? 0].color; }
 
   snap(s: Snap, l: LobbyMsg): void {
-    this.lobby = l;
+    this.lobby = l; this.now = s;
     if (s.g) { this.grid = s.g; this.ground = null; }
     for (const e of s.ev) {
       const [k, n, m] = e as [string, number, number], p = s.p[n];
+      if ((k === "shot" || k === "mine") && n === l.you) this.fireTill = 0;
       if (k === "shot") { this.kick[n] = 1; const x = p[0] + Math.cos(p[3]) * 0.75, y = p[1] + Math.sin(p[3]) * 0.75; this.bits.burst(x, y, 6, 4, ["#fff2b0", "#ffb52e"], 0.14, 0.2); this.smoke.burst(x, y, 3, 1, ["rgba(230,230,225,.7)"], 0.3, 0.5); sound("noise", m === 3 ? 900 : 1600, 120, m === 3 ? 0.3 : 0.16, 0.22); sound("triangle", m === 1 ? 420 : 200, 60, 0.12, 0.25); }
       else if (k === "mine") sound("square", 160, 90, 0.12, 0.12);
       else if (k === "boom") {
@@ -124,6 +139,15 @@ class PanzerView implements View<Snap> {
     if (p[6]) { g.strokeStyle = "#9fdcff"; g.lineWidth = 0.06; g.globalAlpha = 0.65 + 0.25 * Math.sin(this.clock * 6); g.beginPath(); g.arc(x, y, 0.66, 0, 7); g.stroke(); g.globalAlpha = 1; }
   }
 
+  /** Patrone: Messinghülse mit Rand, Kupferspitze und einem Ring in Teamfarbe. Spitze zeigt nach rechts */
+  private round(g: G, c: string): void {
+    g.fillStyle = "#191b1e"; g.beginPath(); g.roundRect(-0.33, -0.16, 0.42, 0.32, 0.04); g.fill(); g.beginPath(); g.moveTo(0.05, -0.16); g.quadraticCurveTo(0.32, -0.13, 0.42, 0); g.quadraticCurveTo(0.32, 0.13, 0.05, 0.16); g.fill();
+    g.fillStyle = "#8f6a22"; g.fillRect(-0.29, -0.125, 0.05, 0.25);
+    g.fillStyle = "#d9a93f"; g.fillRect(-0.22, -0.11, 0.28, 0.22); g.fillStyle = "#f8e09a"; g.fillRect(-0.22, -0.075, 0.28, 0.05);
+    g.fillStyle = c; g.fillRect(-0.05, -0.11, 0.09, 0.22);
+    g.fillStyle = "#b8683a"; g.beginPath(); g.moveTo(0.07, -0.11); g.quadraticCurveTo(0.27, -0.09, 0.36, 0); g.quadraticCurveTo(0.27, 0.09, 0.07, 0.11); g.fill();
+    g.fillStyle = "#eaa67c"; g.beginPath(); g.moveTo(0.08, -0.08); g.quadraticCurveTo(0.22, -0.065, 0.28, -0.02); g.lineTo(0.08, -0.03); g.fill();
+  }
   private rocket(g: G, c: string, z: number): void {
     g.save(); g.scale(z, z);
     g.fillStyle = "#191b1e"; g.beginPath(); g.moveTo(-0.24, -0.17); g.lineTo(-0.06, -0.07); g.lineTo(-0.06, 0.07); g.lineTo(-0.24, 0.17); g.fill();
@@ -196,6 +220,13 @@ class PanzerView implements View<Snap> {
         g.restore();
         continue;
       }
+      if (q[3] === 0) {
+        // Nur ein dünner Luftzug, keine Leuchtspur
+        const u = q[5], dx = Math.cos(u), dy = Math.sin(u);
+        g.strokeStyle = "#fff"; g.globalAlpha = 0.28; g.lineWidth = 0.05; g.lineCap = "round"; g.beginPath(); g.moveTo(x - dx * 0.4, y - dy * 0.4); g.lineTo(x - dx * 0.8, y - dy * 0.8); g.stroke(); g.globalAlpha = 1;
+        g.save(); g.translate(x, y); g.rotate(u); this.round(g, c); g.restore();
+        continue;
+      }
       if (o) { g.strokeStyle = c; g.globalAlpha = 0.45; g.lineWidth = r * 1.5; g.lineCap = "round"; g.beginPath(); g.moveTo(x - (q[1] - o[1]) * 1.6, y - (q[2] - o[2]) * 1.6); g.lineTo(x, y); g.stroke(); g.globalAlpha = 1; }
       disc(g, x, y, r + 0.05, "#191b1e"); disc(g, x, y, r, c); disc(g, x, y, r * 0.5, "#fff");
     }
@@ -224,9 +255,40 @@ class PanzerView implements View<Snap> {
     else if (you && !you[4] && !b.over) tag(g, you[14] ? "Du bist raus" : `Zurück in ${Math.max(1, Math.ceil(you[13]))}`, mid, cy, big * 0.6, "#fff", FONT);
   }
 
+  /** Richtung zum nächsten Gegner, den man sieht und ohne Abpraller trifft */
+  private nearest(): number {
+    const p = this.now?.p, l = this.lobby, team = l?.seats[l.you]?.team;
+    if (!p) return NaN;
+    const wall = (u: number, v: number) => { const c = this.grid[Math.floor(v) * this.m.w + Math.floor(u)] ?? "#"; return c === "#" || c === "x"; };
+    let best = Infinity, to = NaN;
+    p.forEach((o, i) => {
+      const dx = o[0] - this.me.x, dy = o[1] - this.me.y, d = Math.hypot(dx, dy), n = Math.ceil(d / 0.2);
+      if (i === l.you || !o[4] || o[5] || o[8] || l.seats[i]?.team === team || d >= best) return;
+      for (let k = 1; k < n; k++) if (wall(this.me.x + (dx * k) / n, this.me.y + (dy * k) / n)) return;
+      best = d; to = Math.atan2(dy, dx);
+    });
+    return to;
+  }
+  /** Die beiden anderen Steuerungen. Rückgabe: gefeuert? Die Richtung steht danach in keyAim */
+  private thumb(c: Ctl): boolean {
+    const now = performance.now(), drive = () => { if (Math.hypot(c.x, c.y) > 0.3) this.keyAim = Math.atan2(c.y, c.x); };
+    if (aims.now.id === "selbst") { const to = this.nearest(); if (Number.isNaN(to)) drive(); else this.keyAim = to; return c.aiming || c.a; }
+    if (c.aiming) {
+      if (!this.held) { this.held = true; this.pulled = 0; }
+      this.pull = Math.hypot(c.ax, c.ay); this.pulled = Math.max(this.pulled, this.pull);
+      if (this.pull > 0.3) this.keyAim = Math.atan2(c.ay, c.ax);
+    } else if (this.held) {
+      // Zurück zur Mitte bricht ab, ein kurzer Tipp feuert geradeaus. Lädt das Rohr noch, wartet der Schuss kurz
+      this.held = false;
+      if (this.pulled <= 0.3 || this.pull > 0.3) this.fireTill = now + 700;
+    } else if (now > this.fireTill) drive();
+    return now < this.fireTill || c.a;
+  }
+
   input(c: Ctl): object {
     let ax = c.ax, ay = c.ay, fire = Math.hypot(c.ax, c.ay) > 0.62;
-    if (!c.aiming && c.mouse) { ax = (c.mouse.x - this.at.ox) / this.at.s - this.me.x; ay = (c.mouse.y - this.at.oy) / this.at.s - this.me.y; const l = Math.hypot(ax, ay) || 1; ax /= l; ay /= l; fire = c.mouse.down || c.a; }
+    if (aims.i && !c.mouse) { fire = this.thumb(c); ax = ay = 0; if (!Number.isNaN(this.keyAim)) { ax = Math.cos(this.keyAim); ay = Math.sin(this.keyAim); } }
+    else if (!c.aiming && c.mouse) { ax = (c.mouse.x - this.at.ox) / this.at.s - this.me.x; ay = (c.mouse.y - this.at.oy) / this.at.s - this.me.y; const l = Math.hypot(ax, ay) || 1; ax /= l; ay /= l; fire = c.mouse.down || c.a; }
     else if (!c.aiming) { // nur Tastatur oder nur linker Daumen: Rohr folgt der Fahrtrichtung
       if (Math.hypot(c.x, c.y) > 0.3) this.keyAim = Math.atan2(c.y, c.x);
       if (!Number.isNaN(this.keyAim)) { ax = Math.cos(this.keyAim); ay = Math.sin(this.keyAim); }
@@ -248,8 +310,10 @@ class PanzerView implements View<Snap> {
 const previews = new Map<string, HTMLCanvasElement>();
 runGame<Snap>({
   id: "querschlaeger", title: "Querschläger", right: "stick", view: new PanzerView(),
+  option: { label: () => `Steuerung: ${aims.now.label}`, next: () => aims.next() },
   how: [
     "Links fahren, rechts zielen. Ziehst du rechts weit nach außen, feuert der Panzer.",
+    "Im Menü gibt es zwei andere Steuerungen: <b>Loslassen feuert</b> oder <b>zielt von selbst</b>.",
     "Am PC: WASD fährt, die Maus zielt, Klick feuert.",
     "Granaten prallen zweimal ab und treffen <b>auch dich selbst</b>. Die weißen Punkte zeigen die Bahn.",
     "Ein Panzer hält drei Treffer aus. Holz zerbricht, über Wasser kann man schießen, Gebüsch versteckt dich, solange du nicht feuerst.",

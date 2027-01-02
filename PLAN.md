@@ -53,6 +53,12 @@ Sobald es spielbar ist, `ready: true` in `src/games/turbo-kartel/server.ts` setz
 - [x] 3D-Bild am Fernseher, Handys als Controller, Wiederverbinden, Tests mit simulierten Partien
 - [ ] Probespiel mit echten Handys und Fernseher, danach Balancing in `src/games/glutwacht/defs.ts`
 
+## Nashornalarm und Alte Mauern
+
+- [x] Gemeinsamer Baukasten für Burgbau-Spiele: Karte, Wegsuche, Bauen, Türme, Computerspieler, 3D-Bild, Oberfläche (`src/kit/burg/`)
+- [x] Beide Spiele gemeinsam gegen den Computer, je drei Karten, drei Stärken, drei Längen, Regie am Fernseher, Tests mit ganzen Partien
+- [ ] Probespiel auf echten Handys: Bildrate und Bedienung prüfen, danach Balancing in den beiden `defs.ts` (bisher nur mit Computerspielern abgestimmt)
+
 ## Kistenkracher und Querschläger
 
 - [x] Spielregeln, Computergegner in drei Stärken, Touch-Steuerung, Ton, Tests

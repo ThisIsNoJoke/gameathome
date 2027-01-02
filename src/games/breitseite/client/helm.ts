@@ -34,9 +34,10 @@ export class Helm {
     this.orders.push({ q, at: now, x, y });
     if (this.orders.length > 60) this.orders.shift();
   }
-  /** Neuester Stand, gleich bei Ankunft. towers: Zustand der Türme */
-  server(n: number, all: HeroView[], you: number, towers: number[], now: number): void {
+  /** Neuester Stand, gleich bei Ankunft. towers, ice: Zustand der Türme und Eisschollen */
+  server(n: number, all: HeroView[], you: number, towers: number[], now: number, ice: number[] = [], tide = 0, eddies: number[][] = []): void {
     const was = this.p?.on ? this.reckon(now) : null, p = all[you];
+    this.sea.solid = ice.map(Boolean); this.sea.tide = tide; this.sea.eddies = eddies.map(([, x, y, r]) => ({ x, y, r }));
     if (!p) { this.p = null; return; }
     if (p.q !== this.ack) {
       this.ack = p.q;
@@ -62,6 +63,7 @@ export class Helm {
       while (k + 1 < this.orders.length && this.orders[k + 1].at <= t + 1) k++;
       const o = this.orders[k];
       steer(h, p.hl, topSpeed(p.hl, bonus, !!p.ac, !!p.sw, this.sea.muddy(h)), o?.x ?? 0, o?.y ?? 0, ms / 1000);
+      this.sea.drift(h, ms / 1000);
       for (const q of this.others) nudge(h, q, 0);
       this.sea.clear(h, (i) => this.towers[i] > 0);
       left -= ms; t += ms;

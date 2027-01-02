@@ -4,8 +4,16 @@ import { connect, drawGames, el, gameUrl, pawn, publicBase, randomId, showReveal
 const given = new URLSearchParams(location.search).get("p");
 // Der QR-Code ist für alle gleich, hier wird daraus der persönliche Link
 const pid = /^[a-zA-Z0-9_-]{8,24}$/.test(given ?? "") ? given : store.get("partyPid") ?? randomId();
-if (!given) store.set("partyPid", pid);
+/** Vom Home-Bildschirm des iPhones geöffnet: eigener, anfangs leerer Speicher. Dort gehört der Link dem, der ihn gespeichert hat. */
+const installed = navigator.standalone === true;
+if (!given || (installed && !store.get("partyPid"))) store.set("partyPid", pid);
 history.replaceState(null, "", `/join?p=${pid}`);
+
+// Vollbild gibt es auf dem iPhone nur so, siehe party.js
+if (/iPhone|iPod/.test(navigator.userAgent) && !installed) {
+  document.head.append(Object.assign(document.createElement("link"), { rel: "manifest", href: `/app.webmanifest?p=${pid}` }));
+  el("full").hidden = false;
+}
 
 let name = given && given !== store.get("partyPid") ? "" : store.get("partyName") ?? "";
 let state = null, link = null;
@@ -53,6 +61,7 @@ function start() {
     state = m;
     const me = m.members[m.you];
     name = me.name;
+    if (installed && pid === store.get("partyPid")) store.set("partyName", name);
     if (m.phase === "playing" && (before ? before !== "playing" : arriving)) { location.href = gameUrl(m, { pid, name }); return; }
     el("room").hidden = false;
     el("me").replaceChildren(pawn(me), ` ${me.name}`);
@@ -85,5 +94,5 @@ el("copy").onclick = async () => {
 };
 setInterval(() => { if (state && !(state.phase === "playing" && state.members[state.you].again)) el("status").textContent = text(); }, 250);
 
-if (name || (given && given !== store.get("partyPid"))) start();
+if (name || (given && (installed || given !== store.get("partyPid")))) start();
 else askName();

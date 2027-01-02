@@ -57,7 +57,7 @@ export class Stage {
   }
 
   /** Lädt eine Strecke mit Autos; you < 0: niemand am Steuer */
-  async load(track: Track, seats: { color: number }[], you: number): Promise<void> {
+  async load(track: Track, seats: { color: number; car: number }[], you: number): Promise<void> {
     const job = ++this.job;
     this.kit ??= await loadCar();
     if (job !== this.job) return;
@@ -70,7 +70,7 @@ export class Stage {
       const sun = new THREE.DirectionalLight(new THREE.Color(...light.look.sun), 0.62); sun.position.copy(light.dir).multiplyScalar(100); this.scene.add(sun);
     }
     const light = this.light!; for (const b of this.bodies) b.view.dispose();
-    this.bodies = seats.map((s, i) => { const view = new CarView(this.kit, light, s.color, i + 1, this.level !== "sparsam" && (i === you || RANK[this.level] > 1)); this.scene.add(view.root); return { view, roll: 0, pitch: 0, u: 0, r: 0, ax: 0, lit: 1, y: 0 }; });
+    this.bodies = seats.map((s, i) => { const view = new CarView(this.kit, light, s.car, s.color, i + 1, this.level !== "sparsam" && (i === you || RANK[this.level] > 1), i === you && this.level !== "sparsam"); this.scene.add(view.root); return { view, roll: 0, pitch: 0, u: 0, r: 0, ax: 0, lit: 1, y: 0 }; });
     this.yaw = track.h[0]; this.camY = track.y[0];
     // Alles vorab auf den Grafikchip, damit unterwegs nichts stockt
     this.size(); this.newMirror = true; this.setup(); if (this.post) this.renderer.setRenderTarget(this.post.main); const ready = this.renderer.compileAsync(this.scene, this.cam).catch(() => {}); this.renderer.setRenderTarget(null); await ready; this.warm = 0; this.checks = 0; this.slowFor = 0;

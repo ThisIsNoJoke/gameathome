@@ -128,6 +128,10 @@ export function getTrack(id: string): Track {
   return t;
 }
 
+/** Boxengebäude rechts der Startgeraden: Mitte längs, Abstand der Mitte von der Leitplanke, halbe Länge und Tiefe des Dachs.
+ *  Es ist gerade, darf also nicht in die Zielkurve reichen. */
+export const PIT = { s: 20, off: 14, long: 53, deep: 6.4 };
+
 export const at = (v: number[], t: Track, s: number): number => { const f = (((s / t.step) % t.n) + t.n) % t.n, i = Math.floor(f) % t.n; return lerp(v[i], v[(i + 1) % t.n], f - Math.floor(f)); };
 export const headingAt = (t: Track, s: number): number => { const f = (((s / t.step) % t.n) + t.n) % t.n, i = Math.floor(f) % t.n; return t.h[i] + wrap(t.h[(i + 1) % t.n] - t.h[i]) * (f - Math.floor(f)); };
 export function place(t: Track, s: number, d: number): { x: number; z: number; y: number; h: number } {

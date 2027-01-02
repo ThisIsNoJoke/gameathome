@@ -5,6 +5,9 @@ import { Playback } from "./playback";
 import type { LobbyMsg } from "./rooms";
 import css from "./client.css" with { type: "text" };
 
+/** Am iPhone gibt es kein Vollbild, dort zeigt party.js stattdessen eine Anleitung */
+const howFull = () => (window as { howFull?: () => void }).howFull;
+
 export const COLOR = ["#ff5a3c", "#2f9bff", "#ffd02e", "#3ecf6a", "#b36bff", "#ff8ad1", "#23d3c8", "#f4efe4"];
 export const TEAM = [{ name: "Team Rost", color: "#ff8a2b" }, { name: "Team Kobalt", color: "#3d9bff" }, { name: "Team Limette", color: "#b6e83a" }, { name: "Team Beere", color: "#f07be6" }];
 const LEVELS = ["", "leicht", "mittel", "schwer"];
@@ -158,7 +161,13 @@ export function runGame<S extends { over: boolean }>(setup: Setup<S>): void {
       ${l.boss && !me ? `<button data-do="kick" data-i="${i}" aria-label="${esc(s.name)} entfernen">×</button>` : ""}</li>`;
   }
   let qr = "";
+  const slider = (o: LobbyMsg["options"][number], now: string): string => { const i = Math.max(0, o.values.findIndex((v) => v.v === now)); return `<label class="slide"><output>${esc(o.values[i].label)}</output><input type="range" data-slide="${o.key}" min="0" max="${o.values.length - 1}" value="${i}" aria-label="${esc(o.label)}" aria-valuetext="${esc(o.values[i].label)}"></label>`; };
+  // Beim Ziehen nur die Beschriftung ändern, gesendet wird beim Loslassen. Solange gezogen wird, bleibt die Aufstellung stehen
+  let sliding = false;
+  ui.addEventListener("input", (e) => { const el = e.target as HTMLInputElement, o = lobby?.options.find((q) => q.key === el.dataset.slide); if (!o) return; sliding = true; const t = o.values[Number(el.value)].label; el.previousElementSibling!.textContent = t; el.setAttribute("aria-valuetext", t); });
+  ui.addEventListener("change", (e) => { const el = e.target as HTMLInputElement, o = lobby?.options.find((q) => q.key === el.dataset.slide); if (!o) return; sliding = false; send({ t: "set", key: o.key, v: o.values[Number(el.value)].v }); });
   function lobbyView(l: LobbyMsg): void {
+    if (sliding && ui.querySelector("[data-slide]")) return;
     const me = l.seats[l.you], full = l.seats.length >= l.max, boss = l.seats.find((s) => !s.bot && s.on);
     const add = (team: number) => (l.boss && !full ? `<button class="add" data-do="bot+" data-team="${team}">+ Computer</button>` : "");
     const rows = (team: number) => l.seats.map((s, i) => (!l.teams || s.team === team ? seatRow(l, i) : "")).join("");
@@ -171,7 +180,7 @@ export function runGame<S extends { over: boolean }>(setup: Setup<S>): void {
           : `<h2>Mit dabei (${l.seats.length} von ${l.max})</h2><ul>${rows(0)}</ul>${add(0)}`}
           ${me ? `<p class="hint">Tipp auf deinen Farbpunkt für eine andere Farbe.</p>` : watch ? "" : `<p class="hint">Alle Plätze sind belegt. Du schaust zu.</p>`}
         </div>
-        <div class="opts">${l.options.map((o) => `<fieldset${l.boss ? "" : " disabled"}><legend>${esc(o.label)}</legend><div class="pick${setup.preview?.(o.key, o.values[0].v) ? " maps" : ""}">${o.values.map((v) => `<button data-do="set" data-key="${o.key}" data-v="${v.v}" aria-pressed="${l.settings[o.key] === v.v}"><span class="pre"></span>${esc(v.label)}</button>`).join("")}</div></fieldset>`).join("")}</div>
+        <div class="opts">${l.options.map((o) => `<fieldset${l.boss ? "" : " disabled"}><legend>${esc(o.label)}</legend><div class="pick${setup.preview?.(o.key, o.values[0].v) ? " maps" : ""}">${o.slider ? slider(o, l.settings[o.key]) : o.values.map((v) => `<button data-do="set" data-key="${o.key}" data-v="${v.v}" aria-pressed="${l.settings[o.key] === v.v}"><span class="pre"></span>${esc(v.label)}</button>`).join("")}</div></fieldset>`).join("")}</div>
         ${qr && (watch || l.boss) ? `<div class="qr">${qr}<p>Scannen zum Mitspielen</p></div>` : ""}
       </div>
       <footer>${l.error ? `<p class="err">${esc(l.error)}</p>` : ""}${l.boss ? `<button class="go" data-do="start">Los geht's</button>` : `<p>${boss ? `${esc(boss.name)} startet die Partie.` : "Wartet auf Mitspieler."}</p>`}
@@ -198,7 +207,7 @@ export function runGame<S extends { over: boolean }>(setup: Setup<S>): void {
     menu.innerHTML = `<h2>Menü</h2><button data-do="mute">Ton ${muted ? "einschalten" : "ausschalten"}</button>
       <button data-do="meter">Netz-Anzeige ${meter.on ? "ausblenden" : "einblenden"}</button>
       ${setup.option ? `<button data-do="option">${esc(setup.option.label())}</button>` : ""}
-      ${document.fullscreenEnabled ? `<button data-do="full">Vollbild</button>` : ""}
+      ${document.fullscreenEnabled || howFull() ? `<button data-do="full">Vollbild</button>` : ""}
       ${lobby?.boss ? `<button data-do="lobby">Partie abbrechen</button>` : ""}<a href="/">Spiel verlassen</a><button data-do="close" class="go">Weiterspielen</button>`;
     menu.showModal();
   }
@@ -212,7 +221,7 @@ export function runGame<S extends { over: boolean }>(setup: Setup<S>): void {
     if (d.do === "mute") { muted = !muted; store.set("kit-mute", muted ? "1" : "0"); return openMenu2(); }
     if (d.do === "option") { setup.option?.next(); return openMenu2(); }
     if (d.do === "meter") { meter.on = !meter.on; store.set("kit-meter", meter.on ? "1" : "0"); $("#meter").hidden = !meter.on; return menu.close(); }
-    if (d.do === "full") { void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}); return menu.close(); }
+    if (d.do === "full") { if (howFull()) { menu.close(); return howFull()!(); } void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}); return menu.close(); }
     if (d.do === "close") return menu.close();
     if (d.do === "lobby") menu.close();
     if (d.do === "set") return send({ t: "set", key: d.key, v: d.v });
@@ -263,7 +272,7 @@ export function runGame<S extends { over: boolean }>(setup: Setup<S>): void {
   window.addEventListener("pointerup", (e) => { if (e.pointerType === "mouse" && ctl.mouse) ctl.mouse.down = false; });
   window.addEventListener("contextmenu", (e) => { if (lobby?.running) e.preventDefault(); });
   // iPhone zoomt sonst bei doppeltem Tippen
-  document.addEventListener("touchmove", (e) => { if (lobby?.running && !menu.open) e.preventDefault(); }, { passive: false });
+  document.addEventListener("touchmove", (e) => { if (lobby?.running && !menu.open && !(e.target as Element).closest?.(".card")) e.preventDefault(); }, { passive: false });
   document.addEventListener("dblclick", (e) => e.preventDefault());
 
   /** Etwas kürzer als ein Takt von 50 ms: Öfter bringt nichts und belegt nur den Funk, den sich alle teilen */

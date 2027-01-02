@@ -1,5 +1,6 @@
 // src/games/asphaltfieber/client/main.ts — Verbindung, Aufstellung, Steuerung und Anzeigen. Das Bild zeichnet stage.ts (Handy) oder tv.ts (Fernseher).
 import { esc } from "../../../kit/client";
+import { CARS, carIndex } from "../cars";
 import type { LobbyMsg } from "../../../kit/rooms";
 import { assist } from "../bots";
 import { type Car, gear, type Input } from "../physics";
@@ -29,6 +30,7 @@ const PREFS = {
   hilfe: { label: "Fahrhilfe", values: ["viel", "etwas", "keine"], std: "etwas", hint: "Viel: das Auto lenkt und bremst mit. Etwas: es hält die Spur und bremst, wenn du zu schnell bist." },
   gas: { label: "Gas", values: ["automatisch", "selbst"], std: "automatisch", hint: "" },
   lenkung: { label: "Lenkung", values: ["ruhig", "normal", "direkt"], std: "normal", hint: "" },
+  seite: { label: "Lenken", values: ["links", "rechts"], std: "links", hint: "Auf welcher Seite der Daumen lenkt. Bremse und Gas liegen gegenüber." },
   kamera: { label: "Kamera", values: [...CAMS] as string[], std: "Verfolger", hint: "" },
   grafik: { label: "Grafik", values: ["sparsam", "mittel", "hoch", "ultra"], std: strong ? "ultra" : "hoch", hint: "Wird es zu langsam, rechnet das Spiel von selbst mit weniger Bildpunkten. Eine selbst gewählte Stufe bleibt." },
 };
@@ -51,26 +53,41 @@ if (watch) tv = new Tv(canvas, $("#tower"), $("#feed"));
 else try { stage = new Stage(canvas, pref("grafik") as Level); } catch { broken = "Dieser Browser kann kein WebGL. Bitte Chrome oder Safari in aktueller Fassung nutzen."; }
 
 let ws: WebSocket | null = null, lobby: LobbyMsg | null = null, intro: Intro | null = null, drive: Drive | null = null, snap: Snap | null = null, joinUrl = "", ended = false, loading = false, scene = "", shown: Drive | null = null;
+/** got: letzter angekommener Takt, quiet: Sekunden ohne Nachricht */
+let got = 0, told = 0, quiet = 0;
 const feed = new Feed(), send = (m: object) => { if (ws?.readyState === 1) ws.send(JSON.stringify(m)); };
+
+/** Eigenes Auto, bleibt auf diesem Gerät gemerkt */
+const myCar = () => Math.max(0, carIndex(store.get("auto-modell")));
 
 // ---------- Verbindung ----------
 function connect(): void {
+  quiet = 0;
   ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/asphaltfieber?${new URLSearchParams({ pid, name, ...(watch ? { watch: "1" } : {}) })}`);
-  ws.onopen = () => { $("#net").hidden = true; };
+  ws.onopen = () => { $("#net").hidden = true; if (!watch) send({ t: "car", v: CARS[myCar()].id }); };
   ws.onmessage = (e) => {
-    const m = JSON.parse(e.data as string);
+    const m = JSON.parse(e.data as string); quiet = 0;
     if (m.t === "lobby") { lobby = m as LobbyMsg; if (!lobby.running) { feed.reset(); drive = null; snap = null; intro = null; tv?.stop(); } prepare(); show(); }
-    else if (m.t === "start") { intro = m as Intro; feed.reset(); snap = null; ended = false; say(""); tv?.start(intro); if (stage) { drive = new Drive(getTrack(intro.track), lobby!.you, intro.seats.length, send); lastHud = ""; miniPath = null; } prepare(); show(); }
-    else { const s = feed.take(m); if (!s) return; snap = s; tv?.snap(snap); if (drive) { drive.snap(snap); events(snap); } if (snap.over !== ended) { ended = snap.over; setTimeout(show, 1800); } }
+    else if (m.t === "start") { intro = m as Intro; feed.reset(); got = told = 0; snap = null; ended = false; say(""); tv?.start(intro); if (stage) { drive = new Drive(getTrack(intro.track), lobby!.you, intro.seats.length, (x) => send({ ...x, got })); lastHud = ""; miniPath = null; } prepare(); show(); }
+    else { const s = feed.take(m); if (!s) return; snap = s; got = m.n;
+      // Bestätigen, damit der Server für langsame Geräte Stände auslässt, statt sie zu stauen. Wer fährt, bestätigt mit jeder Eingabe
+      if ((watch || !drive || drive.you < 0) && (m.t === "s" || got - told >= 3)) { told = got; send({ t: "got", got }); }
+      tv?.snap(snap); if (drive) { drive.snap(snap); events(snap); } if (snap.over !== ended) { ended = snap.over; setTimeout(show, 1800); } }
   };
   ws.onclose = () => { $("#net").hidden = false; setTimeout(connect, 1000); };
 }
+/** Im WLAN kann eine Verbindung tot sein, ohne dass der Browser es merkt: Das Bild bliebe stehen. Im Rennen kommt immer etwas, sonst neu verbinden */
+setInterval(() => {
+  if (!ws || !lobby?.running || document.hidden) { quiet = 0; return; }
+  if (++quiet < 5) return;
+  const old = ws; old.onopen = old.onmessage = old.onclose = null; old.close(); $("#net").hidden = false; connect();
+}, 1000);
 /** Strecke und Autos laden. In der Aufstellung steht das eigene Auto schon auf der gewählten Strecke */
 function prepare(): void {
   const l = lobby; if (!l) return;
   if (tv) { if (!l.running) tv.show(l.settings.track); return; }
   if (!stage) return;
-  const track = intro?.track ?? l.settings.track, cars = intro ? intro.seats : [{ color: l.seats[l.you]?.color ?? 0 }], you = intro ? l.you : 0, key = `${track}|${cars.map((c) => c.color)}|${you}|${stage.level}|${!!intro}`;
+  const track = intro?.track ?? l.settings.track, cars = intro ? intro.seats : [{ color: l.seats[l.you]?.color ?? 0, car: myCar() }], you = intro ? l.you : 0, key = `${track}|${cars.map((c) => `${c.color}.${c.car}`)}|${you}|${stage.level}|${!!intro}`;
   if (key === scene) { shown = intro ? drive : shown; return; }
   scene = key; loading = true; busy();
   const d = intro ? drive! : new Drive(getTrack(track), 0, 1, () => {});
@@ -101,9 +118,10 @@ function lobbyView(l: LobbyMsg): void {
   const me = l.seats[l.you], old = ui.querySelector(".scroll"), top = old?.scrollTop ?? 0, open = [...ui.querySelectorAll("details")].map((d) => d.open);
   ui.innerHTML = `${me ? `<div class="mine"><button class="chip" data-do="color" style="--c:${PAINT[me.color].a}" aria-label="Andere Farbe">↻</button><span style="text-shadow:0 1px 4px #000">${PAINT[me.color].name}</span></div>` : ""}<section class="lobby"><div class="scroll"><header><h1>Asphaltfieber</h1></header>
     ${broken ? `<p>${broken}</p>` : ""}${l.options.map((o) => `<fieldset${l.boss ? "" : " disabled"}><legend>${esc(o.label)}</legend><div class="pick">${o.values.map((v) => `<button data-do="set" data-key="${o.key}" data-v="${v.v}" aria-pressed="${l.settings[o.key] === v.v}">${esc(v.label)}</button>`).join("")}</div>${o.key === "track" ? `<small>${esc(t.text)}, ${(getTrack(t.id).length / 1000).toFixed(1).replace(".", ",")} km</small>` : ""}</fieldset>`).join("")}
+    ${me ? `<fieldset><legend>Dein Auto</legend><div class="pick">${CARS.map((c, i) => `<button data-do="car" data-v="${c.id}" aria-pressed="${i === myCar()}">${c.name}</button>`).join("")}</div><small>${CARS[myCar()].text}. Alle Autos fahren gleich schnell.</small></fieldset>` : ""}
     <div><h2>Am Start: ${l.seats.length} von ${l.max}</h2></div><ul class="seats">${l.seats.map((s, i) => `<li class="${i === l.you ? "me" : ""} ${s.on ? "" : "off"}">${chip(s.color)}<span class="who">${esc(s.name)}</span>${s.bot ? (l.boss ? `<button data-do="bot" data-i="${i}" aria-label="Stärke ändern">${LEVELS[s.bot]}</button>` : `<small>${LEVELS[s.bot]}</small>`) : ""}${l.boss && i !== l.you ? `<button data-do="kick" data-i="${i}" aria-label="${esc(s.name)} entfernen">×</button>` : ""}</li>`).join("")}</ul>${l.boss && l.seats.length < l.max ? `<button class="add" data-do="bot+">+ Computerfahrer</button>` : ""}
     <details><summary>Meine Einstellungen</summary>${prefs()}</details>
-    <details><summary>So wird gefahren</summary><ul><li>Handy quer halten. Linker Daumen: antippen und zur Seite ziehen lenkt.</li><li>Rechter Daumen: Bremse. Gas gibt das Auto von selbst, das lässt sich umstellen.</li><li>Vor der Kurve bremsen, nicht darin. Außen anfahren, innen treffen, außen raus.</li><li>Dicht hinter einem anderen Auto zieht dich der Windschatten.</li><li>Am Computer: Pfeiltasten oder WASD, C wechselt die Kamera, R setzt zurück.</li></ul></details>
+    <details><summary>So wird gefahren</summary><ul><li>Handy quer halten. ${pref("seite") === "rechts" ? "Rechter" : "Linker"} Daumen: antippen und zur Seite ziehen lenkt.</li><li>${pref("seite") === "rechts" ? "Linker" : "Rechter"} Daumen: Bremse. Die Seiten lassen sich tauschen. Gas gibt das Auto von selbst, das lässt sich umstellen.</li><li>Vor der Kurve bremsen, nicht darin. Außen anfahren, innen treffen, außen raus.</li><li>Dicht hinter einem anderen Auto zieht dich der Windschatten.</li><li>Am Computer: Pfeiltasten oder WASD, C wechselt die Kamera, R setzt zurück.</li></ul></details>
     <small>Automodell „Car Concept“ von Eric Chadwick und Unity Fan, CC BY 4.0, verändert.</small></div>
     <footer>${l.boss ? `<button class="go" data-do="start">Rennen starten</button>` : `<p>${me ? (boss ? `${esc(boss.name)} startet das Rennen.` : "Wartet auf Mitspieler.") : "Alle Plätze sind belegt. Du schaust zu."}</p>`}</footer></section>`;
   ui.querySelectorAll("details").forEach((d, i) => { d.open = !!open[i]; }); ui.querySelector(".scroll")!.scrollTop = top;
@@ -111,7 +129,7 @@ function lobbyView(l: LobbyMsg): void {
 function show(): void {
   const l = lobby; if (!l) return;
   const racing = l.running && !(snap?.over && ended); document.body.classList.toggle("ended", l.running && !racing); if (tv) tv.ended = l.running && !racing; const driving = racing && l.you >= 0 && !watch;
-  hud.hidden = !racing || watch; $("#pads").hidden = $("#ctl").hidden = !driving; $("#menuBtn").hidden = !l.running || watch; document.body.classList.toggle("manual", pref("gas") === "selbst"); $("#gas").hidden = pref("gas") !== "selbst";
+  hud.hidden = !racing || watch; $("#pads").hidden = $("#ctl").hidden = !driving; $("#menuBtn").hidden = !l.running || watch; document.body.classList.toggle("manual", pref("gas") === "selbst"); document.body.classList.toggle("swap", pref("seite") === "rechts"); $("#gas").hidden = pref("gas") !== "selbst";
   if (!l.running) { sound.quiet(); say(""); $("#lights").hidden = $("#backBtn").hidden = true; return lobbyView(l); }
   if (racing || !snap || !intro) { ui.innerHTML = l.you < 0 && !watch ? `<p class="spect">Du schaust zu und fährst beim nächsten Rennen mit.</p>` : broken && !watch ? `<p class="spect">${broken}</p>` : ""; return; }
   const o = snap.c.map((c, i) => ({ c, i })).sort((a, b) => a.c[14] - b.c[14]), mine = o.findIndex((x) => x.i === l.you), first = intro.seats[o[0].i].name, best = Math.min(...o.map((x) => x.c[16] || 1e9));
@@ -119,8 +137,10 @@ function show(): void {
     <p class="soft">${mine >= 0 && snap.c[l.you][16] ? `Deine beste Runde: ${fmt(snap.c[l.you][16])}. ` : ""}Schnellste Runde: ${best < 1e9 ? `${fmt(best)} (${esc(intro.seats[o.find((x) => x.c[16] === best)!.i].name)})` : "keine"}</p>
     ${l.boss ? `<div class="btns"><button class="go" data-do="again">Noch ein Rennen</button><button data-do="lobby">Strecke wechseln</button></div>` : `<p class="soft">Gleich geht es weiter.</p>`}</section>`;
 }
+/** Am iPhone gibt es kein Vollbild, dort zeigt party.js stattdessen eine Anleitung */
+const howFull = () => (window as { howFull?: () => void }).howFull;
 function openMenu(): void {
-  menu.innerHTML = `<h2>Menü</h2>${prefs()}<div class="btns"><button data-do="mute">Ton ${sound.on ? "ausschalten" : "einschalten"}</button>${document.fullscreenEnabled ? `<button data-do="full">Vollbild</button>` : ""}${lobby?.boss ? `<button data-do="lobby">Rennen abbrechen</button>` : ""}<a href="/" style="align-self:center">Spiel verlassen</a></div><small>${stage ? `${Math.round(stage.fps)} Bilder pro Sekunde, ${stage.renderer.domElement.width} × ${stage.renderer.domElement.height} Bildpunkte, Stufe ${stage.level}<br>${esc(stage.gpu)}${stage.note ? `<br>${esc(stage.note)}` : ""}` : ""}</small><button data-do="close" class="go">Weiterfahren</button>`;
+  menu.innerHTML = `<h2>Menü</h2>${prefs()}<div class="btns"><button data-do="mute">Ton ${sound.on ? "ausschalten" : "einschalten"}</button>${document.fullscreenEnabled || howFull() ? `<button data-do="full">Vollbild</button>` : ""}${lobby?.boss ? `<button data-do="lobby">Rennen abbrechen</button>` : ""}<a href="/" style="align-self:center">Spiel verlassen</a></div><small>${stage ? `${Math.round(stage.fps)} Bilder pro Sekunde, ${stage.renderer.domElement.width} × ${stage.renderer.domElement.height} Bildpunkte, Stufe ${stage.level}<br>${esc(stage.gpu)}${stage.note ? `<br>${esc(stage.note)}` : ""}` : ""}</small><button data-do="close" class="go">Weiterfahren</button>`;
   if (!menu.open) menu.showModal();
 }
 document.addEventListener("click", (e) => {
@@ -134,10 +154,11 @@ document.addEventListener("click", (e) => {
   switch (d.do) {
     case "join": readName(); return enter();
     case "mute": sound.set(!sound.on); return openMenu();
-    case "full": void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}); return menu.close();
+    case "full": if (howFull()) { menu.close(); return howFull()!(); } void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}); return menu.close();
     case "close": return menu.close();
     case "back": return send({ t: "in", back: true });
     case "set": return send({ t: "set", key: d.key, v: d.v });
+    case "car": store.set("auto-modell", d.v!); send({ t: "car", v: d.v }); prepare(); return show();
     case "start": case "again": full(); break;
     case "lobby": menu.close();
   }
@@ -154,8 +175,8 @@ const ctl = { steer: 0, gas: false, brake: false }, keys = new Set<string>(); le
   el.addEventListener("pointerdown", (e) => { sound.unlock(); full(); if (id >= 0) return; id = e.pointerId; try { el.setPointerCapture(id); } catch { /* schon weg */ } ox = e.clientX; });
   el.addEventListener("pointermove", (e) => { if (e.pointerId !== id) return; const R = clamp(innerWidth * 0.1, 58, 96) * gains[pref("lenkung")]; let x = e.clientX - ox; if (Math.abs(x) > R) { ox += x - Math.sign(x) * R; x = Math.sign(x) * R; } const v = x / R; ctl.steer = Math.sign(v) * Math.abs(v) ** 1.35; place(); });
   const up = (e: PointerEvent) => { if (e.pointerId !== id) return; id = -1; ctl.steer = 0; place(); }; el.addEventListener("pointerup", up); el.addEventListener("pointercancel", up);
-  // Rechte Hälfte: bei automatischem Gas ist alles Bremse, sonst außen Gas, innen Bremse. Ein Daumen darf hinüberrollen
-  const on = new Map<number, number>(), read = () => { const manual = pref("gas") === "selbst"; ctl.gas = ctl.brake = false; for (const x of on.values()) if (manual && x > innerWidth - 116 - 8) ctl.gas = true; else ctl.brake = true; $("#gas").classList.toggle("on", ctl.gas); $("#brake").classList.toggle("on", ctl.brake); };
+  // Hälfte gegenüber der Lenkung: bei automatischem Gas ist alles Bremse, sonst außen Gas, innen Bremse. Ein Daumen darf hinüberrollen
+  const on = new Map<number, number>(), read = () => { const manual = pref("gas") === "selbst"; ctl.gas = ctl.brake = false; for (const x of on.values()) if (manual && (pref("seite") === "rechts" ? x < 116 + 8 : x > innerWidth - 116 - 8)) ctl.gas = true; else ctl.brake = true; $("#gas").classList.toggle("on", ctl.gas); $("#brake").classList.toggle("on", ctl.brake); };
   feet.addEventListener("pointerdown", (e) => { sound.unlock(); try { feet.setPointerCapture(e.pointerId); } catch { /* schon weg */ } on.set(e.pointerId, e.clientX); read(); if (ctl.brake) buzz(8); });
   feet.addEventListener("pointermove", (e) => { if (on.has(e.pointerId)) { on.set(e.pointerId, e.clientX); read(); } }); for (const k of ["pointerup", "pointercancel"] as const) feet.addEventListener(k, (e) => { on.delete(e.pointerId); read(); });
 }
