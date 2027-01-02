@@ -5,7 +5,7 @@ import { diff, frame, type Wire } from "./delta";
 
 export type Level = 0 | 1 | 2 | 3;
 export type Seat = { pid: string | null; name: string; color: number; team: number; bot: Level; on: boolean; offAt: number };
-export type Option = { key: string; label: string; values: { v: string; label: string }[]; standard: string };
+export type Option = { key: string; label: string; values: { v: string; label: string }[]; standard: string; /** Schieberegler statt Knöpfe, für viele Werte der Reihe nach */ slider?: boolean };
 export type Settings = Record<string, string>;
 
 export interface Match {

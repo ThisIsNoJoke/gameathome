@@ -47,6 +47,7 @@ legend { padding: 0; margin-bottom: 6px; font-size: 17px; }
 .pick button[aria-pressed=true] { background: var(--accent); color: var(--on-accent); }
 .pick button:disabled { cursor: default; }
 .pick button:disabled[aria-pressed=false] { opacity: .5; }
+.slide { flex: 1; display: grid; gap: 4px; } .slide output { font-weight: 700; } .slide input { width: 100%; height: 40px; margin: 0; accent-color: var(--accent); }
 .pick.maps { display: grid; grid-template-columns: repeat(3, 1fr); }
 .pick.maps button { padding: 5px 5px 7px; font-size: 13px; display: flex; flex-direction: column; align-items: center; justify-content: end; gap: 4px; line-height: 1.1; }
 .pre { width: 100%; }

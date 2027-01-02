@@ -6,7 +6,9 @@ export type Step =
   | { b: string; n: number }
   /** alle dieser Art mindestens auf Stufe to (ab 0) */
   | { up: string; to: number }
-  | { tech: number; to: number };
+  | { tech: number; to: number }
+  /** alle ausgewachsenen dieser Art auf einen Ausbaupfad bringen, reihum */
+  | { path: string; as: string[] };
 
 /** site nennt den besten freien Platz für ein Gebäude, null = keiner (das Ziel wird übersprungen) */
 export function follow(w: World, h: Hero, i: number, steps: readonly Step[], site: (id: string) => [number, number] | null): void {
@@ -23,10 +25,16 @@ export function follow(w: World, h: Hero, i: number, steps: readonly Step[], sit
       return;
     }
     if ("up" in s) {
-      const low = w.own(i, s.up).filter((b) => b.ready && b.lv < s.to && w.def(b).cost[b.lv + 1]).sort((a, b) => a.lv - b.lv || a.id - b.id);
+      const k = w.kind(s.up), low = w.own(i, s.up).filter((b) => b.k === k && b.ready && b.lv < s.to && w.def(b).cost[b.lv + 1]).sort((a, b) => a.lv - b.lv || a.id - b.id);
       if (!low.length) continue;
       if (low.every((b) => b.left > 0)) continue;
       w.upgrade(h, low.find((b) => b.left <= 0)!);
+      return;
+    }
+    if ("path" in s) {
+      const k = w.kind(s.path), low = w.own(i, s.path).filter((b) => b.k === k && b.ready && !w.def(b).cost[b.lv + 1] && b.left <= 0);
+      if (!low.length) continue;
+      w.upgrade(h, low[0], w.kind(s.as[low[0].id % s.as.length]));
       return;
     }
     if (h.tech[s.tech] >= s.to || !w.defs.techs[s.tech].cost[h.tech[s.tech]]) continue;
