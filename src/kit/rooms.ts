@@ -4,7 +4,7 @@ import type { Conn, GameModule, OpenRoom } from "../games/types";
 import { diff, frame, type Wire } from "./delta";
 
 export type Level = 0 | 1 | 2 | 3;
-export type Seat = { pid: string | null; name: string; color: number; team: number; bot: Level; on: boolean; offAt: number };
+export type Seat = { pid: string | null; name: string; color: number; team: number; bot: Level; on: boolean; offAt: number; /** Verbunden, aber nicht dabei: Handy gesperrt oder es antwortet nicht */ away?: boolean };
 export type Option = { key: string; label: string; values: { v: string; label: string }[]; standard: string; /** Schieberegler statt Knöpfe, für viele Werte der Reihe nach */ slider?: boolean };
 export type Settings = Record<string, string>;
 
@@ -56,7 +56,7 @@ export const COLORS = 8;
 type Feed = { base: object; sent: number; got: number; best: number; /** Takte zwischen zwei Ständen, wächst im Stau */ pause: number; missed: unknown[] };
 
 /** 0 = Mensch steuert selbst. Wer länger weg ist, wird vom Computer vertreten */
-export const driver = (s: Seat, now = Date.now()): Level => s.bot || (!s.on && now - s.offAt > BOT_AFTER_MS ? 2 : 0);
+export const driver = (s: Seat, now = Date.now()): Level => s.bot || ((!s.on || s.away) && now - s.offAt > BOT_AFTER_MS ? 2 : 0);
 
 class Room {
   readonly seats: Seat[] = [];
@@ -94,18 +94,18 @@ class Room {
     const name = this.rules.botNames.find((n) => !this.seats.some((s) => s.name === n)) ?? "Computer";
     this.seats.push({ pid: null, name, color: this.free("color", COLORS), team, bot: 2, on: true, offAt: 0 });
   }
-  boss(): Seat | undefined { return this.seats.find((s) => s.pid && s.on) ?? this.seats.find((s) => s.pid); }
+  boss(): Seat | undefined { return this.seats.find((s) => s.pid && s.on && !s.away) ?? this.seats.find((s) => s.pid && s.on) ?? this.seats.find((s) => s.pid); }
 
   join(c: Conn): void {
     this.conns.set(c.pid, c);
     let seat = this.seats.find((s) => s.pid === c.pid);
-    if (seat) { seat.on = true; if (c.name) seat.name = c.name; }
+    if (seat) { seat.on = true; seat.away = false; if (c.name) seat.name = c.name; }
     else if (!c.watch) {
       // Menschen übernehmen den Platz eines Computers, auch mitten in der Partie, und zwar im Team mit weniger Menschen
       const team = this.smallest(this.people());
       seat = this.seats.find((s) => s.bot && s.team === team) ?? this.seats.find((s) => s.bot);
       const name = c.name || `Spieler ${this.people().length + 1}`;
-      if (seat) Object.assign(seat, { pid: c.pid, name, bot: 0, on: true });
+      if (seat) Object.assign(seat, { pid: c.pid, name, bot: 0, on: true, away: false });
       else if (!this.match && this.seats.length < this.rules.maxSeats) this.seats.push({ pid: c.pid, name, color: this.free("color", COLORS), team, bot: 0, on: true, offAt: 0 });
     }
     this.lobby();
@@ -122,13 +122,22 @@ class Room {
     this.lobby();
   }
 
+  /** Antwortet nicht oder Handy gesperrt: Der Computer vertritt, der Platz bleibt */
+  away(c: Conn, on: boolean): void {
+    const s = this.conns.get(c.pid) === c && this.seats.find((q) => q.pid === c.pid);
+    if (!s) return;
+    s.away = on;
+    if (on) s.offAt = Date.now();
+    this.lobby();
+  }
+
   lobby(): void {
     const boss = this.boss();
     for (const c of this.conns.values()) {
       const msg: LobbyMsg = {
         t: "lobby", code: this.code, you: this.seats.findIndex((s) => s.pid === c.pid), boss: !!boss && boss.pid === c.pid, running: !!this.match,
         teams: !!this.rules.teams, sides: this.sides(), max: this.rules.maxSeats, options: this.rules.options, settings: this.settings, error: this.error,
-        seats: this.seats.map(({ name, color, team, bot, on }) => ({ name, color, team, bot, on })),
+        seats: this.seats.map(({ name, color, team, bot, on, away }) => ({ name, color, team, bot, on: on && !away })),
       };
       c.send(JSON.stringify(msg));
     }
@@ -141,6 +150,8 @@ class Room {
     try { m = JSON.parse(typeof raw === "string" ? raw : new TextDecoder().decode(raw)) as Record<string, unknown>; } catch { return; }
     if (!m || typeof m !== "object" || Array.isArray(m)) return;
     if (m.t === "ping") return c.send(JSON.stringify({ t: "pong", at: Number(m.at) || 0 }));
+    // Das Gerät hat den Faden verloren: von vorn, der nächste Stand kommt dann vollständig
+    if (m.t === "sync") { this.fed.delete(c); this.lobby(); if (this.match) c.send(this.opening()); return; }
     const f = this.fed.get(c), got = m.got as number;
     if (f && Number.isInteger(got) && got > 0 && got <= this.n) { f.got = Math.max(f.got, got); f.best = Math.min(f.best, this.n - got); }
     if (m.t === "got") return;
@@ -231,6 +242,7 @@ export function arcade(rules: Rules): GameModule {
       r.join(c);
     },
     message(c, data) { rooms.get(c.room)?.receive(c, data); },
+    away(c, on) { rooms.get(c.room)?.away(c, on); },
     close(c) { rooms.get(c.room)?.leave(c); },
     tick() {
       for (const [code, r] of rooms) {

@@ -6,6 +6,8 @@ import type { LobbyMsg } from "./rooms";
 import css from "./client.css" with { type: "text" };
 
 /** Am iPhone gibt es kein Vollbild, dort zeigt party.js stattdessen eine Anleitung */
+/** public/start/live.js überwacht die Verbindung und sammelt Fehler. Fehlt nur, wenn die Seite ohne Server geöffnet wurde */
+const live = () => (window as { live?: { fail(err: unknown, where?: string): void } }).live;
 const howFull = () => (window as { howFull?: () => void }).howFull;
 
 export const COLOR = ["#ff5a3c", "#2f9bff", "#ffd02e", "#3ecf6a", "#b36bff", "#ff8ad1", "#23d3c8", "#f4efe4"];
@@ -45,7 +47,8 @@ export const buzz = (ms: number | number[]) => { try { navigator.vibrate?.(ms); 
 let audio: AudioContext | null = null, noise: AudioBuffer | null = null, muted = store.get("kit-mute") === "1";
 function unlock(): void {
   if (!audio) { try { audio = new AudioContext(); } catch { return; } }
-  if (audio.state === "suspended") void audio.resume();
+  // Nach einem Anruf meldet das iPhone "interrupted"
+  if (audio.state !== "running") void audio.resume();
 }
 /** Klang mit Tonhöhenverlauf; wave "noise" = Rauschen durch einen Tiefpass */
 export function sound(wave: OscillatorType | "noise", from: number, to: number, seconds: number, volume = 0.2, delay = 0): void {
@@ -82,21 +85,26 @@ export function runGame<S extends { over: boolean }>(setup: Setup<S>): void {
   if (!q.has("pid") && !q.has("partyPid")) store.set("kit-pid", own);
   const pid = watch ? "tv" + random(10, "abcdefghijkmnpqrstuvwxyz") : own;
   let name = (q.get("name") ?? store.get("kit-name") ?? "").slice(0, 14);
-  let ws: WebSocket | null = null, lobby: LobbyMsg | null = null, b: S | null = null, raw: S | null = null, play = new Playback<S>(50), joinUrl = "", ended = false, got = 0;
+  let ws: WebSocket | null = null, lobby: LobbyMsg | null = null, b: S | null = null, raw: S | null = null, play = new Playback<S>(50), joinUrl = "", ended = false, got = 0, freshAt = 0;
   const send = (m: object) => { if (ws?.readyState === 1) ws.send(JSON.stringify(m)); };
 
   // ---------- Verbindung ----------
+  /** Den Faden verloren (Lücke, beschädigter Stand): alles noch einmal von vorn anfordern */
+  function sync(): void { raw = null; freshAt = performance.now(); send({ t: "sync" }); }
+  // Läuft die Partie, kommt ständig etwas. Kommt trotz stehender Verbindung nichts Brauchbares, hilft nur ein neuer Anfang
+  setInterval(() => { if (document.hidden || !lobby?.running || ws?.readyState !== 1) freshAt = performance.now(); else if (performance.now() - freshAt > 3000) sync(); }, 1000);
   function connect(): void {
     ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/${setup.id}?${new URLSearchParams({ pid, name, ...(watch ? { watch: "1" } : {}) })}`);
     ws.binaryType = "arraybuffer";
     ws.onopen = () => { $("#net").hidden = true; };
-    ws.onmessage = (e) => {
+    ws.onmessage = (e) => { try { take(e); } catch (err) { live()?.fail(err, " (Stand)"); if (raw) sync(); } };
+    const take = (e: MessageEvent) => {
       const text = typeof e.data === "string", m = text ? JSON.parse(e.data) : { t: "d", ...unframe(e.data as ArrayBuffer) };
       if (m.t === "lobby") { const was = lobby?.running; lobby = m as LobbyMsg; if (!lobby.running) { b = raw = null; if (was) menu.close(); } show(); }
       else if (m.t === "start") { b = raw = null; got = 0; play = new Playback<S>(m.ms); ended = false; setup.view.start(m, lobby!); show(); }
       else if (m.t === "s" || (m.t === "d" && raw)) {
         const now = performance.now(), s = (raw = m.t === "s" ? (m.s as S) : text ? patch(raw!, m.d) : setup.patch!(raw!, m.d));
-        got = m.n;
+        got = m.n; freshAt = now;
         if (lobby && lobby.you < 0 && got % 3 === 0) send({ t: "got", got }); // wer mitspielt, bestätigt mit jeder Eingabe
         play.push(m.n, s, now); meter.got(now, text ? e.data.length : e.data.byteLength);
         setup.view.fresh?.(m.n, s, now);
@@ -109,7 +117,8 @@ export function runGame<S extends { over: boolean }>(setup: Setup<S>): void {
   /** Der Abspielkopf hat diesen Stand erreicht */
   function reached(s: S, n: number): void {
     b = s;
-    setup.view.snap(s, lobby!, n);
+    // Ein Fehler beim Auswerten darf weder die Schlange noch die Zeichenschleife anhalten
+    try { setup.view.snap(s, lobby!, n); } catch (err) { live()?.fail(err, " (Ereignis)"); }
     if (s.over !== ended) { ended = s.over; setTimeout(show, 1200); }
     if (setup.view.buttons && setup.right === "buttons") label(setup.view.buttons(s));
   }
@@ -248,6 +257,8 @@ export function runGame<S extends { over: boolean }>(setup: Setup<S>): void {
     });
     const end = (e: PointerEvent) => { if (e.pointerId !== id) return; id = -1; el.classList.remove("on"); ring.style.translate = knob.style.translate = ""; set(0, 0, false); };
     el.addEventListener("pointerup", end); el.addEventListener("pointercancel", end);
+    // Nach Sperre oder App-Wechsel fehlt manchmal das Loslassen. Ohne das hier nähme der Stick keinen Daumen mehr an
+    document.addEventListener("visibilitychange", () => { if (document.hidden && id >= 0) end({ pointerId: id } as PointerEvent); });
   }
   stick(left, (x, y) => { ctl.x = x; ctl.y = y; });
   if (setup.right === "stick") { right.className = "stick"; right.innerHTML = "<i></i><b></b><span>Zielen, weit ziehen feuert</span>"; stick(right, (x, y, on) => { ctl.ax = x; ctl.ay = y; ctl.aiming = on; }); }
@@ -304,7 +315,9 @@ export function runGame<S extends { over: boolean }>(setup: Setup<S>): void {
     if (t === null || !play.a || !play.b) return;
     // Hochformat: Spielfeld oben, Daumen unten
     const tall = h > w && !pads.hidden;
-    setup.view.draw(g, { x: 0, y: 0, w, h: tall ? h - Math.min(h * 0.4, 300) : h }, play.a.s, play.b.s, t, dt);
+    try { setup.view.draw(g, { x: 0, y: 0, w, h: tall ? h - Math.min(h * 0.4, 300) : h }, play.a.s, play.b.s, t, dt); }
+    // Mitten im Bild abgebrochen: Größe 0 räumt alle offenen Ausschnitte und Verschiebungen ab, das nächste Bild fängt sauber an
+    catch (err) { canvas.width = 0; live()?.fail(err, " (Zeichnen)"); }
   }
   $("#meter").hidden = !meter.on;
   requestAnimationFrame(loop);

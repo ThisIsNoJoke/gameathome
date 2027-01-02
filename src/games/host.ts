@@ -1,5 +1,6 @@
 // src/games/host.ts — GEMEINSAM (Branch "basis"). Verbindet HTTP und WebSockets mit den Spielen.
 import type { Server, ServerWebSocket } from "bun";
+import { Pulse } from "../pulse";
 import { backHome, handlePartyRequest, page, party, roundOf } from "../party/server";
 import { GAMES } from "./registry";
 import type { Conn, GameModule } from "./types";
@@ -27,7 +28,9 @@ export async function handleGameRequest<T>(req: Request, url: URL, srv: Server<T
   if (path === "/") return file("./public/start/index.html");
   // Mit Code: Links aus der Zeit, als es mehrere Sessions gab
   if (/^\/join(\/[A-Za-z0-9]{4})?\/?$/.test(path)) return file("./public/start/join.html");
-  if (path === "/party.js") return file("./public/start/party.js");
+  if (path === "/party.js" || path === "/live.js") return file(`./public/start${path}`);
+  if (path === "/diag") return new Response(Bun.file("./public/start/diag.html"), { headers: { "Cache-Control": "no-cache" } });
+  if (path === "/api/diag") return Response.json(pulse.status(), { headers: { "Cache-Control": "no-store" } });
   const asset = /^\/start\/([a-z0-9-]+(?:\/[a-z0-9-]+)?\.[a-z0-9]+)$/.exec(path);
   if (asset) return file(`./public/start/${asset[1]}`);
   if (path === "/api/games") {
@@ -64,9 +67,26 @@ function sweep(): void { for (const ws of live) { const d = ws.data as GameSocke
 
 const isGame = (d: unknown): d is GameSocketData => !!d && typeof d === "object" && "game" in d;
 
+/** Wer ist wirklich noch da? Gilt für alle Verbindungen, auch die von Orb Rush (src/server.ts) */
+export const pulse = new Pulse<ServerWebSocket<unknown>>(
+  (ws, on) => { const d = ws.data; if (isGame(d)) guard(d.game, () => d.game.away?.(d.conn!, on)); },
+  Date.now,
+  (e) => console.log(`${new Date(e.at).toLocaleTimeString("de-DE")} ${e.bad ? "!" : " "} ${e.who}: ${e.text}`),
+);
+
 /** Fehler in einem Spiel dürfen weder den Server noch das andere Spiel mitreißen */
 function guard(game: GameModule, fn: () => void): void {
-  try { fn(); } catch (err) { console.error(`[${game.id}]`, err); }
+  try { fn(); } catch (err) { oops(game.id, err); }
+}
+/** Derselbe Fehler käme sonst in jedem Takt und spülte alles andere aus dem Protokoll */
+const known = new Map<string, number>();
+export function oops(where: string, err: unknown): void {
+  const text = `Fehler in ${where}: ${err instanceof Error ? `${err.message} ${/\(?([^\s(]+:\d+:\d+)\)?/.exec(err.stack ?? "")?.[1]?.split("/").pop() ?? ""}` : String(err)}`, n = (known.get(text) ?? 0) + 1;
+  if (known.size > 200) known.clear();
+  known.set(text, n);
+  if (n > 1 && n % 1000) return;
+  console.error(`[${where}]`, err);
+  pulse.note("Server", n > 1 ? `${text} (${n}-mal)` : text, true);
 }
 
 export function openGameSocket(ws: ServerWebSocket<unknown>): boolean {
@@ -77,6 +97,7 @@ export function openGameSocket(ws: ServerWebSocket<unknown>): boolean {
     send: (data) => { if (ws.readyState === 1) ws.send(data); },
   };
   live.add(ws);
+  pulse.open(ws, { game: d.game.id, pid: d.pid, name: d.name, watch: d.watch });
   guard(d.game, () => d.game.open(d.conn!));
   return true;
 }
@@ -97,7 +118,7 @@ export function closeGameSocket(ws: ServerWebSocket<unknown>): boolean {
 }
 
 export function startGames(): void {
-  setInterval(sweep, 1000);
+  setInterval(() => { sweep(); pulse.tick(); }, 1000);
   for (const g of [...GAMES, party]) steady(g.tickMs, () => guard(g, () => g.tick()));
 }
 

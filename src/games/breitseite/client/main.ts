@@ -70,6 +70,8 @@ class SeaView implements View<Snap> {
     document.querySelector("#right")?.classList.add("two");
   }
   private team(i: number): number { return this.lobby.seats[i]?.team ?? 0; }
+  /** Name am Schiff. Wer die Verbindung verloren hat, den vertritt der Computer, und das sollen alle sehen */
+  private called(i: number): string { const s = this.lobby.seats[i]; return s ? (s.on ? s.name : `${s.name} (weg)`) : ""; }
   private color(i: number): string { return TEAM[this.team(i)].color; }
   /** Schaut dieser Turm oder diese Festung nach links? */
   private west(p: { x: number }): boolean { return p.x > this.m.w / 2; }
@@ -349,9 +351,9 @@ class SeaView implements View<Snap> {
       const x = sx(w.x), y = sy(w.y), len = HULLS[p.hl].len, wide = Math.max(34, s * 2), up = s * len * 0.5;
       // Dicht unter dem eigenen Schiff: Schild nach unten, damit es das eigene nicht verdeckt
       const mine = own && i !== l.you ? this.pos.get(l.you)! : null, low = !!mine && w.y > mine.y && Math.hypot(w.x - mine.x, w.y - mine.y) < 4;
-      if (low) { bar(x, y + up + 4, wide, 5, p.hp / p.mx, p.hp < p.mx * 0.35 ? "#ff5a4a" : this.color(i)); tag(g, l.seats[i]?.name ?? "", x, y + up + 19, Math.max(12, Math.min(18, s * 0.6)), shade(this.color(i), 0.5)); return; }
+      if (low) { bar(x, y + up + 4, wide, 5, p.hp / p.mx, p.hp < p.mx * 0.35 ? "#ff5a4a" : this.color(i)); tag(g, this.called(i), x, y + up + 19, Math.max(12, Math.min(18, s * 0.6)), shade(this.color(i), 0.5)); return; }
       bar(x, y - up - 8, wide, 5, p.hp / p.mx, p.hp < p.mx * 0.35 ? "#ff5a4a" : i === l.you ? "#7be06a" : this.color(i));
-      tag(g, i === l.you ? "Du" : l.seats[i]?.name ?? "", x, y - up - 19, Math.max(12, Math.min(18, s * 0.6)), i === l.you ? "#fff" : shade(this.color(i), 0.5));
+      tag(g, i === l.you ? "Du" : this.called(i), x, y - up - 19, Math.max(12, Math.min(18, s * 0.6)), i === l.you ? "#fff" : shade(this.color(i), 0.5));
     });
     if (own && me.on) this.arrow(g, area, b, sx, sy);
     for (const o of this.pops) { o.left -= dt; o.y -= dt * 1.1; g.globalAlpha = Math.max(0, Math.min(1, o.left * 2.5)); tag(g, o.text, sx(o.x), sy(o.y), Math.max(13, s * 0.6) * o.size, o.color); }
@@ -443,7 +445,7 @@ class SeaView implements View<Snap> {
         disc(g, cx + 6 * u, y + 9 * u, 5 * u, COLOR[l.seats[i]?.color ?? 0]);
         const state = live ? HULLS[p.hl].name : out ? "" : `in ${p.bk} s`;
         write(state, end, y + 9 * u, 13, live ? "#a9cdd3" : "#ffb3a3", "right");
-        const used = g.measureText(state).width; write(l.seats[i]?.name ?? "", cx + 17 * u, y + 9 * u, 15, "#eef8f5", "left", end - used - 8 * u - cx - 17 * u);
+        const used = g.measureText(state).width; write(this.called(i), cx + 17 * u, y + 9 * u, 15, "#eef8f5", "left", end - used - 8 * u - cx - 17 * u);
         write(`${p.k}`, end, y + 25 * u, 13, "#ffd977", "right");
         box(g, cx + 17 * u, y + 22 * u, end - 22 * u - cx - 17 * u, 6 * u, 2, "#071d27"); if (live) box(g, cx + 17 * u, y + 22 * u, Math.max(2, (end - 22 * u - cx - 17 * u) * (p.hp / p.mx)), 6 * u, 2, p.hp < p.mx * 0.35 ? "#ff5a4a" : c);
         g.globalAlpha = 1;
@@ -540,6 +542,8 @@ window.addEventListener("pointermove", (e) => {
   if (was) view.zoomBy(spread() / was);
 });
 for (const end of ["pointerup", "pointercancel"] as const) window.addEventListener(end, (e) => fingers.delete(e.pointerId));
+// Nach Sperre oder App-Wechsel fehlt manchmal das Loslassen
+document.addEventListener("visibilitychange", () => fingers.clear());
 const sailing = () => document.body.classList.contains("sailing") && !shop.isOpen && !document.querySelector("dialog[open]");
 window.addEventListener("wheel", (e) => { if (sailing()) view.zoomBy(Math.exp(-Math.max(-60, Math.min(60, e.deltaY)) * 0.003)); }, { passive: true });
 window.addEventListener("keydown", (e) => { if (sailing() && (e.key === "+" || e.key === "-")) view.zoomBy(e.key === "+" ? 1.2 : 1 / 1.2); });

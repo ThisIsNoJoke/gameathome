@@ -39,6 +39,9 @@ public/games/<id>/app.js        gebaut, nie von Hand ändern
 
 - Seite: `/g/<id>/`, WebSocket: `/ws/<id>?pid=...&name=...&watch=1`
 - **Es gibt nur eine Runde am Server.** Den Raum vergibt der Server (`conn.room`), Spiele erzeugen, zeigen und verlinken keine Raumcodes. QR-Codes und Links für Mitspieler zeigen auf `/join`.
+- **Verbindungen überwacht der Server für alle** (`src/pulse.ts`, im Browser `public/start/live.js`): Stumme Leitungen bekommen nach rund 5 s ein normales `onclose`, das Spiel muss sich dann nur neu verbinden. Keine eigenen Wächter bauen. Nachrichten mit `\u0001` am Anfang sind dafür reserviert.
+- `away(conn, on)` im `GameModule` ist freiwillig: Gerät antwortet nicht oder liegt gesperrt da, hier kann der Computer vertreten. `close()` der alten Verbindung kann **nach** `open()` der neuen kommen und darf den Spieler dann nicht entfernen.
+- Fehler im Browser landen von selbst unter `/diag`. Eigenes dazu: `window.live?.note(text)`.
 - `send()` und `message()` können Text oder Binärdaten. Das Nachrichtenformat bestimmt jedes Spiel selbst.
 - Ein Spiel importiert **nie** aus dem Ordner des anderen Spiels. Lieber etwas doppelt haben.
 - `/api/info` liefert die LAN-Adresse des Hosts, `/tv/qrcode.js` erzeugt QR-Codes. Beides darf jeder nutzen.
