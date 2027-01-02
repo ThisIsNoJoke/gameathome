@@ -6,7 +6,7 @@ import UIKit
 /// Bilderpakete als Einmalkäufe über den App Store. Kein eigener Server, kein Konto.
 @MainActor
 final class Store {
-    static let ids = ["fingerfarben.baustelle", "fingerfarben.unterwegs", "fingerfarben.tiere", "fingerfarben.alles"]
+    static let ids = ["fingerfarben.baustelle", "fingerfarben.einsatz", "fingerfarben.flitzer", "fingerfarben.reise", "fingerfarben.tiere", "fingerfarben.bunt", "fingerfarben.alles"]
 
     var changed: () -> Void = {}
     /// Zuletzt bekannter Stand aus einer Datei: So geht die App sofort auf, ohne auf StoreKit zu warten

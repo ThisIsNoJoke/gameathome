@@ -8,6 +8,7 @@ if (!out.success) { console.error(out.logs.join("\n")); process.exit(1); }
 const js = (await out.outputs[0].text()).replaceAll("</script", "<\\/script"), css = await Bun.file(`${here}/../../../public/games/fingerfarben/style.css`).text();
 const DEMO_SHOP = `
   const own = (ids) => { try { localStorage.setItem(KEY + "-owned", JSON.stringify(ids)); } catch {} window.ffOwnedChanged(ids); };
+  let skip = 0; const clock = Date.now; Date.now = () => clock() + skip;
   const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
   async function demo(m) {
     if (m.do === "offers") { await wait(300); return ${JSON.stringify([...PACKS.map((p) => ({ id: p.id, price: "2,99 €" })), { id: ALL, price: "9,99 €" }])}; }
@@ -18,9 +19,10 @@ const DEMO_SHOP = `
   addEventListener("DOMContentLoaded", () => {
     const bar = document.createElement("aside");
     bar.style.cssText = "position:fixed;z-index:20;left:50%;bottom:10px;transform:translateX(-50%);display:flex;gap:6px;align-items:center;background:#22262b;color:#fff;border-radius:99px;padding:6px 8px 6px 16px;font:600 15px system-ui;white-space:nowrap;box-shadow:0 4px 14px #0006";
-    const draw = () => { bar.innerHTML = "<span>Sample</span>" + [["lock", "Lock again"]].map(([k, t]) => '<button data-k="' + k + '" style="min-height:44px;padding:0 14px;border-radius:99px;background:' + "#ffffff22;color:#fff" + '">' + t + "</button>").join(""); };
-    bar.onclick = (e) => { const k = e.target.dataset.k; if (!k) return; window.ffOwned = []; own([]); window.ffShow(); };
+    const draw = () => { bar.innerHTML = "<span>Sample</span>" + [["week", "Next week"], ["lock", "Lock again"]].map(([k, t]) => '<button data-k="' + k + '" style="min-height:44px;padding:0 14px;border-radius:99px;background:' + "#ffffff22;color:#fff" + '">' + t + "</button>").join(""); };
+    bar.onclick = (e) => { const k = e.target.dataset.k; if (!k) return; if (k === "week") skip += 7 * 864e5; else { window.ffOwned = []; own([]); } window.ffShow(); };
     draw(); document.body.append(bar);
+    document.head.insertAdjacentHTML("beforeend", "<style>body:has(.dialog) > aside { display: none !important; }</style>");
   });`;
 // Statt der iPad-App antwortet hier der Browser: speichern im Browserspeicher, teilen übers Teilen-Menü oder als Download
 const bridge = `(() => {

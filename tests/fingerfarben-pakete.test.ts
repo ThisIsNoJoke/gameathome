@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { ALL, closedSheets, FREE_SHEETS, gain, openSheets, PACKS } from "../src/games/fingerfarben/packs";
+import { ALL, closedSheets, FREE_SHEETS, gain, openSheets, PACKS, WEEKLY, weekly } from "../src/games/fingerfarben/packs";
+import { STAGED } from "../src/games/fingerfarben/client/play/list";
 import { SHEETS } from "../src/games/fingerfarben/shared";
 
 test("Jedes Ausmalbild steckt in genau einem Paket, leere Blätter sind immer gratis", () => {
@@ -16,6 +17,16 @@ test("Käufe schalten genau ihr Paket frei, Alles schaltet alles frei", () => {
   expect(openSheets([ALL])).toEqual([...SHEETS]);
   expect(closedSheets([ALL])).toEqual([]);
   expect(openSheets(["unbekannt"])).toHaveLength(free);
+});
+test("Bild der Woche: wechselt montags, war vorher verschlossen und hat eine neue Geschichte", () => {
+  for (const s of WEEKLY) { expect(FREE_SHEETS).not.toContain(s); expect(STAGED.has(s)).toBe(true); }
+  const day = (d: number, h = 12) => new Date(2027, 0, d, h).getTime(); // 4.1.2027 ist ein Montag
+  expect(weekly([], day(4, 0))).toBe(weekly([], day(10, 23)));
+  expect(weekly([], day(3, 23))).not.toBe(weekly([], day(4, 0)));
+  expect(new Set(WEEKLY.map((_, i) => weekly([], day(4 + 7 * i)))).size).toBe(WEEKLY.length);
+  // Was schon gekauft ist, wird übersprungen
+  for (let i = 0; i < 5; i++) expect(openSheets([PACKS[1].id])).not.toContain(weekly([PACKS[1].id], day(4 + 7 * i))!);
+  expect(weekly([ALL])).toBeNull();
 });
 test("Die App kennt dieselben Kennungen", () => {
   const ids = [...PACKS.map((p) => p.id), ALL], dir = "src/games/fingerfarben/ios/";

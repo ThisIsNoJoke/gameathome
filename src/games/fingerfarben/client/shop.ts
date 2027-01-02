@@ -16,8 +16,8 @@ function thumb(id: SheetId): HTMLCanvasElement {
 export const shop: (() => Promise<void>) | null = async () => {
   const packs = SELL === "pakete" ? PACKS : [], more = closedSheets([]);
   const d = dialog(`<h2>${say("Mehr Bilder", "More pictures")}</h2><p>${say("Einmal zahlen, für immer behalten. Kein Abo.", "Pay once, keep them forever. No subscription.")}</p>
-    ${packs.map((p) => `<article data-pack="${p.id}"><div class="thumbs"></div><b>${say(p.name, p.en)}</b><small>${gain(p).length} ${say("Bilder", "pictures")}</small><button data-buy="${p.id}" disabled>…</button></article>`).join("")}
-    <article data-pack="${ALL}"><div class="thumbs"></div><b>${say("Alle Bilder", "All pictures")}</b><small>${say(`${more.length} weitere Bilder zum Ausmalen`, `${more.length} more pictures to paint`)}</small><button data-buy="${ALL}" disabled>…</button></article>
+    <article class="whole" data-pack="${ALL}"><div class="thumbs"></div><b>${say("Alle Bilder", "All pictures")}</b><small>${packs.length ? say(`Alle ${more.length} verschlossenen Bilder, jedes Paket ist dabei`, `All ${more.length} closed pictures, every pack included`) : say(`${more.length} weitere Bilder zum Ausmalen`, `${more.length} more pictures to paint`)}</small><button data-buy="${ALL}" disabled>…</button></article>
+    ${packs.length ? `<h3>${say("Oder ein kleines Paket", "Or a small pack")}</h3><div class="packs">` : ""}${packs.map((p) => `<article data-pack="${p.id}"><div class="thumbs"></div><b>${say(p.name, p.en)}</b><small>${gain(p).length} ${say("Bilder", "pictures")}</small><button data-buy="${p.id}" disabled>…</button></article>`).join("")}${packs.length ? "</div>" : ""}
     <p class="state" role="status"></p>
     <button data-restore>${say("Käufe wiederherstellen", "Restore purchases")}</button><button class="main" data-close>${say("Zurück zum Malen", "Back to painting")}</button>`, 180);
   d.firstElementChild!.classList.add("shop");
@@ -28,7 +28,7 @@ export const shop: (() => Promise<void>) | null = async () => {
   const draw = () => {
     const have = ownedPacks();
     for (const b of d.querySelectorAll<HTMLButtonElement>("[data-buy]")) {
-      const id = b.dataset.buy!, mine = have.includes(id) || have.includes(ALL);
+      const id = b.dataset.buy!, mine = have.includes(id) || !closedSheets(have).length; // auch wer alle Pakete einzeln hat, braucht „Alles“ nicht mehr
       const price = list.find((o) => o.id === id)?.price;
       b.textContent = mine ? say("Gekauft", "Purchased") : price ?? "–";
       b.disabled = mine || !price || working;

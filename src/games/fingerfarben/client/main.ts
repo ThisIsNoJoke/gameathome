@@ -11,7 +11,7 @@ import { outline, Paper } from "./paper";
 import { lines } from "./play/cut";
 import * as native from "./native";
 import { Album, strokesOf, type Art } from "./album";
-import { closedSheets, openSheets } from "../packs";
+import { closedSheets, openSheets, weekly } from "../packs";
 import { adults, counted, gate, guide, note } from "./parents";
 import { PICTURES } from "./pictures";
 import { shop } from "./shop";
@@ -359,10 +359,15 @@ function tease(b: HTMLElement): void {
   // Sachlich, ohne „frag Mama“: Kinder zum Kaufen zu drängen ist verboten, und es wäre auch nicht nett
   sound.speak(say("Dieses Bild ist noch zu. Aufmachen können es nur Erwachsene.", "This picture is still closed. Only grown-ups can open it."), say("de-DE", "en-US"));
 }
+/** Bild der Woche: ein Stern, den auch versteht, wer nicht liest */
+function star(b: HTMLElement, on: boolean): void {
+  b.querySelector(".week")?.remove();
+  if (on) b.insertAdjacentHTML("beforeend", `<em class="week"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.500 2.900 6.100 6.600.900-4.800 4.600 1.200 6.600L12 17.500l-5.900 3.200 1.200-6.600L2.500 9.500l6.600-.900z"/></svg>${say("Bild der Woche", "Picture of the week")}</em>`);
+}
 function pick(): void {
   keep();
   picker.replaceChildren();
-  const rest = native.app && shop && !trash ? closedSheets(native.ownedPacks()) : [];
+  const week = native.app && shop ? weekly(native.ownedPacks()) : null, rest = native.app && shop && !trash ? closedSheets(native.ownedPacks()).filter((s) => s !== week) : [];
 
   const part = (title: string, kind: string) => { const h = document.createElement("h2"), box = document.createElement("div"); h.textContent = title; box.className = kind; picker.append(h, box); return box; };
   const shut = document.createElement("button");
@@ -381,16 +386,20 @@ function pick(): void {
   }
   if (!trash) {
     const grid = part(den ? say("Neues Bild", "New picture") : say("Bild aussuchen", "Choose a picture"), "fresh");
-    for (const id of native.app ? openSheets(native.ownedPacks()) : SHEETS) {
+    // Das Bild der Woche kommt gleich nach dem leeren Blatt
+    const list = native.app ? openSheets(native.ownedPacks()) : [...SHEETS];
+    if (week) list.splice(list.findIndex((s) => !s.startsWith("leer")), 0, week);
+    for (const id of list) {
       if (den && id === "leer-2") continue; // Jedes neue Bild ist ein eigenes, da genügt ein leeres Blatt
       const had = cards.get(id);
-      if (had) { had.querySelector("span")!.textContent = ""; had.removeAttribute("aria-pressed"); grid.append(had); continue; }
+      if (had) { star(had, id === week); had.querySelector("span")!.textContent = ""; had.removeAttribute("aria-pressed"); grid.append(had); continue; }
       const b = document.createElement("button"), c = document.createElement("canvas"), g = c.getContext("2d")!;
       cards.set(id, b);
       b.dataset.sheet = id; b.setAttribute("aria-label", sheetName(id, PICTURES[id].name));
       c.width = W / 4; c.height = H / 4; g.scale(0.25, 0.25); outline(g, id);
       b.append(c, document.createElement("span"));
       if (id === "leer") b.insertAdjacentHTML("beforeend", PLUS);
+      star(b, id === week);
       grid.append(b);
     }
     if (!den) badges();
@@ -706,7 +715,7 @@ if (native.app) {
   native.onOwned(() => {
     if (!picker.hidden) pick();
     // Erstattet, während das Bild offen ist: zurück zu einem freien. Was schon gemalt ist, bleibt dem Kind.
-    if (!openSheets(native.ownedPacks()).includes(paper.sheet) && !album.arts.has(current)) begun("leer");
+    if (!openSheets(native.ownedPacks()).includes(paper.sheet) && paper.sheet !== weekly(native.ownedPacks()) && !album.arts.has(current)) begun("leer");
   });
   for (const kind of ["pointerdown", "pointerup"]) addEventListener(kind, sound.wake, { capture: true });
   document.addEventListener("visibilitychange", () => { if (document.hidden) sound.quiet(); });
