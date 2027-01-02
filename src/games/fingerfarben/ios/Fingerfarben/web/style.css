@@ -161,3 +161,6 @@ nav { transition: opacity .35s .3s; }
 .shop article:last-of-type button { grid-row: 1 / span 2; }
 .shop article button:disabled { background: #cfd8d5; color: #4d5a60; }
 .shop .state:empty { display: none; }
+/* Der Zauber beginnt mit dem Tipp, auch wenn die Bühne noch nicht fertig ist. Läuft in der Grafik weiter, während gerechnet wird. */
+.loading #sheet { animation: stir .34s ease-in-out infinite; will-change: transform; }
+@keyframes stir { 0%, 100% { transform: none; } 25% { transform: rotate(.5deg) scale(1.006); } 75% { transform: rotate(-.5deg) scale(1.01); } }

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { STAGED } from "../src/games/fingerfarben/client/play/list";
+import { spread } from "../src/games/fingerfarben/client/play/spread";
 import { PICTURES } from "../src/games/fingerfarben/client/pictures";
 import { openSheets } from "../src/games/fingerfarben/packs";
 import { Room } from "../src/games/fingerfarben/room";
@@ -49,4 +50,20 @@ test("Der Raum nimmt Wasserfarbe und Fingerfarbe an, Erfundenes nicht", () => {
   const sheet = got.filter((m) => m.t === "sheet").at(-1)! as Extract<ServerMsg, { t: "sheet" }>;
   expect(sheet.strokes.map((s) => s.tex)).toEqual([13, 14]);
   expect(TEXTURES.length).toBe(12);
+});
+
+test("Himmel wird mit dem eigenen Muster zu Ende gemalt, fast leere Blätter bleiben Papier", () => {
+  const w = 800, h = 600, paper = [255, 253, 247], tone = (x: number, y: number) => ((x >> 5) + (y >> 5)) % 2 ? [70, 120, 180] : [150, 180, 220];
+  const make = (painted: (x: number, y: number) => boolean) => {
+    const px = new Uint8ClampedArray(w * h * 4), seen = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { px.set([...(painted(x, y) ? tone(x, y) : paper), 255], (y * w + x) * 4); seen[(y * w + x) * 4 + 3] = Math.hypot(x - 400, y - 400) < 120 ? 0 : 255; }
+    spread(px, seen, w, h);
+    return (x: number, y: number) => [...px.subarray((y * w + x) * 4, (y * w + x) * 4 + 3)];
+  };
+  const full = make((x, y) => x > 50 && x < 750 && y > 30);
+  // Rand und Loch: dasselbe Karo an derselben Stelle
+  for (const [x, y] of [[16, 304], [784, 304], [400, 400], [432, 400], [400, 16]]) expect(full(x, y)).toEqual(tone(x, y));
+  const empty = make((x, y) => x < 200 && y < 200);
+  expect(empty(700, 500)).toEqual(paper);
+  expect(empty(400, 400)).toEqual(paper);
 });

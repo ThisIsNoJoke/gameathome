@@ -132,7 +132,6 @@ type Cut = { face: BufferGeometry; edge: BufferGeometry };
 /** grow: so weit außerhalb der Linie schneidet die Schere */
 function mesh(paths: string[], grow: number, step: number) {
   const b = bounds(paths, grow + step * 2), nx = Math.ceil(b.w / step) + 1, ny = Math.ceil(b.h / step) + 1, seg: number[] = [], D = new Float32Array(nx * ny);
-  const g = canvas(1, 1), P = paths.map((d) => new Path2D(d));
   for (const d of paths) for (const l of lines(d)) for (let i = 1; i < l.length; i++) seg.push(l[i - 1][0], l[i - 1][1], l[i][0], l[i][1]);
   // Abstand zum Rand, innen negativ. Nur nahe am Rand genau, weiter weg genügt das Vorzeichen.
   const near = (grow + step * 2.5) ** 2;
@@ -145,7 +144,18 @@ function mesh(paths: string[], grow: number, step: number) {
       if (q < D[k]) D[k] = q;
     }
   }
-  for (let j = 0, k = 0; j < ny; j++) for (let i = 0; i < nx; i++, k++) { const m = Math.sqrt(D[k]), inside = P.some((p) => g.isPointInPath(p, b.x + i * step, b.y + j * step)); D[k] = (inside ? -m : m) - grow || 1e-4; }
+  // Innen oder außen: je Zeile zählen, wie oft der Rand gekreuzt wird. Tausendmal isPointInPath zu fragen dauert zehnmal so lang.
+  const inside = new Uint8Array(nx * ny);
+  for (const d of paths) {
+    const rows: [number, number][][] = Array.from({ length: ny }, () => []);
+    for (const l of lines(d)) for (let i = 0; i < l.length; i++) {
+      const [x0, y0] = l[i], [x1, y1] = l[(i + 1) % l.length];
+      if (y0 === y1) continue;
+      for (let j = Math.max(0, Math.ceil((Math.min(y0, y1) - b.y) / step)), y; j < ny && (y = b.y + j * step) < Math.max(y0, y1); j++) rows[j].push([x0 + (x1 - x0) * (y - y0) / (y1 - y0), y1 > y0 ? 1 : -1]);
+    }
+    for (const [j, row] of rows.entries()) { row.sort((p, q) => p[0] - q[0]); for (let n = 0, i = 0; i < row.length - 1; i++) { n += row[i][1]; if (n) for (let u = Math.max(0, Math.ceil((row[i][0] - b.x) / step)), e = Math.min(nx - 1, Math.floor((row[i + 1][0] - b.x) / step)); u <= e; u++) inside[j * nx + u] = 1; } }
+  }
+  for (let k = 0; k < D.length; k++) { const m = Math.sqrt(D[k]); D[k] = (inside[k] ? -m : m) - grow || 1e-4; }
   const pos: P2[] = [], tri: number[] = [], ids = new Map<number, number>();
   const X = (k: number) => b.x + k % nx * step, Y = (k: number) => b.y + Math.floor(k / nx) * step, big = nx * ny;
   const vert = (k: number) => { let i = ids.get(k); if (i === undefined) { ids.set(k, (i = pos.length)); pos.push([X(k), Y(k)]); } return i; };

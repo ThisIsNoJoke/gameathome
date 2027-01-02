@@ -233,7 +233,9 @@ const CALM_MS = 350;
 function ahead(now: number): void {
   if (fingers.size || lives() || theater.shown || playing || camera || !paper.calm) { if (fingers.size) still = now; return; }
   if (now - still < CALM_MS || paper.hold) return;
-  if (staged()) theater.idle(paper.sheet, paper.version, () => paper.colors());
+  // So viel, wie in ein Bild passt
+  if (staged()) for (const t = performance.now(); !theater.ripe(paper.sheet, paper.version) && performance.now() - t < 7;) theater.idle(paper.sheet, paper.version, () => paper.colors());
+  if (!staged() || theater.ripe(paper.sheet, paper.version)) theater.ahead(STAGED);
   paper.rework(5);
   // Gemalt und dann still: Der Zauberstab macht kurz auf sich aufmerksam
   if (paper.count && !blank() && now - still > 5000 && now - called > 14_000) { called = now; const b = $("[data-play]"); b.classList.remove("call"); void b.offsetWidth; b.classList.add("call"); }
@@ -656,7 +658,7 @@ requestAnimationFrame(function frame(now) {
   requestAnimationFrame(frame);
 });
 /** Farbmuster und Zauberstab malen dauert einen Moment: in der App erst, wenn die Bilder schon zu sehen sind */
-const dressUp = () => { dressWand($("[data-play]")); tools(); };
+const dressUp = () => { dressWand($("[data-play]")); tools(); setTimeout(() => theater.warm(), 60); };
 if (native.app) requestAnimationFrame(() => setTimeout(dressUp, 20)); else { dressUp(); fresh(); }
 // Nur zum Prüfen (README): Seite mit #probe öffnen, dann lässt sich die Bühne von außen Bild für Bild weiterdrehen
 if (location.hash === "#probe") Object.assign(window, { probe: { theater, paper, begun, send, PICTURES, lines } });

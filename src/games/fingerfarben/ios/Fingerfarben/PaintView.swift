@@ -3,25 +3,30 @@ import WebKit
 
 /// Zeigt das Malspiel aus dem Ordner "web". Alles liegt in der App, nichts wird aus dem Netz geladen.
 struct PaintView: UIViewRepresentable {
-    func makeCoordinator() -> Bridge { Bridge() }
+    /// Entsteht schon beim Start der App, noch vor dem Fenster: So lädt die Seite, während iOS die Oberfläche aufbaut
+    private static let bridge = Bridge()
+    private static let view = make(bridge)
+    static func warmUp() { _ = view }
 
-    func makeUIView(context: Context) -> WKWebView {
+    func makeUIView(context: Context) -> WKWebView { Self.view }
+
+    private static func make(_ bridge: Bridge) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(BundleFiles(), forURLScheme: BundleFiles.scheme)
         config.mediaTypesRequiringUserActionForPlayback = []
-        config.userContentController.addScriptMessageHandler(context.coordinator, contentWorld: .page, name: "fingerfarben")
-        let view = WKWebView(frame: .zero, configuration: config)
+        config.userContentController.addScriptMessageHandler(bridge, contentWorld: .page, name: "fingerfarben")
+        let view = WKWebView(frame: UIScreen.main.bounds, configuration: config)
         view.isOpaque = false
         view.backgroundColor = .clear
         view.scrollView.isScrollEnabled = false
         view.scrollView.bounces = false
         view.scrollView.contentInsetAdjustmentBehavior = .never
         view.allowsLinkPreview = false
-        view.navigationDelegate = context.coordinator
+        view.navigationDelegate = bridge
         #if DEBUG
         view.isInspectable = true
         #endif
-        context.coordinator.start(view)
+        bridge.start(view)
         return view
     }
 

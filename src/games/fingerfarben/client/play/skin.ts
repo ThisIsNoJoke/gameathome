@@ -1,6 +1,7 @@
 // client/play/skin.ts — Schneidet die Bemalung eines Teils aus dem Bild. Was verdeckt war, geht so weiter, wie daneben gemalt ist.
 import { H, W } from "../../shared";
 import { bounds, canvas, type Box } from "./cut";
+import { spread } from "./spread";
 
 /** Raster für die Suche nach dem nächsten bemalten Punkt */
 const Q = 4;
@@ -15,6 +16,20 @@ export function skin(paint: Uint8ClampedArray, layers: { d: string; own: boolean
   g.globalCompositeOperation = "destination-in";
   g.fillRect(0, 0, W, H);
   const seen = g.getImageData(0, 0, w, h).data, out = new ImageData(w, h), to = new Uint32Array(out.data.buffer), from = new Uint32Array(paint.buffer, paint.byteOffset, W * H);
+  if (back || w >= W) {
+    // Himmel, Hügel und Boden: mit Stücken aus sich selbst weitergemalt
+    for (let y = 0; y < h; y++) { const k = (y + by) * W + bx; to.set(from.subarray(k, k + w), y * w); }
+    spread(out.data, seen, w, h);
+    const marks = layers.filter((l) => l.own).slice(1);
+    if (marks.length) {
+      // Fahrbahnstreifen bleiben, wie sie sind
+      g.clearRect(bx, by, w, h); g.globalCompositeOperation = "source-over";
+      for (const { d } of marks) g.fill(new Path2D(d));
+      const px = g.getImageData(0, 0, w, h).data;
+      for (let k = 0; k < w * h; k++) if (px[k * 4 + 3] > 127 && seen[k * 4 + 3] === 255) to[k] = from[((k / w | 0) + by) * W + k % w + bx];
+    }
+    return out;
+  }
   // Je Rasterfeld der nächste sichtbare Punkt, in zwei Durchgängen weitergereicht
   const nx = Math.ceil(w / Q) + 1, ny = Math.ceil(h / Q) + 1, sx = new Int16Array(nx * ny).fill(-9999), sy = new Int16Array(nx * ny);
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const x = Math.min(w - 1, i * Q), y = Math.min(h - 1, j * Q); if (seen[(y * w + x) * 4 + 3] === 255) { sx[j * nx + i] = x; sy[j * nx + i] = y; } }
@@ -33,18 +48,17 @@ export function skin(paint: Uint8ClampedArray, layers: { d: string; own: boolean
   // Ganze Form samt Verdecktem
   g.globalCompositeOperation = "source-over";
   for (const { d, own } of layers) if (own) g.fill(new Path2D(d));
-  const whole = back ? null : g.getImageData(0, 0, w, h).data;
+  const whole = g.getImageData(0, 0, w, h).data;
   // Welche eigene Form wo obenauf liegt: Ein verdeckter Bauch soll nicht auf den Rücken abfärben
   const id = new Uint8Array(w * h);
-  if (!back && layers.filter((l) => l.own).length > 1) for (const [n, { d, own }] of layers.entries()) if (own) {
+  if (layers.filter((l) => l.own).length > 1) for (const [n, { d, own }] of layers.entries()) if (own) {
     const q = bounds([d]), x0 = Math.max(0, Math.floor(q.x) - bx), y0 = Math.max(0, Math.floor(q.y) - by), cw = Math.min(w - x0, Math.ceil(q.w) + 1), ch = Math.min(h - y0, Math.ceil(q.h) + 1), c = canvas(cw, ch, true);
     c.translate(-bx - x0, -by - y0); c.fill(new Path2D(d));
     const px = c.getImageData(0, 0, cw, ch).data;
     for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) if (px[(y * cw + x) * 4 + 3] > 127) id[(y + y0) * w + x + x0] = n + 1;
   }
   const same = (u: number, v: number, n: number) => ok(u, v) && id[v * w + u] === n;
-  const deep = back || w < W ? H : Math.floor(Math.max(...layers.filter((l) => l.own).map((l) => { const q = bounds([l.d]); return q.y + q.h; }))) - by - 2;
-  const holes = gaps(w, h, (x, y) => !ok(x, y) && (!whole || y >= deep || whole[(y * w + x) * 4 + 3] > 127));
+  const holes = gaps(w, h, (x, y) => !ok(x, y) && whole[(y * w + x) * 4 + 3] > 127);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     let u = x, v = y;
     if (!ok(x, y)) {
@@ -58,16 +72,8 @@ export function skin(paint: Uint8ClampedArray, layers: { d: string; own: boolean
     to[y * w + x] = from[(v + by) * W + u + bx];
   }
   // Verdecktes: Zeile für Zeile von links und rechts herein gespiegelt, in der Mitte weich übergeblendet
-  let last = -1;
   for (const { y, a, b, A, B } of holes) {
     const left = A, right = w - 1 - B;
-    if (w >= W && left <= 24 && right <= 24) {
-      // Ganze Zeile verdeckt (Hügel hinter der Straße): von oben herunter gespiegelt
-      const up = last - fold(y - last, 90);
-      if (last > 90) for (let x = a; x <= b; x++) to[y * w + x] = to[up * w + x];
-      continue;
-    }
-    last = y;
     for (let x = a; x <= b; x++) {
       const l = left > 24 ? A - 1 - fold(x - A, left) : -1, r = right > 24 ? B + 1 + fold(B - x, right) : -1, n = id[y * w + x], L = same(l, y, n), R = same(r, y, n);
       if (!L && !R) {
@@ -80,25 +86,7 @@ export function skin(paint: Uint8ClampedArray, layers: { d: string; own: boolean
       for (let c = 0; c < 3; c++) out.data[o + c] = paint[i + c] * (1 - t) + paint[j + c] * t;
     }
   }
-  if (back || w >= W) fill(out.data, w, h);
   return out;
-}
-/** Kleine unbemalte Lücken in Himmel und Boden bekommen die Farbe ringsum, sonst werden daraus gespiegelt lauter weiße Rauten. Große freie Flächen bleiben Papier. */
-function fill(px: Uint8ClampedArray, w: number, h: number): void {
-  const G = 8, R = 5, nx = Math.ceil(w / G), ny = Math.ceil(h / G), bare = (o: number) => { const a = px[o], b = px[o + 1], c = px[o + 2]; return Math.min(a, b, c) > 226 && Math.max(a, b, c) - Math.min(a, b, c) < 26; };
-  let sum = new Float32Array(nx * ny * 4);
-  for (let y = 2; y < h; y += 4) for (let x = 2; x < w; x += 4) { const o = (y * w + x) * 4; if (bare(o)) continue; const k = ((y / G | 0) * nx + (x / G | 0)) * 4; sum[k] += px[o]; sum[k + 1] += px[o + 1]; sum[k + 2] += px[o + 2]; sum[k + 3]++; }
-  for (const [dx, dy] of [[1, 0], [0, 1]]) {
-    const next = new Float32Array(sum.length);
-    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) for (let k = -R; k <= R; k++) { const a = Math.max(0, Math.min(nx - 1, i + k * dx)), b = Math.max(0, Math.min(ny - 1, j + k * dy)), o = (j * nx + i) * 4, q = (b * nx + a) * 4; for (let c = 0; c < 4; c++) next[o + c] += sum[q + c] / (2 * R + 1); }
-    sum = next;
-  }
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const o = (y * w + x) * 4;
-    if (!bare(o)) continue;
-    const k = (Math.min(ny - 1, y / G | 0) * nx + Math.min(nx - 1, x / G | 0)) * 4, n = sum[k + 3], t = Math.max(0, Math.min(1, (n / 4 - 0.5) / 0.22)) * 0.86;
-    if (t) for (let c = 0; c < 3; c++) px[o + c] += (sum[k + c] / n * (px[o + c] / 250) - px[o + c]) * t;
-  }
 }
 /** Hin und her innerhalb von n */
 const fold = (v: number, n: number): number => { const k = Math.abs(v) % (2 * n); return Math.floor(k < n ? k : 2 * n - 1 - k); };

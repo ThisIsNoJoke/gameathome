@@ -16,7 +16,8 @@ export function toggleSound(): void {
 /** Bei jeder Berührung: Töne darf der Browser erst danach machen, und nach dem App-Wechsel schlafen sie wieder */
 export function wake(): void {
   if (!native.app || !on) return;
-  if (!ctx) { ctx = new AudioContext(); out = ctx.createGain(); out.gain.value = 0.5; out.connect(ctx.destination); }
+  // Der Begrenzer macht es lauter, aber nie erschreckend laut
+  if (!ctx) { ctx = new AudioContext(); out = ctx.createGain(); out.gain.value = 1; const soft = ctx.createDynamicsCompressor(); soft.threshold.value = -14; soft.ratio.value = 8; soft.attack.value = 0.002; soft.release.value = 0.15; out.connect(soft).connect(ctx.destination); }
   if (ctx.state !== "running") void ctx.resume().catch(() => { /* nächste Berührung */ });
 }
 function tone(freq: number, at: number, long: number, loud: number, type: OscillatorType = "sine"): void {
@@ -56,9 +57,10 @@ export function blip(kind: Blip, n = 0): void {
     case "sneeze": breath(3200, 500, 0.5, 0.5); return slide(520, 130, 0.34, 0.26, "triangle");
     case "chime": return tone(SCALE[n % SCALE.length], ctx.currentTime, 0.9, 0.16);
     case "whoosh": return breath(400, 1600, 0.55, 0.16);
-    case "thud": return slide(130, 55, 0.2, 0.4);
-    case "purr": for (let i = 0; i < 9; i++) slide(62, 52, 0.09, 0.2, "triangle", i * 0.11); return;
-    case "beat": slide(90, 50, 0.16, 0.5); return slide(80, 46, 0.18, 0.4, "sine", 0.2);
+    // Kleine Lautsprecher spielen ganz Tiefes kaum: darum klingt immer etwas Höheres mit
+    case "thud": slide(340, 170, 0.11, 0.17, "triangle"); return slide(150, 70, 0.2, 0.34);
+    case "purr": for (let i = 0; i < 9; i++) { slide(70, 58, 0.09, 0.16, "triangle", i * 0.11); slide(i < 5 ? 235 : 215, 190, 0.085, 0.11, "triangle", i * 0.11); } return;
+    case "beat": slide(95, 60, 0.16, 0.36); slide(260, 150, 0.12, 0.17, "triangle"); slide(85, 55, 0.18, 0.3, "sine", 0.2); return slide(225, 130, 0.13, 0.14, "triangle", 0.2);
     case "horn": tone(392, ctx.currentTime, 0.22, 0.12, "square"); return tone(494, ctx.currentTime + 0.02, 0.22, 0.08, "square");
   }
 }
