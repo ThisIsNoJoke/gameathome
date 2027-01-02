@@ -20,6 +20,8 @@ ShaderChunk.shadowmap_pars_fragment = ShaderChunk.shadowmap_pars_fragment.replac
 
 /** Höhe des Bodens */
 export const GROUND = -505;
+/** Von so vielen Blättern bleiben die ausgeschnittenen Formen liegen, je etwa 2,5 MB. Neu schneiden dauert nur wenige Bilder lang. */
+const KEEP = 12;
 const { sin, PI, min, max, abs } = Math;
 export const lim = (v: number, a = 0, b = 1): number => min(b, max(a, v));
 export const mix = (a: number, b: number, t: number): number => a + (b - a) * t;
@@ -107,7 +109,8 @@ export class Theater {
   ahead(list: Iterable<SheetId>): void {
     if (this.shown || this.cutAll) return;
     for (const sheet of list) {
-      const script = this.find(sheet)!;
+      if (this.shapes.size >= KEEP && !this.shapes.has(sheet)) break;
+      const script = this.find(sheet); if (!script) continue;
       let kept = this.shapes.get(sheet);
       if (!kept) this.shapes.set(sheet, kept = new Map());
       for (const [name, p] of Object.entries(script.pieces)) if (!kept.has(name)) { const c = this.snip(sheet, p); if (c) { kept.set(name, c.cut); return; } }
@@ -119,8 +122,10 @@ export class Theater {
     const script = this.find(sheet)!;
     if (!this.lit()) return;
     this.clear(); this.forget();
-    let kept = this.shapes.get(sheet)!;
-    if (!kept) this.shapes.set(sheet, kept = new Map());
+    // Das zuletzt benutzte Blatt steht hinten, das am längsten unbenutzte räumt seinen Platz
+    const kept: Made["cuts"] = this.shapes.get(sheet) ?? new Map();
+    this.shapes.delete(sheet); this.shapes.set(sheet, kept);
+    for (const [old, cut] of this.shapes) { if (this.shapes.size <= KEEP) break; for (const c of cut.values()) { c.face.dispose(); c.edge.dispose(); } this.shapes.delete(old); }
     const pic = PICTURES[sheet], cloth = new Map<string, Cloth>(), cuts: Made["cuts"] = new Map(), made: Made = this.made = { sheet, script, cloth, cuts, ready: false, seen: false };
     yield;
     const weave = (name: string, own: number[], paths: string[] | null, p: { ink?: number[]; black?: number[]; pen?: number }, box: Box, back = false) => {
@@ -140,7 +145,7 @@ export class Theater {
       yield;
     }
     weave("sky", [], [], {}, SHEET, true);
-    if (script.land) {
+    if (script.land && script.land.ridge >= 0) {
       const { ridge, floor, marks = [] } = script.land, strip = (i: number): Box => { const y = Math.floor(bounds([pic.areas[i]]).y - 16); return { x: 0, y, w: W, h: H - y }; };
       weave("ridge", [ridge], null, {}, strip(ridge));
       if (floor !== ridge) weave("floor", [floor, ...marks], null, {}, strip(floor));
@@ -380,9 +385,9 @@ export class Theater {
     this.land.sky = this.skinned(sky, this.tint(cloth.get("sky")!, this.still, true));
     this.world.add(this.land.sky);
     if (!script.land) return;
-    const { band, rows = 9, fold } = script.land, c = cloth.get("floor") ?? cloth.get("ridge")!, b = c.box, u = (x: number) => (x + 800) / W, v = (y: number) => (y - b.y) / b.h;
+    const { band, rows = 9, fold } = script.land, c = cloth.get("floor") ?? cloth.get("ridge") ?? cloth.get("sky")!, b = c.box, u = (x: number) => (x + 800) / W, v = (y: number) => (y - b.y) / b.h;
     this.land.ridge = new Group();
-    for (const m of this.build("ridge", this.still, true)) { m.updateMorphTargets(); this.land.ridge.add(m); }
+    if (script.land.ridge >= 0) for (const m of this.build("ridge", this.still, true)) { m.updateMorphTargets(); this.land.ridge.add(m); }
     // Der Boden liegt, bemalt mit demselben Stück Blatt
     const pos: number[] = [], uv: number[] = [], idx: number[] = [], [y0, y1] = band;
     for (let i = 0; i <= rows; i++) for (const x of [-4800, 4800]) { pos.push(x, 0, i / rows); uv.push(u(x), v(i % 2 ? y1 : y0)); }

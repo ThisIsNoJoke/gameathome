@@ -77,6 +77,8 @@ export function* toss(st: Theater, t: Thing, to: () => Spot, secs: number, h: nu
 }
 /** Sonne oder Wolke weit vorn, in Reichweite der Figur. side: wo auf dem Schirm (-1 bis 1), up: wie weit unter dem oberen Rand. */
 export function hang(st: Theater, t: Thing, side: number, s: number, up = 190, z = -170): Spot {
+  // Was weit oben hängt, wirft seinen Schatten sonst als dunklen Fleck auf den Himmel dahinter
+  t.g.traverse((o) => { o.castShadow = false; });
   const home = { x: st.half(z) * side, y: st.ceiling(z) - up, z, s };
   Object.assign(t, home); t.grab = true;
   return home;

@@ -16,7 +16,7 @@ export type Piece = {
   thick?: number; on?: string; deep?: number; kind?: Kind; step?: number;
 };
 export type Land = {
-  /** Form, deren Kante hinten steht */ ridge: number; /** so weit rutscht sie dabei nach unten, wenn sie hoch oben gemalt ist */ sink?: number;
+  /** Form, deren Kante hinten steht. -1: keine, das Blatt selbst knickt nach vorn. */ ridge: number; /** so weit rutscht sie dabei nach unten, wenn sie hoch oben gemalt ist */ sink?: number;
   /** Form, mit der der Boden bemalt ist, und der Streifen davon (oben, unten) */ floor: number; /** liegt darauf, etwa Fahrbahnstreifen */ marks?: number[]; band: P2;
   /** So oft läuft der Streifen nach vorn hin und zurück. fold: Die Form selbst klappt als Boden nach vorn (Straße). */ rows?: number; fold?: boolean;
 };
