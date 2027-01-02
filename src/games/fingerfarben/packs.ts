@@ -8,9 +8,9 @@ const ID = "fingerfarben.";
 export const ALL = `${ID}alles`;
 export type Pack = { id: string; name: string; en: string; sheets: SheetId[] };
 export const PACKS: Pack[] = [
-  { id: `${ID}baustelle`, name: "Baustelle und Kraftpakete", en: "Building Site and Big Trucks", sheets: ["radlader", "kipper", "mischer", "kran", "walze", "traktor", "muellauto", "monstertruck", "gueterzug"] },
-  { id: `${ID}unterwegs`, name: "Unterwegs", en: "On the Go", sheets: ["rennen", "polizei", "krankenwagen", "bus", "motorrad", "hubschrauber", "zug", "flugzeug", "boot"] },
-  { id: `${ID}tiere`, name: "Tiere und mehr", en: "Animals and More", sheets: ["schildkroete", "pinguin", "eule", "marienkaefer", "krake", "roboter", "haus", "blume", "schneemann", "formen"] },
+  { id: `${ID}baustelle`, name: "Baustelle und Kraftpakete", en: "Building Site and Big Trucks", sheets: ["radlader", "kipper", "mischer", "kran", "walze", "traktor", "muellauto", "monstertruck", "gueterzug", "lkw", "abschlepper", "maehdrescher", "gabelstapler", "planierraupe"] },
+  { id: `${ID}unterwegs`, name: "Unterwegs", en: "On the Go", sheets: ["rennen", "polizei", "krankenwagen", "bus", "motorrad", "hubschrauber", "zug", "flugzeug", "boot", "taxi", "eiswagen", "wohnmobil", "cabrio", "roller", "fahrrad", "strassenbahn", "mondauto", "uboot", "dampfer", "ballon", "doppeldecker", "ufo"] },
+  { id: `${ID}tiere`, name: "Tiere und mehr", en: "Animals and More", sheets: ["schildkroete", "pinguin", "eule", "marienkaefer", "krake", "roboter", "haus", "blume", "schneemann", "formen", "hund", "hase", "fuchs", "baer", "loewe", "elefant", "giraffe", "zebra", "kuh", "schwein", "schaf", "pferd", "huhn", "ente", "frosch", "maus", "igel", "affe", "panda", "krokodil", "schlange", "schnecke", "nilpferd", "eichhoernchen", "wal", "delfin", "hai", "seepferdchen", "krebs", "qualle", "langhals", "trex", "triceratops", "biene", "papagei", "flugsaurier", "einhorn", "drache", "monster", "geist", "teddy", "schloss", "torte", "apfelbaum"] },
 ];
 
 /** Bilder, die mit diesen Käufen offen sind, in der Reihenfolge des Bilderbuchs */

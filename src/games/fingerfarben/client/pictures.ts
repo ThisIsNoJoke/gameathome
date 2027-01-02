@@ -1,37 +1,10 @@
 // client/pictures.ts — Ausmalbilder als Formen, von hinten nach vorn. Jede Form ist eine eigene Fläche zum Ausmalen.
 import type { SheetId } from "../shared";
+import { MORE } from "./more";
+import { at, box, cloud, heart, n, o, ray, ring, star, sun } from "./forms";
 
 /** areas: geschlossene Formen. ink: Striche obenauf. black: gefüllte Kleinigkeiten wie Pupillen. */
 export type Picture = { name: string; areas: string[]; ink?: string[]; black?: string[] };
-
-const n = (v: number) => Math.round(v * 10) / 10;
-/** Ellipse, wahlweise gedreht (Grad) */
-function o(x: number, y: number, rx: number, ry = rx, deg = 0): string {
-  const a = deg * Math.PI / 180, dx = n(Math.cos(a) * rx), dy = n(Math.sin(a) * rx);
-  return `M${n(x - dx)} ${n(y - dy)}A${rx} ${ry} ${deg} 1 1 ${n(x + dx)} ${n(y + dy)}A${rx} ${ry} ${deg} 1 1 ${n(x - dx)} ${n(y - dy)}Z`;
-}
-const box = (x: number, y: number, w: number, h: number, r = 0) => r
-  ? `M${x + r} ${y}h${w - 2 * r}a${r} ${r} 0 0 1 ${r} ${r}v${h - 2 * r}a${r} ${r} 0 0 1 ${-r} ${r}h${2 * r - w}a${r} ${r} 0 0 1 ${-r} ${-r}v${2 * r - h}a${r} ${r} 0 0 1 ${r} ${-r}Z`
-  : `M${x} ${y}h${w}v${h}h${-w}Z`;
-function star(x: number, y: number, r: number, inner = 0.5, tips = 5): string {
-  return Array.from({ length: tips * 2 }, (_, i) => {
-    const a = -Math.PI / 2 + i * Math.PI / tips, q = i % 2 ? r * inner : r;
-    return `${i ? "L" : "M"}${n(x + Math.cos(a) * q)} ${n(y + Math.sin(a) * q)}`;
-  }).join("") + "Z";
-}
-const heart = (x: number, y: number, s: number) => `M${x} ${y + s}C${x - s * 1.7} ${y - s * 0.1} ${x - s} ${y - s * 1.2} ${x} ${y - s * 0.4}C${x + s} ${y - s * 1.2} ${x + s * 1.7} ${y - s * 0.1} ${x} ${y + s}Z`;
-/** Sonnenstrahl: unten rund und breit, nach außen schmaler */
-function ray(x: number, y: number, deg: number, from: number, to: number, wide: number): string {
-  const a = deg * Math.PI / 180, l = to - from, p = (u: number, v: number) => `${n(x + Math.cos(a) * (from + l * u) - Math.sin(a) * wide * v)} ${n(y + Math.sin(a) * (from + l * u) + Math.cos(a) * wide * v)}`;
-  return `M${p(0, 0)}C${p(0, 0.75)} ${p(0.12, 1)} ${p(0.35, 0.95)}C${p(0.6, 0.85)} ${p(0.98, 0.65)} ${p(1, 0)}C${p(0.98, -0.65)} ${p(0.6, -0.85)} ${p(0.35, -0.95)}C${p(0.12, -1)} ${p(0, -0.75)} ${p(0, 0)}Z`;
-}
-const RAYS = 8;
-/** Alle Sonnen sehen gleich aus: Scheibe und acht Strahlen, zusammen eine Fläche zum Ausmalen. Die Scheibe ist das erste Stück des Pfads (figures.ts). */
-const sun = (x: number, y: number, r: number) => o(x, y, n(r * 0.84)) + ring(RAYS, (d) => ray(x, y, d + 22.5, r * 1.08, r * 1.6, r * 0.21)).join("");
-const cloud = (x: number, y: number, s: number) => `M${x - 1.5 * s} ${y + 0.6 * s}a${0.6 * s} ${0.6 * s} 0 0 1 ${0.1 * s} ${-1.2 * s}a${0.9 * s} ${0.9 * s} 0 0 1 ${1.7 * s} ${-0.4 * s}a${0.75 * s} ${0.75 * s} 0 0 1 ${1.1 * s} ${1.6 * s}Z`;
-const ring = (count: number, make: (deg: number) => string) => Array.from({ length: count }, (_, i) => make(i * 360 / count));
-/** Punkt auf einem Kreis */
-const at = (x: number, y: number, r: number, deg: number): [number, number] => [n(x + Math.cos(deg * Math.PI / 180) * r), n(y + Math.sin(deg * Math.PI / 180) * r)];
 
 /** Spiegeln an der Blattmitte, nur für Pfade aus reinen x-y-Paaren */
 const flip = (d: string) => d.replace(/(-?[\d.]+) (-?[\d.]+)/g, (_, x, y) => `${1600 - Number(x)} ${y}`);
@@ -467,4 +440,5 @@ export const PICTURES: Record<SheetId, Picture> = {
       ...ring(6, (d) => o(...at(1300, 860, 135, d), 85)), o(1300, 860, 70),
     ],
   },
+  ...MORE,
 };

@@ -23,6 +23,7 @@ import { krankenwagen } from "./krankenwagen";
 import { marienkaefer } from "./marienkaefer";
 import { mischer } from "./mischer";
 import { monstertruck } from "./monstertruck";
+import { MORE_SCRIPTS } from "./more";
 import { motorrad } from "./motorrad";
 import { muellauto } from "./muellauto";
 import { pinguin } from "./pinguin";
@@ -40,4 +41,4 @@ import { walze } from "./walze";
 import { zug } from "./zug";
 import type { Script } from "./script";
 
-export const SCRIPTS: Partial<Record<SheetId, Script>> = { dino, feuerwehr, katze, auto, eis, bagger, schmetterling, fisch, rakete, rennwagen, muellauto, hubschrauber, krankenwagen, polizei, traktor, kipper, mischer, radlader, walze, kran, zug, gueterzug, flugzeug, boot, pinguin, schildkroete, eule, marienkaefer, krake, rennen, bus, motorrad, monstertruck, roboter, haus, blume, schneemann, formen };
+export const SCRIPTS: Partial<Record<SheetId, Script>> = { dino, feuerwehr, katze, auto, eis, bagger, schmetterling, fisch, rakete, rennwagen, muellauto, hubschrauber, krankenwagen, polizei, traktor, kipper, mischer, radlader, walze, kran, zug, gueterzug, flugzeug, boot, pinguin, schildkroete, eule, marienkaefer, krake, rennen, bus, motorrad, monstertruck, roboter, haus, blume, schneemann, formen, ...MORE_SCRIPTS };
