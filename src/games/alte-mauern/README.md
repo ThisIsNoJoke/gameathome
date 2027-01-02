@@ -1,7 +1,8 @@
 # Alte Mauern
 
-Turmverteidigung für bis zu 8 Leute (oder Computer) auf einer Karte aus vier Landschaften und acht Ruinen. Am Ende kommt der Steinkönig.
+Turmverteidigung für bis zu 8 Leute (oder Computer) in einer untergegangenen Stadt mit vier Vierteln und acht großen Ruinen. Am Ende kommt der Steinkönig.
 
+- **Die Stadt:** Zwei Prachtstraßen mit Säulen treffen sich am Forum. Dazwischen liegen Hausruinen, ein Aquädukt, Stadttore und umgestürzte Kolosse, in den Räumen zerbrochene Regale, Krüge und Tafeln. Moor, Frost, Wüste und Dornwald haben sich je ein Viertel zurückgeholt.
 - **Ruinen:** Ein Herdfeuer erobert eine Ruine, nur in seinem Umkreis wird gebaut. Das erste ist umsonst. Brennt keins mehr, ist Schluss.
 - **Jede Ruine hilft anders:** Wachturm (Reichweite), Tempel (Magie), Schmiede (Preise), Bergwerk (Gold), Kloster (flickt von selbst), Wasserburg (Mauern), Arena (Beute), Archiv (Forschung).
 - **Landschaften:** Aus Moor, Frosthang, Wüste und Dornwald kommen jeweils andere Gegner. Die Anzeige sagt vorher, von wo.
@@ -15,8 +16,9 @@ Turmverteidigung für bis zu 8 Leute (oder Computer) auf einer Karte aus vier La
 | Datei | Inhalt |
 |---|---|
 | `defs.ts` | alle Werte: Ruinen, Gebäude, Gegner, Wellen (`HORDES`), Stärken (`HARD`, `FEW`) |
-| `map.ts` | Landschaften, Grundrisse der Ruinen |
+| `map.ts` | Stadtplan, Landschaften, Grundrisse der Ruinen |
 | `engine.ts` | Wellen, Herdfeuer, Vorteile, Computerspieler |
+| `client/city.ts` | Mauerreste, Säulen, Kolosse, Pflaster, Fundstücke |
 | `client/models.ts`, `client/main.ts` | Figuren und Gebäude, Anbindung an die Oberfläche |
 
 Welt, 3D-Bild und Oberfläche kommen aus `src/kit/burg/`. Alle Modelle entstehen im Code. Schrift: New Rocker (OFL 1.1, `public/games/alte-mauern/title-LICENSE.txt`).

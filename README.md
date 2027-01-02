@@ -33,7 +33,7 @@ Eine feste Adresse geht mit `ADVERTISE_HOST=192.168.1.5 bun run start`.
 | [Breitseite](src/games/breitseite/README.md) | Seeschlacht in zwei bis vier Teams oder gemeinsam gegen die See: Schiff ausrüsten, Truppen begleiten, Nebenaufträge in Buchten, Festung versenken | 1 bis 16 | nein | `/g/breitseite/` |
 | [Glutwacht](src/games/glutwacht/README.md) | Gemeinsam überleben: Wildnis erkunden, Feuer hüten, Raubtiere abwehren | 1 bis 8 | ja | `/g/glutwacht/` |
 | [Nashornalarm](src/games/nashornalarm/README.md) | Gemeinsam einmauern: Gold und Holz holen, Burg ausbauen, Nashornherden überstehen | 1 bis 8 | nein | `/g/nashornalarm/` |
-| [Alte Mauern](src/games/alte-mauern/README.md) | Turmverteidigung in acht Ruinen, vier Landschaften mit eigenen Gegnern | 1 bis 8 | nein | `/g/alte-mauern/` |
+| [Alte Mauern](src/games/alte-mauern/README.md) | Turmverteidigung in einer untergegangenen Stadt, acht Ruinen, vier Viertel mit eigenen Gegnern | 1 bis 8 | nein | `/g/alte-mauern/` |
 | [Turbo Kartel](src/games/turbo-kartel/README.md) | Rennen mit offenen Rennwagen, 8 Strecken | 1 bis 10 | ja | `/g/turbo-kartel/` |
 | [Asphaltfieber](src/games/asphaltfieber/README.md) | Autorennen mit 3D-Bild auf jedem Handy, der Fernseher zeigt das vordere Feld von oben, 3 Strecken | 1 bis 8 | nein | `/g/asphaltfieber/` |
 | [Kistenkracher](src/games/kistenkracher/README.md) | Bomben legen im Labyrinth, Kisten sprengen und schieben | 1 bis 8 | nein | `/g/kistenkracher/` |

@@ -5,7 +5,7 @@ import { AlteMauern } from "./engine";
 import { STYLES } from "./map";
 
 export default arcade({
-  id: "alte-mauern", title: "Alte Mauern", tagline: "Turmverteidigung in acht Ruinen: Herdfeuer entzünden, Lücken schließen, gemeinsam die Nacht des Steinkönigs überstehen",
+  id: "alte-mauern", title: "Alte Mauern", tagline: "Turmverteidigung in einer untergegangenen Stadt: Herdfeuer entzünden, Lücken schließen, gemeinsam die Nacht des Steinkönigs überstehen",
   tickRate: TICK_RATE, maxSeats: 8, teams: false, fill: 4,
   botNames: ["Meister Quader", "Zinne", "Wendeltreppe", "Frau Söller", "Schlussstein", "Erker", "Mauerblume", "Kragstein"],
   options: [

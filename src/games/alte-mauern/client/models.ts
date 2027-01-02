@@ -1,6 +1,7 @@
 // src/games/alte-mauern/client/models.ts — Gegner der vier Lande, Türme aus altem Stein, Ruinen und Landschaften
-import { fieldWall, type Masonry, ruin, Shape, tower, wall as stoneWall } from "../../../kit/burg/client/castle";
+import { fieldWall, type Masonry, Shape, tower, wall as stoneWall } from "../../../kit/burg/client/castle";
 import { Model, type Opt, Part } from "../../../kit/burg/client/geo";
+import { dressCity, paving } from "./city";
 import { boulder, goldVein, leafy, pine, tuft } from "../../../kit/burg/client/parts";
 import { type Muscle, sculpt } from "../../../kit/burg/client/sculpt";
 import { hut, mine, quarry, saw } from "../../../kit/burg/client/works";
@@ -141,7 +142,7 @@ const mush = () => { const m = new Model(); for (const [x, z, h] of [[0, 0, 0.26
 const reed = () => { const m = tuft("#4f6238", "#93a558", 6, 0.4); return m.rod([0.03, 0, 0], [0.06, 0.52, 0.02], 0.01, 0.008, "#6d7a3c").cyl(0.028, 0.028, 0.14, 6, "#6b4426", 0.06, 0.54, 0.02); };
 const skull = () => new Model().ball(0.11, "#e9dfc8", 0, 0.08, 0, { s: [1.2, 0.9, 1] }).ball(0.03, "#2a2320", 0.1, 0.1, 0.05).ball(0.03, "#2a2320", 0.1, 0.1, -0.05).rod([-0.25, 0.03, 0.2], [0.05, 0.04, 0.28], 0.02, 0.02, "#e9dfc8");
 const pillar = () => { const m = new Model().brick(0.66, 0.16, 0.66, "#8f8b82", 0, 0.08, 0).cyl(0.23, 0.26, 1.5, 10, "#b5b0a2", 0, 0.9, 0, { jitter: 0.1 }); for (const y of [0.55, 1.05]) m.cyl(0.255, 0.255, 0.03, 10, "#8f8b82", 0, y, 0); return m.brick(0.6, 0.16, 0.6, "#a19c8e", 0.02, 1.7, 0, { rot: [0.05, 0.1, 0.06] }).ball(0.16, "#4d6b3a", 0.1, 1.8, 0.05, { top: "#86a85a", s: [1.3, 0.4, 1.2] }); };
-const debris = () => { const m = new Model(); for (const [x, y, z, w, a] of [[-0.18, 0.13, -0.15, 0.4, 0.4], [0.2, 0.12, 0.08, 0.36, -0.3], [-0.08, 0.11, 0.26, 0.32, 0.9], [0.04, 0.32, -0.02, 0.32, 1.3], [0.3, 0.09, -0.28, 0.24, 0.2]]) m.brick(w, w * 0.62, w * 0.72, y > 0.3 ? "#b3ae9f" : "#99958a", x, y, z, { rot: [a * 0.2, a, a * 0.25], jitter: 0.16 }); return m.cyl(0.13, 0.13, 0.36, 8, "#b5b0a2", -0.28, 0.13, 0.1, { rot: [1.571, 0, 0.7] }); };
+const debris = () => { const m = new Model(); for (const [x, y, z, w, a] of [[-0.18, 0.13, -0.15, 0.4, 0.4], [0.2, 0.12, 0.08, 0.36, -0.3], [-0.08, 0.11, 0.26, 0.32, 0.9], [0.04, 0.32, -0.02, 0.32, 1.3], [0.3, 0.09, -0.28, 0.24, 0.2]]) m.brick(w, w * 0.62, w * 0.72, y > 0.3 ? "#cdbd99" : "#a89876", x, y, z, { rot: [a * 0.2, a, a * 0.25], jitter: 0.16 }); return m.cyl(0.13, 0.13, 0.36, 8, "#e2d5b5", -0.28, 0.13, 0.1, { rot: [1.571, 0, 0.7] }); };
 
 export const theme = (style: string): Theme => {
   const high = style === "hochland", flood = style === "flut";
@@ -150,7 +151,7 @@ export const theme = (style: string): Theme => {
     soil: [["#5f6f3a", "#7f8a4a"], ["#eef3f8", "#ffffff"], ["#d9b06c", "#e8c888"], ["#54602f", "#6f7238"], ["#8f9866", "#a8ab78"]],
     rock: ["#5f6156", "#8b97a6", "#b07f50", "#5a5348", "#77756c"], mud: "#413c26", road: "#a39a84", hill: [["#748048", "#8d9656"], ["#c6d3e0", "#e3ecf4"], ["#c4945a", "#d6ac70"], ["#656a3a", "#7f8046"], ["#9ea676", "#b2b584"]], bed: "#6b6a4a",
     trees: [[() => willow(0), () => willow(1), () => dead("#5b5142")], [() => pine(1.7, "#2f5d55", "#4f8272", "#f4fafd"), () => pine(2.1, "#2b544f", "#48786b", "#f4fafd"), () => pine(1.3, "#34655a", "#568a78", "#eef6fb")], [() => cactus(0), () => cactus(1), () => dead("#a98a62", 1)], [() => bramble(0), () => bramble(1.4), () => leafy(1.5, [[0, 1, 0, 0.5], [0.3, 0.8, 0.2, 0.36], [-0.3, 0.84, -0.1, 0.38]], "#2f4426", "#61762f", "#3d2d26", 0.85)], [() => leafy(1.4, [[0, 1, 0, 0.48], [0.28, 0.82, 0.1, 0.34]], "#55793a", "#a3bd5c")]],
-    rocks: [0, 1, 2].map((k) => () => boulder("#63656b", "#a2a4a6", k)), wall: [], ruin: (shape, kind) => ruin({ stone: ["#98948a", "#b3aea1", "#716e66"], moss: "#5c7a3e", mossTop: "#93b35e" }, shape, kind), prop: pillar, rubble: debris, vein: () => goldVein("#7f7d78"),
+    rocks: [0, 1, 2].map((k) => () => boulder("#63656b", "#a2a4a6", k)), wall: [], dress: dressCity, paving: { types: [1, 2, 3], draw: paving, worn: [[0.66, "#c3c8a8"], [0.56, "#eef4fb"], [0.62, "#fff0cf"], [0.64, "#c2c29c"], [0.84, "#f4f0e2"]] }, prop: pillar, rubble: debris, vein: () => goldVein("#7f7d78"),
     decor: [[reed, () => tuft("#4f6238", "#93a558"), mush, () => tuft("#5f7040", "#a5b262", 7, 0.3)], [() => tuft("#8fa5b0", "#eef6fb", 4, 0.16), () => boulder("#9fb0c0", "#f4fafd", 1)].map((f, i) => (i ? () => scaled(f(), 0.3) : f)), [() => tuft("#a08a4a", "#e0cc88", 4, 0.2), skull, () => scaled(boulder("#b58452", "#e8c088", 2), 0.3)], [() => tuft("#4a5a2a", "#8a9a44", 6, 0.28), mush, () => tuft("#5a3a34", "#9a5a4a", 5, 0.3)], [() => tuft("#6f8a44", "#b9c878"), () => scaled(debris(), 0.6)]],
     decorChance: [0.36, 0.1, 0.13, 0.36, 0.16],
   };

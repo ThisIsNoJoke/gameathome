@@ -18,6 +18,10 @@ export type Land = {
   starts: [number, number][];
   /** Woher die Gegner kommen */
   doors: [number, number][];
+  /** Nur fürs Bild, freiwillig. Auf freien Kacheln die Art des Bodenbelags, auf Mauern und Säulen ihre Bauart. Bedeutung legt das Spiel fest */
+  deco?: Uint8Array;
+  /** Große Einzelstücke: Mitte, Art, Vierteldrehungen. Die Kacheln darunter sind T.Prop */
+  relics?: [number, number, number, number][];
 };
 
 export function rng(seed: number): () => number {

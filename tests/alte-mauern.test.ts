@@ -3,7 +3,7 @@ import { rng, solid, spread, T } from "../src/kit/burg/land";
 import type { Level, Seat } from "../src/kit/rooms";
 import { ARCHIV, BEETLE, BERGWERK, BOW, DEFS, DOMAIN, GHOST, RUINS, SCHMIEDE, SLIME, TEMPEL, TURM } from "../src/games/alte-mauern/defs";
 import { AlteMauern } from "../src/games/alte-mauern/engine";
-import { buildLand, STYLES } from "../src/games/alte-mauern/map";
+import { Build, buildLand, Floor, Relic, STYLES } from "../src/games/alte-mauern/map";
 
 const seats = (n: number, bot: Level = 2): Seat[] => Array.from({ length: n }, (_, i) => ({ pid: bot ? null : "p" + i, name: "P" + i, color: i, team: 0, bot, on: true, offAt: 0 }));
 const game = (n: number, bot: Level, seed = 3, set = {}) => new AlteMauern(seats(n, bot), { map: "vierlande", hard: "mittel", waves: "14", ...set }, rng(seed));
@@ -25,6 +25,20 @@ test("Karten: acht verschiedene Ruinen, alle erreichbar, mit Platz fürs Feuer u
     expect(new Set(l.zone).size).toBe(5);
   }
   expect(plans.size).toBeGreaterThan(15);
+}, 20_000);
+
+test("Alte Stadt: Straßen, Häuser und Kolosse stehen, ohne jemanden einzusperren", () => {
+  for (const st of STYLES) for (let seed = 1; seed < 7; seed++) {
+    const l = buildLand(st.id, 4, seed), deco = l.deco!, n = (f: (t: number, d: number) => boolean) => l.tiles.reduce((q, t, c) => q + (f(t, deco[c]) ? 1 : 0), 0);
+    expect(deco.length).toBe(l.tiles.length); expect(Math.max(...deco)).toBeLessThan(8);
+    expect(n((t, d) => t === T.Road && d === Floor.Street)).toBeGreaterThan(200); expect(n((t, d) => t === T.Wall && d === Build.House)).toBeGreaterThan(60); expect(n((t, d) => t === T.Wall && d === Build.Shelf)).toBeGreaterThan(5);
+    for (const [x, y, k, turn] of l.relics!) for (const o of k === Relic.Gate ? [-3, 2] : [0]) expect(l.tiles[(Math.floor(y) + (turn % 2 ? o : 0)) * l.w + Math.floor(x) + (turn % 2 ? 0 : o)]).toBe(T.Prop);
+    expect(l.relics!.filter((q) => q[2] === Relic.Gate).length).toBeGreaterThan(2); expect(l.relics!.some((q) => q[2] === Relic.Head)).toBe(true);
+    // Vom Forum kommt man zu jedem Startplatz, in jede Ruine und in jeden Raum der Häuser, notfalls über Schutt und durch Bäume
+    const f = spread(l.w, l.h, [Math.floor(l.h / 2) * l.w + Math.floor(l.w / 2)], Int16Array.from(l.tiles, (t) => (t === T.Rubble || t === T.Tree ? 200 : solid(t) ? -1 : 10)));
+    for (const [x, y] of l.starts) expect(f[Math.floor(y) * l.w + Math.floor(x)]).toBeLessThan(300);
+    let shut = 0; l.tiles.forEach((t, c) => { if (t === T.Open && deco[c] === Floor.Room && f[c] >= 1e9) shut++; }); expect(shut).toBe(0);
+  }
 }, 20_000);
 
 test("Erst das Herdfeuer, dann die Burg: außerhalb des Umkreises wird nicht gebaut", () => {

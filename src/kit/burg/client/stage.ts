@@ -1,16 +1,17 @@
 // src/kit/burg/client/stage.ts — GEMEINSAM (Nashornalarm, Alte Mauern). Das 3D-Bild: Gelände aus der Karte, Landschaft, Licht, Kamera, fliegende Geschosse und Splitter.
 import * as THREE from "three";
-import { joint } from "./castle";
 import { noise, rng, T } from "../land";
 import { Batch, look, Scenery, shared } from "./batch";
 import type { Model } from "./geo";
 
-export type Ground = { w: number; h: number; tiles: Uint8Array; zone: Uint8Array; veins: [number, number][] };
+export type Ground = { w: number; h: number; tiles: Uint8Array; zone: Uint8Array; veins: [number, number][]; spots: { x: number; y: number; r: number; kind: number }[]; deco?: Uint8Array; relics?: [number, number, number, number][] };
+/** Womit ein Spiel Mauern, Säulen und Einzelstücke selbst aufstellt. find: liegt auf freiem Boden und verschwindet, wenn dort gebaut wird */
+export type Dresser = { ground: Ground; /** flat: zu niedrig für einen eigenen Schatten */ kind: (make: () => Model, flat?: boolean) => number; put: (kind: number, x: number, y: number, z: number, turn: number) => void; find: (kind: number, cell: number, x: number, y: number, z: number, turn: number) => void; height: (x: number, y: number) => number };
 export type Theme = {
   sky: string; haze: [number, number]; sun: string; sunPower: number; air: string; earth: string; airPower: number; water: string;
   /** Bodenfarbe je Landschaft: Grundton und zweiter Ton zum Mischen */
   soil: [string, string][]; rock: string[]; mud: string; road: string; hill: [string, string][]; bed: string;
-  trees: (() => Model)[][]; rocks: (() => Model)[]; wall: (() => Model)[]; /** Statt wall: Mauerreste, die aneinander anschließen */ ruin?: (shape: number, kind: number) => Model; prop: () => Model; rubble: () => Model; vein: () => Model;
+  trees: (() => Model)[][]; rocks: (() => Model)[]; wall: (() => Model)[]; /** Statt wall und prop: stellt Mauern und Säulen selbst auf */ dress?: (d: Dresser) => void; /** Bilder der Bodenbeläge, Nummer wie in Land.deco */ paving?: { types: number[]; draw: (type: number) => HTMLCanvasElement; /** Deckkraft und Tönung je Landschaft */ worn: [number, string][] }; prop: () => Model; rubble: () => Model; vein: () => Model;
   /** Kleinkram ohne Wirkung je Landschaft */
   decor: (() => Model)[][]; decorChance: number[];
 };
@@ -27,7 +28,7 @@ export class Stage {
   private readonly air = new THREE.HemisphereLight();
   private readonly batches = new Map<string, Batch>();
   private readonly world = new THREE.Group();
-  private scenery = new Scenery();
+  private scenery = new Scenery(); private blocks = new Scenery();
   private ground!: Ground;
   private readonly chips: Chip[] = [];
   readonly flights: Flight[] = [];
@@ -93,6 +94,7 @@ export class Stage {
     }
     const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.BufferAttribute(pos, 3)); geo.setAttribute("color", new THREE.BufferAttribute(col, 3)); geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals();
     const land = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, map: grain(this.gl) })); land.receiveShadow = true; this.world.add(land);
+    if (th.paving && ground.deco) this.pave(pos, idx, nx, R);
     // Weite außerhalb der Karte
     const rim = new THREE.Mesh(new THREE.PlaneGeometry(w * 5, h * 5).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: rock[0] })); rim.position.set(w / 2, -0.3, h / 2); this.world.add(rim);
 // Wasser nur, wo welches ist, samt Ufer: Eine einzige große Fläche kostet viel und schimmert auf manchen Geräten durch den Boden
@@ -101,11 +103,28 @@ export class Stage {
     if (wi.length) { const wg = new THREE.BufferGeometry(); wg.setAttribute("position", new THREE.Float32BufferAttribute(wp, 3)); wg.setIndex(wi); wg.computeVertexNormals(); const water = new THREE.Mesh(wg, ripple(th.water)); water.position.y = -0.15; water.receiveShadow = true; this.world.add(water); }
     this.dress();
   }
+  /** Bodenbelag liegt genau auf dem Gelände: gleiche Punkte, eigene Farbe. Zum Rand hin und nach Zufall bricht er weg */
+  private pave(pos: Float32Array, idx: number[], nx: number, R: number): void {
+    const { w, h, tiles, zone } = this.ground, deco = this.ground.deco!, p = this.theme.paving!, tint = p.worn.map(([, c]) => new THREE.Color(c)), n = pos.length / 3, normal = (this.world.children[0] as THREE.Mesh).geometry.getAttribute("normal");
+    for (const type of p.types) {
+      const col = new Float32Array(n * 4), uv = new Float32Array(n * 2), use = (x: number, y: number) => x >= 0 && y >= 0 && x < w && y < h && deco[y * w + x] === type && tiles[y * w + x] < T.Wall && tiles[y * w + x] !== T.Water, tri: number[] = [];
+      for (let k = 0; k < n; k++) {
+        const x = (k % nx) / R, y = Math.floor(k / nx) / R, cx = Math.min(w - 1, Math.floor(x)), cy = Math.min(h - 1, Math.floor(y)), z = zone[cy * w + cx] % p.worn.length, edge = [[0, 0], [-1, 0], [0, -1], [-1, -1]].filter(([a, b]) => { const X = Math.floor(x + (a ? -0.01 : 0.01)), Y = Math.floor(y + (b ? -0.01 : 0.01)); return !use(X, Y) && tiles[Y * w + X] !== T.Wall && tiles[Y * w + X] !== T.Prop; }).length, v = noise(x / 1.8, y / 1.8, 33) * 0.75 + noise(x / 0.7, y / 0.7, 34) * 0.25;
+        uv[k * 2] = x / 4; uv[k * 2 + 1] = -y / 4; col.set([tint[z].r, tint[z].g, tint[z].b, Math.max(0, Math.min(1, (p.worn[z][0] - v) * 5 + 0.5)) * (edge ? 0.45 : 1)], k * 4);
+      }
+      for (let i = 0; i < idx.length; i += 6) { const a = idx[i]; if (use(Math.floor((a % nx) / R + 0.01), Math.floor(Math.floor(a / nx) / R + 0.01))) for (let j = 0; j < 6; j++) tri.push(idx[i + j]); }
+      if (!tri.length) continue;
+      const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(pos, 3)); g.setAttribute("normal", normal); g.setAttribute("color", new THREE.BufferAttribute(col, 4)); g.setAttribute("uv", new THREE.BufferAttribute(uv, 2)); g.setIndex(tri);
+      let map = this.floors.get(type); if (!map) { map = new THREE.CanvasTexture(p.draw(type)); map.wrapS = map.wrapT = THREE.RepeatWrapping; map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = Math.min(8, this.gl.capabilities.getMaxAnisotropy()); this.floors.set(type, map); }
+      const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, map, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })); m.receiveShadow = true; m.renderOrder = -1; this.world.add(m);
+    }
+  }
+  private readonly floors = new Map<number, THREE.Texture>();
   private touches(x: number, y: number, t: number): boolean { return [[-0.01, -0.01], [0.01, -0.01], [-0.01, 0.01], [0.01, 0.01]].some(([a, b]) => this.tile(x + a, y + b) === t); }
   private dress(): void {
     const { w, h, tiles, zone } = this.ground, th = this.theme, r = rng(77), S = (this.scenery = new Scenery()), { solid, sway, depth } = this.mats;
     const kinds = (list: (() => Model)[], m = solid, d: THREE.Material | null = depth) => list.map((f) => S.kind(f().build(), m, d));
-    const trees = th.trees.map((t) => kinds(t, sway)), rocks = kinds(th.rocks), ruins = th.ruin ? kinds(Array.from({ length: 18 }, (_, i) => () => th.ruin!(Math.floor(i / 3), i % 3))) : null, walls = kinds(th.wall), [prop, rubble, vein] = kinds([th.prop, th.rubble, th.vein]), decor = th.decor.map((d) => kinds(d, sway, null));
+    const trees = th.trees.map((t) => kinds(t, sway)), rocks = kinds(th.rocks), walls = kinds(th.wall), [prop, rubble, vein] = kinds([th.prop, th.rubble, th.vein]), decor = th.decor.map((d) => kinds(d, sway, null));
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       const c = y * w + x, t = tiles[c], z = zone[c], X = x + 0.5, Y = y + 0.5, j = () => (r() - 0.5) * 0.35, g = this.height(X, Y);
       if (t === T.Tree) { const l = trees[z % trees.length]; S.put(l[Math.floor(r() * l.length)], c, X + j(), g, Y + j(), r() * 6.3, 0.85 + r() * 0.4, 0.85 + r() * 0.5); }
@@ -115,17 +134,21 @@ export class Stage {
         if (deep > 2 && r() < 0.45) continue;
         const s = 0.85 + r() * 0.3 + deep * 0.1; S.put(rocks[Math.min(rocks.length - 1, Math.floor(r() * rocks.length))], -1, X + j() * 0.5, deep > 1 ? 0.3 : -0.05, Y + j() * 0.5, r() * 6.3, s, s * (0.8 + deep * 0.28 + noise(x / 3, y / 3, 5) * 0.7));
       }
-      else if (t === T.Wall && ruins) { const q = (a: number, b: number) => this.tile(a, b) === T.Wall, [shape, turn] = joint(q(x + 1, y), q(x, y + 1), q(x - 1, y), q(x, y - 1)), n = noise(x / 2.3, y / 2.3, 9), kind = Math.floor(r() * 3); S.put(ruins[shape * 3 + kind], -1, X, g, Y, turn * -Math.PI / 2, 1, 0.85 + n * 0.45); }
+      else if (th.dress && (t === T.Wall || t === T.Prop)) continue;
       else if (t === T.Wall) { const n = noise(x / 2.3, y / 2.3, 9); S.put(walls[Math.min(walls.length - 1, Math.floor(n * 1.15 * walls.length))], -1, X, g, Y, Math.floor(r() * 4) * Math.PI / 2, 1, 0.8 + noise(x / 1.7, y / 1.7, 4) * 0.65); }
       else if (t === T.Prop) S.put(prop, -1, X, g, Y, r() * 6.3, 1, 0.6 + r() * 0.7);
       else if (t === T.Rubble) S.put(rubble, c, X, g, Y, r() * 6.3, 0.9 + r() * 0.25);
-      else if (t < T.Water && t !== T.Road && t !== T.Mud && r() < th.decorChance[z % th.decorChance.length]) { const l = decor[z % decor.length]; if (l.length) S.put(l[Math.floor(r() * l.length)], -1, X + j() * 2, g, Y + j() * 2, r() * 6.3, 0.7 + r() * 0.6); }
+      else if (t < T.Water && t !== T.Road && t !== T.Mud && r() < th.decorChance[z % th.decorChance.length] * (this.ground.deco?.[c] ? 0.3 : 1)) { const l = decor[z % decor.length]; if (l.length) S.put(l[Math.floor(r() * l.length)], -1, X + j() * 2, g, Y + j() * 2, r() * 6.3, 0.7 + r() * 0.6); }
     }
     // Gebirge um die Karte herum, damit sie nirgends einfach aufhört
     for (let y = -7; y < h + 7; y += 2) for (let x = -7; x < w + 7; x += 2) { if (x > -1 && y > -1 && x < w && y < h) continue; const s = 1.5 + r() * 0.9; S.put(rocks[Math.floor(r() * rocks.length)], -1, x + r(), 0.1, y + r(), r() * 6.3, s, s * (0.9 + r() * 0.7)); }
     for (const [x, y] of this.ground.veins) S.put(vein, y * w + x + 1e6, x + 1, this.height(x + 1, y + 1), y + 1, r() * 6.3, 1);
-    this.world.add(S.finish());
+    const B = (this.blocks = new Scenery(18)); // größere Blöcke: viele verschiedene Stücke, also lieber weniger Aufrufe
+    th.dress?.({ ground: this.ground, kind: (f, flat) => B.kind(f().build(), solid, flat ? null : depth), put: (k, x, y, z, turn) => B.put(k, -1, x, y, z, turn, 1), find: (k, c, x, y, z, turn) => B.put(k, c, x, y, z, turn, 1), height: (x, y) => this.height(x, y) });
+    this.world.add(S.finish(), B.finish());
   }
+  /** Hier steht jetzt ein Gebäude: Fundstücke weg */
+  cover(c: number): void { this.blocks.drop(c, true); }
   /** Kachel ist leer geräumt */
   clear(c: number, now = false): void { this.ground.tiles[c] = T.Open; this.scenery.drop(c, now); }
 
@@ -163,7 +186,7 @@ export class Stage {
     const r = Math.min(60, e.span * (aspect < 1 ? 0.75 / aspect : 0.75 * aspect) + 5), step = (r * 2) / this.sun.shadow.mapSize.x, sx = Math.round(e.x / step) * step, sy = Math.round(e.y / step) * step, cam = this.sun.shadow.camera;
     this.sun.position.set(sx - 22, 40, sy + 13); this.sun.target.position.set(sx, 0, sy);
     if (cam.right !== r) { cam.left = cam.bottom = -r; cam.right = cam.top = r; cam.near = 1; cam.far = 100; cam.updateProjectionMatrix(); }
-    this.scenery.tick(dt); this.effects(dt);
+    this.scenery.tick(dt); this.blocks.tick(dt); this.effects(dt);
     for (const b of this.batches.values()) b.end();
     this.gl.render(this.scene, this.cam);
   }

@@ -75,27 +75,6 @@ export function fieldWall(k: Masonry, shape: Shape): Model {
   if (shape !== Shape.Line && shape !== Shape.Tee) { facet(m, 0.38, 0.43, 0.78, 8, a, 0, 0.39, 0, { rot: [0, 0.3927, 0] }); facet(m, 0.42, 0.42, 0.12, 8, b, 0, 0.82, 0, { rot: [0, 0.3927, 0] }); facet(m, 0.45, 0.47, 0.14, 8, c, 0, 0.07, 0, { rot: [0, 0.3927, 0] }); }
   return m;
 }
-/** Verfallene Mauer: gleicher Aufbau wie eine heile, aber mit Lücken, Scharten und Moos */
-export function ruin(k: { stone: [string, string, string]; moss: string; mossTop: string }, shape: Shape, kind: number): Model {
-  const m = new Model(), [a, b, c] = k.stone, h = 1, T = 0.84, arms = ARMS[shape], post = shape !== Shape.Line && shape !== Shape.Tee;
-  arms.forEach(([dx, dz], i) => {
-    const ax = dx !== 0, B = (l: number, hh: number, t: number, col: string, at: number, y: number, off = 0, bevel = 0, turn = 0) => { const X = ax ? dx * at : off, Z = ax ? off : dz * at; return bevel ? m.brick(ax ? l : t, hh, ax ? t : l, col, X, y, Z, { rot: [0, turn, 0] }, bevel) : m.box(ax ? l : t, hh, ax ? t : l, col, X, y, Z); };
-    const q = rnd(kind * 13 + i * 5), low = kind === 1 && i === 0 ? 0.3 : 0; B(0.5, 0.16, T, c, 0.25, 0.08); B(0.5, h - low, T - 0.1, a, 0.25, (h - low) / 2);
-    // Oberkante: einzelne Steine liegen noch, andere fehlen
-    B(0.24, 0.16, T - 0.04, b, 0.12, h - low + 0.06, 0, 0.035, (q - 0.5) * 0.08); if (q > 0.35) B(0.23, 0.12, T * 0.7, a, 0.38, h - low + 0.04, (q - 0.5) * 0.16, 0.035, q * 0.14);
-    for (const s of [-1, 1]) { const r = rnd(kind * 7 + i * 11 + s * 3); if (r > 0.45) B(0.24, 0.24, 0.18, b, 0.12 + r * 0.16, h - low + 0.24, s * (T / 2 - 0.1), 0.035); B(0.19, 0.13, 0.04, r > 0.5 ? b : c, 0.14 + r * 0.2, 0.3 + r * 0.4, s * (T / 2 - 0.04), 0.014); }
-    if (kind === 2) for (const s of [-1, 1]) B(0.16, 0.4, 0.03, "#24232a", 0.0, 0.52, s * (T / 2 - 0.04));
-  });
-  // Ecken und einzelne Stücke: abgebrochener Turmstumpf, die Steine steigen zu einer Seite an
-  const H = post ? h * [0.98, 0.72, 0.86][kind] : h; if (post) {
-    const o: Opt = { rot: [0, 0.3927, 0] }; facet(m, 0.48, 0.52, H, 8, a, 0, H / 2, 0, o); facet(m, 0.55, 0.58, 0.16, 8, c, 0, 0.08, 0, o); facet(m, 0.43, 0.49, 0.05, 8, b, 0, H + 0.02, 0, o);
-    for (let i = 0; i < 8; i++) { const t = ((i + kind * 3) / 8) * 6.283, g = Math.max(0, Math.cos((i / 8) * 6.283)) * 0.36 + rnd(kind * 9 + i) * 0.12 - 0.06; if (g > 0.03) on(m, t, 0.36, H + g / 2, 0.24, g + 0.06, 0.34, i % 2 ? a : b, {}, 0.035); }
-    for (let i = 0; i < 4; i++) { const q = rnd(kind * 5 + i * 3); on(m, side(i * 2 + 1, 8) - 0.3927, 0.465, 0.3 + q * (H - 0.5), 0.05, 0.13, 0.2, q > 0.5 ? b : c, {}, 0.015); } m.rock(0.13, b, -0.08, H + 0.08, 0.1, { s: [1.2, 0.7, 1] });
-  }
-  m.ball(0.2, k.moss, 0.2, post ? H + 0.05 : h * (kind === 1 ? 0.72 : 1.02), -0.18, { top: k.mossTop, s: [1.3, 0.35, 1.1] }); if (!post && kind !== 1) m.ball(0.15, k.moss, -0.14, 0.34, T / 2 - 0.05, { top: k.mossTop, s: [1.3, 1.5, 0.3] });
-  return m;
-}
-
 // ---------- Türme ----------
 /**
  * Unterbau eines Turms auf einem Feld. Gibt die Höhe zurück, auf der die Waffe steht.

@@ -549,7 +549,7 @@ export abstract class World implements Match {
   // ---------- Übertragung ----------
   intro(): object {
     const { w, h, veins, sockets, spots, starts, doors } = this.land;
-    return { w, h, tiles: pack(this.land.tiles), zone: pack(this.land.zone), veins, sockets, starts, doors, spots: spots.map(({ x, y, r, kind, gates }) => ({ x, y, r, kind, gates })) };
+    return { w, h, tiles: pack(this.land.tiles), zone: pack(this.land.zone), veins, sockets, starts, doors, spots: spots.map(({ x, y, r, kind, gates }) => ({ x, y, r, kind, gates })), ...(this.land.deco ? { deco: pack(this.land.deco), relics: this.land.relics ?? [] } : {}) };
   }
   snapshot(): object {
     const m: Record<string, number[]> = {}, b: Record<string, number[]> = {};

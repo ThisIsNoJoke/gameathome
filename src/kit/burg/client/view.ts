@@ -11,8 +11,8 @@ import { bits, settler } from "./parts";
 import { Stage, type Theme } from "./stage";
 import { Panel } from "./ui";
 
-export type Intro = { w: number; h: number; tiles: string; zone: string; veins: [number, number][]; sockets: [number, number][]; starts: [number, number][]; doors: [number, number][]; spots: { x: number; y: number; r: number; kind: number; gates: number[] }[] };
-export type Map_ = { w: number; h: number; tiles: Uint8Array; zone: Uint8Array; veins: [number, number][]; sockets: [number, number][]; spots: Intro["spots"]; doors: [number, number][] };
+export type Intro = { w: number; h: number; tiles: string; zone: string; veins: [number, number][]; sockets: [number, number][]; starts: [number, number][]; doors: [number, number][]; spots: { x: number; y: number; r: number; kind: number; gates: number[] }[]; deco?: string; relics?: [number, number, number, number][] };
+export type Map_ = { w: number; h: number; tiles: Uint8Array; zone: Uint8Array; veins: [number, number][]; sockets: [number, number][]; spots: Intro["spots"]; doors: [number, number][]; deco?: Uint8Array; relics?: [number, number, number, number][] };
 export type Game<S extends Snap> = {
   defs: Defs; hat: "stroh" | "kapuze"; theme(style: string): Theme; /** shape: wie eine Mauer an ihre Nachbarn anschließt (castle.ts) */ build(id: string, lv: number, shape?: number): Model; mobs: Record<string, () => Model>;
   /** Weitere Modelle unter eigenem Namen, zum Setzen in props() */
@@ -75,7 +75,7 @@ export class BurgView<S extends Snap> implements View<S> {
   // ---------- Beginn ----------
   start(i: Intro, lobby: LobbyMsg): void {
     this.lobby = lobby; this.seen = 0;
-    this.land = { ...i, tiles: unpack(i.tiles), zone: unpack(i.zone) };
+    this.land = { ...i, tiles: unpack(i.tiles), zone: unpack(i.zone), deco: i.deco ? unpack(i.deco) : undefined };
     this.taken = new Int32Array(i.w * i.h); this.bodies.clear(); this.towers.clear(); this.floats.length = this.bolts.length = this.marks.length = 0; this.placing = -1; this.picked = 0; this.me = null;
     const style = lobby.settings.map ?? "";
     if (!this.stage || this.style !== style) {
@@ -103,7 +103,7 @@ export class BurgView<S extends Snap> implements View<S> {
     for (const c in s.gone) if (this.land.tiles[Number(c)] >= T.Water) this.stage.clear(Number(c), this.seen === 0);
     this.seen++;
     this.taken.fill(0);
-    for (const id in s.b) { const b = s.b[id], d = this.game.defs.builds[b[0]]; for (let i = 0; i < d.size * d.size; i++) this.taken[(b[2] + Math.floor(i / d.size)) * this.land.w + b[1] + (i % d.size)] = Number(id); }
+    for (const id in s.b) { const b = s.b[id], d = this.game.defs.builds[b[0]]; for (let i = 0; i < d.size * d.size; i++) { const c = (b[2] + Math.floor(i / d.size)) * this.land.w + b[1] + (i % d.size); this.taken[c] = Number(id); this.stage.cover(c); } }
     if (this.picked && !s.b[this.picked]) this.picked = 0;
     for (const e of s.ev) this.happen(e, s);
     this.panel.update(s);
