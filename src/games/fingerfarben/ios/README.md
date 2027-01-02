@@ -20,6 +20,7 @@ Mit einer kostenlosen Apple-ID läuft die App sieben Tage, dann neu installieren
 
 - `Fingerfarben/PaintView.swift` zeigt das Spiel, `Bridge.swift` speichert und teilt, `Store.swift` kauft.
 - Gegenstück im Spiel: `../client/native.ts`. Im Browser ist `app` dort `false`, dann ändert sich am Spieleabend nichts.
+- Name der App: deutsch „Fingerfarben“, englisch „Finger Paint Pal“. Steht in `Fingerfarben/de.lproj`, `Fingerfarben/en.lproj` und `../client/words.ts`, für den Store zusätzlich je Sprache in App Store Connect.
 - Welche Bilder gratis sind: `../packs.ts`. Die Kennungen der Pakete müssen genauso in App Store Connect angelegt werden.
 
 ## Vor dem Store noch offen

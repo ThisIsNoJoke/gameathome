@@ -5,7 +5,7 @@ import { app } from "./native";
 export const german = !app || navigator.language.toLowerCase().startsWith("de");
 export const say = (de: string, en: string): string => german ? de : en;
 /** Name der App. Der englische ist noch ein Arbeitstitel; er steht auch in ios/Fingerfarben/en.lproj/InfoPlist.strings */
-export const NAME = say("Fingerfarben", "Finger Paint Pals");
+export const NAME = say("Fingerfarben", "Finger Paint Pal");
 
 const TEXTURES_EN = ["Smooth", "Crayon", "Glitter", "Dots", "Stripes", "Stars", "Hearts", "Plaid", "Waves", "Fur", "Bricks", "Scales"];
 export const texture = (i: number, de: string) => say(de, TEXTURES_EN[i]);
