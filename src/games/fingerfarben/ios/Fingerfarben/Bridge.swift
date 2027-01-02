@@ -20,14 +20,10 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDeleg
 
     func start(_ view: WKWebView) {
         self.view = view
+        load()
         #if SHOP
         store.changed = { [weak self] in self?.tellOwned() }
-        Task {
-            await store.refresh()
-            load()
-        }
-        #else
-        load()
+        Task { await store.refresh() }
         #endif
     }
 
@@ -99,6 +95,11 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDeleg
     }
 
     // MARK: Seite
+
+    #if SHOP
+    /// Hat sich beim Laden etwas geändert, erfährt es die Seite jetzt. Bleibt alles gleich, tut sie nichts.
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { tellOwned() }
+    #endif
 
     /// Nur die eigenen Dateien, nie eine fremde Seite
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {

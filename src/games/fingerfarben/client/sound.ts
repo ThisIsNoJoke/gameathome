@@ -44,6 +44,13 @@ function slide(from: number, to: number, long: number, loud: number, type: Oscil
   g.gain.setValueAtTime(0, now); g.gain.linearRampToValueAtTime(loud, now + 0.015); g.gain.exponentialRampToValueAtTime(0.0008, now + long);
   o.connect(g).connect(out!); o.start(now); o.stop(now + long + 0.05);
 }
+/** Kurzer Satz für Kinder, die noch nicht lesen. Spricht die Stimme des Geräts, ohne Internet; nie zwei Sätze übereinander. */
+export function speak(text: string, lang: string): void {
+  if (!on || !("speechSynthesis" in window) || speechSynthesis.speaking) return;
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = lang; u.rate = 0.95;
+  speechSynthesis.speak(u);
+}
 const SCALE = [523, 587, 659, 784, 880, 1047, 1175, 1319];
 export type Blip = "plop" | "boing" | "sniff" | "inhale" | "sneeze" | "chime" | "whoosh" | "thud" | "purr" | "beat" | "horn";
 /** Kleine Geräusche auf der Bühne. n: Tonhöhe, wenn mehrere hintereinander kommen. */

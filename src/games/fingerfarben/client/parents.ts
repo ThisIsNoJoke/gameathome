@@ -82,6 +82,8 @@ export function guide(back: () => void = close): void {
   d.querySelector("button")!.onclick = back;
 }
 
+/** Nur in der Fassung mit Käufen */
+const PAYING = say(`<h3>Käufe</h3><p>Käufe laufen vollständig über Apple. Wenn Sie „Mehr Bilder“ öffnen, fragt das iPad beim App Store die Preise ab. Die App erfährt nur, welche Bilder freigeschaltet sind, nie Ihre Zahlungsdaten.</p>`, `<h3>Purchases</h3><p>Apple handles all purchases. When you open “More pictures”, the iPad asks the App Store for prices. The app only learns which pictures are unlocked and never sees your payment details.</p>`);
 const ADULTS = say("Für Erwachsene", "For grown-ups"), BACK = say("Weiter malen", "Keep painting");
 const tone = () => soundOn() ? say("Ton ausschalten", "Turn sound off") : say("Ton einschalten", "Turn sound on");
 function menu(a: Actions): void {
@@ -100,15 +102,16 @@ function menu(a: Actions): void {
     if (!b || !what) return;
     if ((what === "clear" || what === "quit") && sure !== what) { sure = what; b.textContent = what === "clear" ? say("Wirklich leeren? Noch einmal tippen", "Really clear it? Tap again") : "Wirklich beenden? Noch einmal tippen"; b.classList.add("sure"); return; }
     if (what === "sound") { toggleSound(); b.textContent = tone(); return; }
-    if (what === "privacy") { const p = show(`${PRIVACY}<button class="main">${say("Fertig", "Done")}</button>`, 300); p.firstElementChild!.classList.add("guide"); p.querySelector("button")!.onclick = () => menu(a); return; }
+    if (what === "privacy") { const p = show(`${PRIVACY}${a.shop ? PAYING : ""}<button class="main">${say("Fertig", "Done")}</button>`, 300); p.firstElementChild!.classList.add("guide"); p.querySelector("button")!.onclick = () => menu(a); return; }
     if (what === "guide") return guide(() => menu(a));
     close();
     if (what !== "close") a[what as keyof Actions]?.();
   };
 }
 
-export function gate(a: Actions, alone: boolean): void {
-  solo = alone;
+export function gate(a: Actions, alone: boolean): void { solo = alone; adults(() => menu(a)); }
+/** Rechenaufgabe, danach geht es weiter. Alles, was mit Geld oder Löschen zu tun hat, liegt dahinter. */
+export function adults(then: () => void): void {
   const x = 6 + Math.floor(Math.random() * 4), y = 6 + Math.floor(Math.random() * 4), right = String(x * y);
   const d = show(`<h2>${ADULTS}</h2><p class="sum">${x} × ${y} = <output>?</output></p>
     <div class="keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button>${n}</button>`).join("")}<button data-back class="wide">${say("Zurück zum Malen", "Back to painting")}</button><button>0</button></div>`, 15);
@@ -117,7 +120,7 @@ export function gate(a: Actions, alone: boolean): void {
     typed += n;
     d.querySelector("output")!.textContent = typed;
     if (typed.length < right.length) return;
-    if (typed === right) menu(a); else close();
+    if (typed === right) then(); else close();
   };
   d.onclick = (e) => {
     const b = (e.target as Element).closest("button");

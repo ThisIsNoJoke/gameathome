@@ -14,7 +14,7 @@ let owned = host.ffOwned ?? [];
 const listeners = new Set<() => void>();
 export const ownedPacks = () => owned;
 export const onOwned = (f: () => void) => { listeners.add(f); return () => listeners.delete(f); };
-if (app) host.ffOwnedChanged = (ids) => { owned = ids; for (const f of listeners) f(); };
+if (app) host.ffOwnedChanged = (ids) => { if (String(ids) === String(owned)) return; owned = ids; for (const f of listeners) f(); };
 
 async function ask<T>(m: Record<string, unknown>, otherwise: T): Promise<T> {
   try { return (await port!.postMessage(m)) as T; } catch { return otherwise; }

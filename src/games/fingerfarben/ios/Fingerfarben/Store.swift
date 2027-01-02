@@ -6,10 +6,15 @@ import UIKit
 /// Bilderpakete als Einmalkäufe über den App Store. Kein eigener Server, kein Konto.
 @MainActor
 final class Store {
-    static let ids = ["fingerfarben.baustelle", "fingerfarben.unterwegs", "fingerfarben.tiere", "fingerfarben.alles"]
+    static let ids = ["fingerfarben.baustelle", "fingerfarben.einsatz", "fingerfarben.flitzer", "fingerfarben.reise", "fingerfarben.tiere", "fingerfarben.bunt", "fingerfarben.alles"]
 
     var changed: () -> Void = {}
-    private(set) var owned: Set<String> = []
+    /// Zuletzt bekannter Stand aus einer Datei: So geht die App sofort auf, ohne auf StoreKit zu warten
+    private(set) var owned: Set<String> = {
+        guard let data = try? Data(contentsOf: Store.file), let ids = try? JSONDecoder().decode(Set<String>.self, from: data) else { return [] }
+        return ids
+    }()
+    private static let file = URL.applicationSupportDirectory.appending(path: "kaeufe.json")
     var ownedList: [String] { owned.sorted() }
     private var products: [String: Product] = [:]
     private var updates: Task<Void, Never>?
@@ -33,6 +38,8 @@ final class Store {
         }
         guard now != owned else { return }
         owned = now
+        try? FileManager.default.createDirectory(at: URL.applicationSupportDirectory, withIntermediateDirectories: true)
+        try? JSONEncoder().encode(now).write(to: Self.file, options: .atomic)
         changed()
     }
 
