@@ -3,6 +3,7 @@
 import { mkdirSync } from "node:fs";
 import { crc32, deflateSync } from "node:zlib";
 import { createRequire } from "node:module";
+import { ROOT, type Joint } from "./art";
 const here = import.meta.dir, assets = `${here}/../Fingerfarben/Assets.xcassets`, page = `${here}/../../../../../public/games/fingerfarben`;
 const { chromium } = createRequire(process.env.PLAYWRIGHT ?? `${here}/`)("playwright");
 const out = await Bun.build({ entrypoints: [`${here}/page.ts`], target: "browser", format: "iife" });
@@ -10,7 +11,7 @@ if (!out.success) { console.error(out.logs.join("\n")); process.exit(1); }
 const b = await chromium.launch(), p = await b.newPage();
 await p.setContent("<body></body>");
 await p.addScriptTag({ content: await out.outputs[0].text() });
-type Made = { icon: string; touch: string; sheet: string; hand: string; parts: { name: string; x: number; y: number; w: number; h: number; url: string }[]; box: number[] };
+type Made = { icon: string; touch: string; sheet: string; hand: string; w: number; h: number; parts: (Joint & { x: number; y: number; w: number; h: number; px: number; py: number; url: string })[] };
 const made = (await p.evaluate("made()")) as Made;
 await b.close();
 const save = (path: string, url: string) => Bun.write(path, Buffer.from(url.slice(url.indexOf(",") + 1), "base64"));
@@ -34,15 +35,29 @@ await save(`${page}/icon.png`, made.touch);
 await asset("StartSheet", made.sheet);
 await asset("StartHand", made.hand);
 for (const q of made.parts) await asset(`Start-${q.name}`, q.url);
-const [x, y, w, h] = made.box;
+const f = (v: number) => String(Math.round(v * 1000) / 1000);
 await Bun.write(`${here}/../Fingerfarben/HandParts.swift`, `import CoreGraphics
 
-/// Erzeugt von art/build.ts: wo die Teile des Handabdrucks im Bild "StartHand" liegen, von hinten nach vorn
-enum HandParts {
-    static let size = CGSize(width: ${w}, height: ${h})
-    static let all: [(name: String, frame: CGRect)] = [
-${made.parts.map((q) => `        ("${q.name}", CGRect(x: ${q.x - x}, y: ${q.y - y}, width: ${q.w}, height: ${q.h})),`).join("\n")}
+/// Erzeugt von art/build.ts aus dem Gerüst in art/art.ts: die Teile der Hand, von hinten nach vorn, und wie sie als Dinosaurier stehen
+struct HandPart {
+    let name: String
+    /// Lage im Elternteil, sonst in der Hand
+    let frame: CGRect
+    /// Gelenk, als Anteil der eigenen Größe
+    let pivot: CGPoint
+    /// Grad, Breite und Länge als Dinosaurier
+    let turn, wide, long: Double
+    /// Wächst erst beim Verwandeln
+    let late: Bool
+    let parent: String?
+
+    static let size = CGSize(width: ${made.w}, height: ${made.h})
+    static let wholeTurn: Double = ${f(ROOT.turn)}, wholeSize = ${f(ROOT.size)}, right = ${f(ROOT.right)}, down = ${f(ROOT.down)}
+    static let all = [
+${made.parts.map((q) => `        HandPart(name: "${q.name}", frame: CGRect(x: ${q.x}, y: ${q.y}, width: ${q.w}, height: ${q.h}), pivot: CGPoint(x: ${f(q.px)}, y: ${f(q.py)}), turn: ${f(q.turn)}, wide: ${f(q.wide)}, long: ${f(q.long)}, late: ${Boolean(q.late)}, parent: ${q.on ? `"${q.on}"` : "nil"}),`).join("\n")}
     ]
 }
 `);
-console.log("Hand", made.box, made.parts.map((q) => `${q.name} ${q.w}x${q.h}`).join(", "));
+// Für Vorschauen im Browser: dieselben Maße als JSON
+if (process.argv[2]) await Bun.write(process.argv[2], JSON.stringify({ w: made.w, h: made.h, root: ROOT, parts: made.parts.map(({ url, ...q }) => q) }));
+console.log("Hand", made.w, made.h);

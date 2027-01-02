@@ -19,8 +19,8 @@ Mit einer kostenlosen Apple-ID läuft die App sieben Tage, dann neu installieren
 ## Aufbau
 
 - `Fingerfarben/PaintView.swift` zeigt das Spiel, `Bridge.swift` speichert und teilt, `Store.swift` kauft.
-- Start: `LaunchScreen.storyboard` ist das Standbild von iOS, `Splash.swift` legt dasselbe Bild darüber, lässt den Handabdruck loslaufen und geht, sobald die Seite `shown` meldet. Es hält nichts auf.
-- App-Symbol und Startbild malt `art/build.ts` mit dem Pinsel des Spiels. Maße im Storyboard und in `Splash.swift` müssen gleich bleiben.
+- Start: `LaunchScreen.storyboard` ist das Standbild von iOS, `Splash.swift` legt dasselbe Bild darüber, verwandelt die Hand in einen Dinosaurier und lässt ihn davonlaufen. Der Grund verschwindet, sobald die Seite `shown` meldet, der Rest beim ersten Tippen (`hurry`). Es hält nichts auf.
+- App-Symbol und Startbild malt `art/build.ts` mit dem Pinsel des Spiels, das Gerüst der Hand steht in `art/art.ts` (`RIG`). Maße im Storyboard und in `Splash.swift` müssen gleich bleiben.
 - Gegenstück im Spiel: `../client/native.ts`. Im Browser ist `app` dort `false`, dann ändert sich am Spieleabend nichts.
 - Welche Bilder gratis sind: `../packs.ts`. Die Kennungen der Pakete müssen genauso in App Store Connect angelegt werden.
 

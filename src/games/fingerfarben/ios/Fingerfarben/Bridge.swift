@@ -60,6 +60,9 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDeleg
         case "shown":
             NotificationCenter.default.post(name: .pageShown, object: nil)
             return (true, nil)
+        case "hurry":
+            NotificationCenter.default.post(name: .pageTouched, object: nil)
+            return (true, nil)
         case "save":
             guard let text = body["text"] as? String else { return (false, nil) }
             do { try text.write(to: Self.artFile, atomically: true, encoding: .utf8) } catch { return (false, nil) }

@@ -17,13 +17,13 @@
                                 <rect key="frame" x="0.0" y="0.0" width="1180" height="820"/>
                             </imageView>
                             <imageView userInteractionEnabled="NO" contentMode="scaleAspectFit" image="StartHand" translatesAutoresizingMaskIntoConstraints="NO" id="FFh-a0-001">
-                                <rect key="frame" x="343.5" y="155.5" width="493" height="508.5"/>
+                                <rect key="frame" x="285.8" y="82" width="608.5" height="656"/>
                                 <constraints>
-                                    <constraint firstAttribute="width" secondItem="FFh-a0-001" secondAttribute="height" multiplier="908:937" id="FFc-00-001"/>
+                                    <constraint firstAttribute="width" secondItem="FFh-a0-001" secondAttribute="height" multiplier="872:940" id="FFc-00-001"/>
                                 </constraints>
                             </imageView>
                         </subviews>
-                        <color key="backgroundColor" red="0.47" green="0.69" blue="0.67" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
+                        <color key="backgroundColor" red="0.5" green="0.64" blue="0.78" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
                         <constraints>
                             <constraint firstItem="FFs-h0-001" firstAttribute="top" secondItem="FFr-o0-001" secondAttribute="top" id="FFc-00-002"/>
                             <constraint firstAttribute="bottom" secondItem="FFs-h0-001" secondAttribute="bottom" id="FFc-00-003"/>
@@ -31,9 +31,9 @@
                             <constraint firstAttribute="trailing" secondItem="FFs-h0-001" secondAttribute="trailing" id="FFc-00-005"/>
                             <constraint firstItem="FFh-a0-001" firstAttribute="centerX" secondItem="FFr-o0-001" secondAttribute="centerX" id="FFc-00-006"/>
                             <constraint firstItem="FFh-a0-001" firstAttribute="centerY" secondItem="FFr-o0-001" secondAttribute="centerY" id="FFc-00-007"/>
-                            <constraint firstItem="FFh-a0-001" firstAttribute="width" relation="lessThanOrEqual" secondItem="FFr-o0-001" secondAttribute="width" multiplier="0.7" id="FFc-00-008"/>
-                            <constraint firstItem="FFh-a0-001" firstAttribute="height" relation="lessThanOrEqual" secondItem="FFr-o0-001" secondAttribute="height" multiplier="0.62" id="FFc-00-009"/>
-                            <constraint firstItem="FFh-a0-001" firstAttribute="height" secondItem="FFr-o0-001" secondAttribute="height" multiplier="0.62" priority="900" id="FFc-00-010"/>
+                            <constraint firstItem="FFh-a0-001" firstAttribute="width" relation="lessThanOrEqual" secondItem="FFr-o0-001" secondAttribute="width" multiplier="0.8" id="FFc-00-008"/>
+                            <constraint firstItem="FFh-a0-001" firstAttribute="height" relation="lessThanOrEqual" secondItem="FFr-o0-001" secondAttribute="height" multiplier="0.8" id="FFc-00-009"/>
+                            <constraint firstItem="FFh-a0-001" firstAttribute="height" secondItem="FFr-o0-001" secondAttribute="height" multiplier="0.8" priority="900" id="FFc-00-010"/>
                         </constraints>
                     </view>
                 </viewController>
@@ -43,7 +43,7 @@
         </scene>
     </scenes>
     <resources>
-        <image name="StartHand" width="908" height="937"/>
+        <image name="StartHand" width="872" height="940"/>
         <image name="StartSheet" width="1600" height="1200"/>
     </resources>
 </document>

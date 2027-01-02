@@ -671,6 +671,7 @@ if (native.app) {
     if (!openSheets(native.ownedPacks()).includes(paper.sheet)) begun("leer");
   });
   for (const kind of ["pointerdown", "pointerup"]) addEventListener(kind, sound.wake, { capture: true });
+  addEventListener("pointerdown", native.hurry, { capture: true, once: true });
   document.addEventListener("visibilitychange", () => { if (document.hidden) sound.quiet(); });
   // Nur gekaufte Bilder brauchen noch die andere Art von Figuren
   setTimeout(() => { if (openSheets(native.ownedPacks()).some((s) => PICTURES[s].areas.length && !STAGED.has(s))) alive.warm(); }, 6000);
