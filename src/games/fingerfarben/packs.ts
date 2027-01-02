@@ -3,8 +3,6 @@ import { SHEETS, type SheetId } from "./shared";
 
 /** Gratis. Bilder hier eintragen oder streichen genügt: Was fehlt, ist automatisch verschlossen und wird verkauft. */
 export const FREE_SHEETS: SheetId[] = ["leer", "leer-2", "bagger", "dino", "katze", "rakete", "schmetterling"];
-/** Bild der Woche: Jeden Montag ist das nächste hieraus gratis, danach geht es von vorn los. Nur Bilder mit neuer Geschichte (client/play/list.ts). */
-export const WEEKLY: SheetId[] = ["feuerwehr", "fisch", "polizei", "eis", "rennwagen", "traktor", "auto", "hubschrauber", "krankenwagen", "muellauto"];
 /** "pakete": kleine Themenpakete und alles zusammen. "alles": nur der eine Kauf für alle Bilder. */
 export const SELL = "pakete" as "alles" | "pakete";
 
@@ -36,6 +34,8 @@ export function closedSheets(owned: Iterable<string>): SheetId[] {
 }
 /** Was in diesem Paket wirklich dazukommt */
 export const gain = (p: Pack): SheetId[] => p.sheets.filter((s) => !FREE_SHEETS.includes(s));
+/** Bild der Woche: Jeden Montag ist das nächste hieraus gratis, danach geht es von vorn los. Alle verschlossenen Bilder, reihum aus jedem Paket eins. */
+export const WEEKLY: SheetId[] = Array.from({ length: 20 }, (_, i) => PACKS.flatMap((p) => gain(p).slice(i, i + 1))).flat();
 /** Das Bild dieser Woche, oder null, wenn die Familie schon alle daraus hat. Rechnet nur mit der Uhr des iPads, ohne Internet. */
 export function weekly(owned: Iterable<string>, now = Date.now()): SheetId | null {
   // Tage nach Ortszeit, der 1.1.1970 war ein Donnerstag: + 3 lässt die Woche am Montag beginnen

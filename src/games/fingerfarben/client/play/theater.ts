@@ -2,7 +2,7 @@
 import { AmbientLight, BufferAttribute, BufferGeometry, CanvasTexture, Color, DataTexture, DirectionalLight, DoubleSide, Float32BufferAttribute, Group, HemisphereLight, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, MeshLambertMaterial, MirroredRepeatWrapping, type Object3D, BasicShadowMap, type Material, PerspectiveCamera, Plane, PlaneGeometry, Raycaster, Scene, ShaderChunk, SRGBColorSpace, type Texture, Vector2, Vector3, WebGLRenderer, WebGLRenderTarget } from "three";
 import { H, W, type SheetId } from "../../shared";
 import { PICTURES } from "../pictures";
-import { bounds, card, half, INK, inkSheet, ribbon, SHEET, shape, top, type Box, type P2 } from "./cut";
+import { bounds, card, half, INK, inkSheet, lines, ribbon, SHEET, shape, top, type Box, type P2 } from "./cut";
 import type { Act, Piece, Play, Script } from "./script";
 import { skin } from "./skin";
 import { Thing } from "./thing";
@@ -20,6 +20,8 @@ ShaderChunk.shadowmap_pars_fragment = ShaderChunk.shadowmap_pars_fragment.replac
 
 /** Höhe des Bodens */
 export const GROUND = -505;
+/** Von so vielen Blättern bleiben die ausgeschnittenen Formen liegen, je etwa 2,5 MB. Neu schneiden dauert nur wenige Bilder lang. */
+const KEEP = 12;
 const { sin, PI, min, max, abs } = Math;
 export const lim = (v: number, a = 0, b = 1): number => min(b, max(a, v));
 export const mix = (a: number, b: number, t: number): number => a + (b - a) * t;
@@ -107,7 +109,8 @@ export class Theater {
   ahead(list: Iterable<SheetId>): void {
     if (this.shown || this.cutAll) return;
     for (const sheet of list) {
-      const script = this.find(sheet)!;
+      if (this.shapes.size >= KEEP && !this.shapes.has(sheet)) break;
+      const script = this.find(sheet); if (!script) continue;
       let kept = this.shapes.get(sheet);
       if (!kept) this.shapes.set(sheet, kept = new Map());
       for (const [name, p] of Object.entries(script.pieces)) if (!kept.has(name)) { const c = this.snip(sheet, p); if (c) { kept.set(name, c.cut); return; } }
@@ -119,8 +122,10 @@ export class Theater {
     const script = this.find(sheet)!;
     if (!this.lit()) return;
     this.clear(); this.forget();
-    let kept = this.shapes.get(sheet)!;
-    if (!kept) this.shapes.set(sheet, kept = new Map());
+    // Das zuletzt benutzte Blatt steht hinten, das am längsten unbenutzte räumt seinen Platz
+    const kept: Made["cuts"] = this.shapes.get(sheet) ?? new Map();
+    this.shapes.delete(sheet); this.shapes.set(sheet, kept);
+    for (const [old, cut] of this.shapes) { if (this.shapes.size <= KEEP) break; for (const c of cut.values()) { c.face.dispose(); c.edge.dispose(); } this.shapes.delete(old); }
     const pic = PICTURES[sheet], cloth = new Map<string, Cloth>(), cuts: Made["cuts"] = new Map(), made: Made = this.made = { sheet, script, cloth, cuts, ready: false, seen: false };
     yield;
     const weave = (name: string, own: number[], paths: string[] | null, p: { ink?: number[]; black?: number[]; pen?: number }, box: Box, back = false) => {
@@ -140,7 +145,7 @@ export class Theater {
       yield;
     }
     weave("sky", [], [], {}, SHEET, true);
-    if (script.land) {
+    if (script.land && script.land.ridge >= 0) {
       const { ridge, floor, marks = [] } = script.land, strip = (i: number): Box => { const y = Math.floor(bounds([pic.areas[i]]).y - 16); return { x: 0, y, w: W, h: H - y }; };
       weave("ridge", [ridge], null, {}, strip(ridge));
       if (floor !== ridge) weave("floor", [floor, ...marks], null, {}, strip(floor));
@@ -295,6 +300,40 @@ export class Theater {
   glow(t: Thing, v: number): void { for (const o of t.g.children as Skin[]) if (o.isMesh) { const m = o.material; m.emissive.setScalar(v); } }
   /** Durchscheinend wie eine Seifenblase */
   sheer(t: Thing, v: number): void { for (const o of t.g.children as Skin[]) if (o.isMesh) Object.assign(o.material, { transparent: true, opacity: v, depthWrite: false }); }
+  /** Macht aus einer flachen Trommel eine runde, die sich um ihre Achse (a nach b, Blattkoordinaten) dreht. Zurück kommt: wie weit gedreht. */
+  drum(t: Thing, a: P2, b: P2, deep = 0.5): (turn: number) => void {
+    const box = this.made!.cloth.get(t.name)!.box, outline = lines(this.paths(this.made!.sheet, this.made!.script.pieces[t.name])[0])[0], N = 36, M = 20, len = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / len, uy = (b[1] - a[1]) / len;
+    const at = Array.from({ length: N + 1 }, (_, i) => len * (0.006 + 0.988 * (1 - Math.cos(i / N * PI)) / 2)), wide = at.map(() => [0, 0]);
+    // Abstand des Umrisses von der Achse, oben und unten
+    for (let i = 1; i < outline.length; i++) { const q = (p: P2) => [(p[0] - a[0]) * ux + (p[1] - a[1]) * uy, -(p[0] - a[0]) * uy + (p[1] - a[1]) * ux], [u0, v0] = q(outline[i - 1]), [u1, v1] = q(outline[i]); at.forEach((u, k) => { if (u0 === u1 || (u - u0) * (u - u1) > 0) return; const v = v0 + (v1 - v0) * (u - u0) / (u1 - u0); wide[k][0] = min(wide[k][0], v); wide[k][1] = max(wide[k][1], v); }); }
+    const pos: number[] = [], idx: number[] = [], uv = new Float32BufferAttribute(new Float32Array((N + 1) * (M + 1) * 2), 2);
+    at.forEach((u, i) => { for (let j = 0; j <= M; j++) { const w = j / M * 2 * PI, mid = (wide[i][0] + wide[i][1]) / 2, r = (wide[i][1] - wide[i][0]) / 2, v = mid + sin(w) * (r - 2); pos.push(a[0] + ux * u - uy * v - t.home[0], t.home[1] - (a[1] + uy * u + ux * v), Math.cos(w) * r * deep); } });
+    for (let i = 0; i < N; i++) for (let j = 0; j < M; j++) { const k = i * (M + 1) + j; idx.push(k, k + 1, k + M + 1, k + 1, k + M + 2, k + M + 1); }
+    const g = new BufferGeometry(); g.setAttribute("position", new Float32BufferAttribute(pos, 3)); g.setAttribute("uv", uv); g.setIndex(idx); g.computeVertexNormals();
+    const m = this.skinned(g, (t.g.children[0] as Skin).material); m.userData.thing = t; t.g.add(m); this.extra.push(m);
+    const turn = (by: number) => { at.forEach((u, i) => { for (let j = 0; j <= M; j++) { const mid = (wide[i][0] + wide[i][1]) / 2, v = mid + sin(j / M * 2 * PI + by) * max(0, (wide[i][1] - wide[i][0]) / 2 - 13), k = lim(u, 12, len - 12); uv.setXY(i * (M + 1) + j, (a[0] + ux * k - uy * v - box.x) / box.w, (a[1] + uy * k + ux * v - box.y) / box.h); } }); uv.needsUpdate = true; };
+    turn(0);
+    return turn;
+  }
+  /** Macht aus einer Form, die über das ganze Blatt reicht (Wasser), eine biegsame Fläche über die ganze Bühne. Zurück kommt eine Funktion: Sie bekommt für jede Stelle x (Bühne), wie hoch das Wasser dort zusätzlich steht, und gibt die Oberkante zurück. */
+  sheet(t: Thing, deep: number): { top: (x: number) => number; shape: (high: (x: number) => number) => void } {
+    const box = this.made!.cloth.get(t.name)!.box, edge = top(this.paths(this.made!.sheet, this.made!.script.pieces[t.name])[0])!, N = 150, far = 2400, lip = H - Math.max(...edge.map((p) => p[1])) - 14;
+    // Unter dem gemalten Streifen geht das Wasser gespiegelt weiter, ohne die Kante noch einmal zu zeigen
+    const rows = [0, 20], from = [0, 20]; while (rows.at(-1)! < deep) { rows.push(rows.at(-1)! + (lip - 20) * 1.5); from.push(from.length % 2 ? 20 : lip); }
+    const R = rows.length;
+    const fold = (x: number) => { const u = Math.abs(((x + 800) % 3200 + 3200) % 3200); return u > 1600 ? 3200 - u : u; };
+    const rest = (x: number) => { const u = fold(x); let i = 1; while (i < edge.length - 1 && edge[i][0] < u) i++; const [x0, y0] = edge[i - 1], [x1, y1] = edge[i]; return mix(y0, y1, lim((u - x0) / (x1 - x0 || 1))); };
+    const pos = new Float32BufferAttribute(new Float32Array((N + 1) * R * 3), 3), uv: number[] = [], idx: number[] = [], xs = Array.from({ length: N + 1 }, (_, i) => mix(-far, far, i / N)), base = xs.map((x) => t.home[1] - rest(x));
+    xs.forEach((x, i) => rows.forEach((_, j) => { uv.push((lim(fold(x), 4, W - 4) - box.x) / box.w, (rest(x) - 7 + from[j] - box.y) / box.h); pos.setXYZ(i * R + j, x, 0, 0); if (i && j) { const c = i * R + j; idx.push(c - R - 1, c - R, c - 1, c - 1, c - R, c); } }));
+    const g = new BufferGeometry(); g.setAttribute("position", pos); g.setAttribute("uv", new Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
+    const normal = g.attributes.normal; for (let i = 0; i < normal.count; i++) normal.setXYZ(i, 0, 0.25, 0.97);
+    const old = [...t.g.children] as Skin[], m = this.skinned(g, old[0].material); m.frustumCulled = false; m.userData.thing = t; this.extra.push(m);
+    // Flach auf dem Blatt ist es noch die ausgeschnittene Form
+    t.g.add(m); m.visible = false; this.swap.push({ old, m });
+    return { top: (x) => t.y + (t.home[1] - rest(x - t.x)), shape: (high) => { xs.forEach((x, i) => { const y = base[i] + high(x + t.x); rows.forEach((v, j) => pos.setY(i * R + j, y + 7 - v)); }); pos.needsUpdate = true; } };
+  }
+  /** Ausgeschnittene Form gegen biegsame Fläche, sobald die Bühne aufgeht */
+  private readonly swap: { old: Skin[]; m: Skin }[] = [];
   /** Dunkler als gemalt, für das Innere von etwas: 1 = wie gemalt */
   shade(t: Thing, v: number): void { for (const [i, o] of (t.g.children as Skin[]).entries()) if (o.isMesh) o.material.color.setScalar(i % 2 ? v * 0.8 : v); }
   /** Mit dieser Farbe ist das Teil in der Mitte ausgemalt */
@@ -330,6 +369,9 @@ export class Theater {
     return new MeshBasicMaterial({ map: this.soft, color, transparent: true, depthWrite: false, opacity: 0, side: DoubleSide });
   }
   beam(t: Thing, v: number): void { const m = (t.g.children[0] as Mesh).material as MeshBasicMaterial; m.opacity = v; t.g.children[0].visible = v > 0.01; }
+  /** Etwas, das eine Geschichte selbst formt (Stiel) */
+  grow<T extends { mesh: Object3D; dispose(): void }>(q: T): T { this.world.add(q.mesh); this.grown.push(q); return q; }
+  private readonly grown: { mesh: Object3D; dispose(): void }[] = [];
   /** Eine Spur in der Farbe eines Teils. dark: dunkler als gemalt. */
   trail(from: string, flat: boolean, life: number, dark = 1, solid = 0.9): Trail { const q = new Trail(flat, life, this.color(from).multiplyScalar(dark), solid); this.world.add(q.mesh); this.extra.push(q.mesh); return q; }
   /** Was keine ausgeschnittene Form ist und beim Aufräumen ganz weg muss */
@@ -343,9 +385,9 @@ export class Theater {
     this.land.sky = this.skinned(sky, this.tint(cloth.get("sky")!, this.still, true));
     this.world.add(this.land.sky);
     if (!script.land) return;
-    const { band, rows = 9, fold } = script.land, c = cloth.get("floor") ?? cloth.get("ridge")!, b = c.box, u = (x: number) => (x + 800) / W, v = (y: number) => (y - b.y) / b.h;
+    const { band, rows = 9, fold } = script.land, c = cloth.get("floor") ?? cloth.get("ridge") ?? cloth.get("sky")!, b = c.box, u = (x: number) => (x + 800) / W, v = (y: number) => (y - b.y) / b.h;
     this.land.ridge = new Group();
-    for (const m of this.build("ridge", this.still, true)) { m.updateMorphTargets(); this.land.ridge.add(m); }
+    if (script.land.ridge >= 0) for (const m of this.build("ridge", this.still, true)) { m.updateMorphTargets(); this.land.ridge.add(m); }
     // Der Boden liegt, bemalt mit demselben Stück Blatt
     const pos: number[] = [], uv: number[] = [], idx: number[] = [], [y0, y1] = band;
     for (let i = 0; i <= rows; i++) for (const x of [-4800, 4800]) { pos.push(x, 0, i / rows); uv.push(u(x), v(i % 2 ? y1 : y0)); }
@@ -399,7 +441,9 @@ export class Theater {
     for (const t of this.things) t.g.traverse((o) => { const m = o as Skin; if (m.isMesh && !this.spare.includes(m.material)) this.spare.push(m.material); });
     for (const m of [this.land.sky, this.land.floor, this.land.lip]) m?.geometry.dispose();
     for (const m of this.extra) m.geometry.dispose();
-    this.extra.length = 0;
+    for (const q of this.grown) { q.mesh.removeFromParent(); q.dispose(); }
+    this.grown.length = 0;
+    this.extra.length = this.swap.length = 0;
     this.world.clear(); this.things.length = 0; this.land = {};
     this.play = this.act = null; this.began = this.shut = 0;
     this.view.hidden = true;
@@ -458,6 +502,7 @@ export class Theater {
   }
   private pose(): void {
     const { f, t, dt, cam, desk, land } = this, all = t < OPEN[1] && !this.shut, beat = Math.floor(t * 9) % 3;
+    for (const { old, m } of this.swap) { m.visible = f > 0.05; for (const o of old) o.visible = !m.visible; }
     for (const q of this.things) { q.show(f, dt, t); q.wobble(all || q.lively > t || q.root.lively > t ? beat : 0); }
     this.still.value.set(+(!all || beat === 0), +(all && beat === 1), +(all && beat === 2));
     const w = this.view.clientWidth || innerWidth, h = this.view.clientHeight || innerHeight;
@@ -467,7 +512,7 @@ export class Theater {
     if (land.sky) land.sky.position.z = -14 - (this.landed ? 900 : 430) * f;
     if (land.ridge && land.floor && land.lip) {
       const r = land.ridge, z0 = -9 - 720 * f, z1 = -7 + 1500 * f, floor = land.floor;
-      r.position.z = z0; r.scale.z = max(0.02, f);
+      r.position.z = z0; r.position.y = -(this.made!.script.land!.sink ?? 0) * f; r.scale.z = max(0.02, f);
       for (const o of r.children as Mesh[]) o.morphTargetInfluences![0] = f;
       floor.visible = Boolean(floor.userData.fold) || f > 0.002; land.lip.visible = f > 0.002;
       if (floor.userData.fold) {
@@ -549,6 +594,8 @@ export class Theater {
   finger: { id: number | string; px: number; py: number; since: number } | null = null;
   /** Wo der ruhige Finger in dieser Tiefe wäre */
   touch(z = 0): Vector3 | null { return this.finger && this.finger.since > 0.35 ? this.at(this.finger.px, this.finger.py, z) : null; }
+  /** Wo der Finger auf der leeren Stelle gerade ist, auch wenn er sich bewegt */
+  where(z = 0): Vector3 | null { return this.finger && this.at(this.finger.px, this.finger.py, z); }
   /** Ein Finger zieht an einem Griff (Baggerschaufel): Das Ding löst sich nicht, die Geschichte biegt es zum Finger hin */
   pull: { id: number | string; px: number; py: number; t: Thing } | null = null;
   /** Wohin der Finger am Griff zeigt */
@@ -606,7 +653,7 @@ export class Theater {
   private hit(px: number, py: number, not?: Thing, loose = true): Thing | null {
     this.at(px, py, 0);
     const list: Object3D[] = this.things.filter((t) => !t.parent && t !== not && !t.hidden && (!t.ghost || t.grab)).map((t) => t.g);
-    for (const h of this.ray.intersectObjects(list, true)) { let t: Thing | null = h.object.userData.thing ?? null; if (!t || t === not) continue; while (t && !t.grab) t = t.parent; if (t) return t; }
+    for (const h of this.ray.intersectObjects(list, true)) { let t: Thing | null = h.object.userData.thing ?? null; if (!t || t === not || (t.ghost && !t.grab)) continue; while (t && !t.grab) t = t.parent; if (t) return t; }
     if (!loose) return null;
     let best: Thing | null = null, near = 85;
     for (const t of this.things) if (t.grab && !t.hidden && !t.grip && t !== not) { const [x, y] = this.on(t); const d = Math.hypot(x - px, y - py); if (d < near) { near = d; best = t; } }

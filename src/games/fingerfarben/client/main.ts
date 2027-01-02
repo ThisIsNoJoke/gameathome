@@ -236,13 +236,15 @@ function fresh(): void {
 }
 /** Seit wann ist Ruhe? Vorgearbeitet wird nur, wenn kein Finger malt und niemand gerade blättert. */
 let still = 0, called = 0;
+/** In der App gerade zu malen: gratis, gekauft und das Bild der Woche */
+const playable = (): SheetId[] => { const have = native.ownedPacks(), week = shop && weekly(have); return week ? [...openSheets(have), week] : openSheets(have); };
 const CALM_MS = 350;
 function ahead(now: number): void {
   if (fingers.size || lives() || theater.shown || playing || camera || !paper.calm) { if (fingers.size) still = now; return; }
   if (now - still < CALM_MS || paper.hold) return;
   // So viel, wie in ein Bild passt
   if (staged()) for (const t = performance.now(); !theater.ripe(paper.sheet, paper.version) && performance.now() - t < 7;) theater.idle(paper.sheet, paper.version, () => paper.colors());
-  if (!staged() || theater.ripe(paper.sheet, paper.version)) theater.ahead(STAGED);
+  if (!staged() || theater.ripe(paper.sheet, paper.version)) theater.ahead(native.app ? playable() : STAGED);
   paper.rework(5);
   // Gemalt und dann still: Der Zauberstab macht kurz auf sich aufmerksam
   if (paper.count && !blank() && now - still > 5000 && now - called > 14_000) { called = now; const b = $("[data-play]"); b.classList.remove("call"); void b.offsetWidth; b.classList.add("call"); }
@@ -708,6 +710,8 @@ if (!watch) {
 theater.onOpen = () => home.classList.add("wink");
 let last = 0;
 requestAnimationFrame(function frame(now) {
+  // Zuerst das nächste Bild bestellen: Ein Fehler in einer Geschichte darf nie die ganze App anhalten
+  requestAnimationFrame(frame);
   for (const s of fingers.values()) paper.draw(s);
   paper.tick();
   if (!cover.hidden && !paper.behind) cover.hidden = true;
@@ -718,7 +722,6 @@ requestAnimationFrame(function frame(now) {
   if (theater.shown) theater.frame(performance.now()); else if (!stage.hidden && !playing) stage.hidden = true;
   camera?.frame();
   if (now - last > 40) { last = now; flush(); }
-  requestAnimationFrame(frame);
 });
 /** Farbmuster und Zauberstab malen dauert einen Moment: in der App erst, wenn die Bilder schon zu sehen sind */
 const dressUp = () => { dressWand($("[data-play]")); tools(); setTimeout(() => { dressSheets($("[data-sheets]")); brushes(); }); setTimeout(() => theater.warm(), 60); };
@@ -731,7 +734,7 @@ if (native.app) {
   native.onOwned(() => {
     if (!picker.hidden) pick();
     // Erstattet, während das Bild offen ist: zurück zu einem freien. Was schon gemalt ist, bleibt dem Kind.
-    if (!openSheets(native.ownedPacks()).includes(paper.sheet) && paper.sheet !== weekly(native.ownedPacks()) && !album.arts.has(current)) begun("leer");
+    if (!playable().includes(paper.sheet) && !album.arts.has(current)) begun("leer");
   });
   for (const kind of ["pointerdown", "pointerup"]) addEventListener(kind, sound.wake, { capture: true });
   addEventListener("pointerdown", native.hurry, { capture: true, once: true });
