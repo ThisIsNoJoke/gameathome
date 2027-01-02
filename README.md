@@ -16,7 +16,7 @@ bun run start    # dann http://localhost:3000 öffnen
 Am Server gibt es immer nur eine Runde und keine Raumcodes. Spielseiten sind nur offen, solange dieses Spiel läuft. Alte Links führen in die laufende Runde oder zurück zur Auswahl.
 Wer länger als 10 Minuten weg war, landet ebenfalls dort. Zum Entwickeln öffnet `bun run dev` jedes Spiel direkt.
 
-Glutwacht, Turbo Kartel, Zappelbude und Orb Rush brauchen einen gemeinsamen Bildschirm mit offener Startseite. Das kann auch das Server-Handy sein. Winterreich, Breitseite, Asphaltfieber, Kistenkracher,
+Glutwacht, Turbo Kartel, Zappelbude und Orb Rush brauchen einen gemeinsamen Bildschirm mit offener Startseite. Das kann auch das Server-Handy sein. Winterreich, Breitseite, Nashornalarm, Alte Mauern, Asphaltfieber, Kistenkracher,
 Querschläger, Malen und Raten und Fingerfarben laufen auch nur mit Handys, ein Fernseher zeigt dann zusätzlich das Spielfeld.
 
 **Vollbild:** Auf Android, iPad und Laptop über den Reiter links oder das Menü im Spiel. Das iPhone erlaubt es Webseiten nicht. Dort die Seite im Browser über „Teilen“ → „Zum Home-Bildschirm“ speichern und
@@ -32,6 +32,8 @@ Eine feste Adresse geht mit `ADVERTISE_HOST=192.168.1.5 bun run start`.
 | [Winterreich](src/games/winterreich/README.md) | Aufbau-Strategie im Winter | 1 bis 6 | nein | `/g/winterreich/` |
 | [Breitseite](src/games/breitseite/README.md) | Seeschlacht in zwei bis vier Teams oder gemeinsam gegen die See: Schiff ausrüsten, Truppen begleiten, Nebenaufträge in Buchten, Festung versenken | 1 bis 16 | nein | `/g/breitseite/` |
 | [Glutwacht](src/games/glutwacht/README.md) | Gemeinsam überleben: Wildnis erkunden, Feuer hüten, Raubtiere abwehren | 1 bis 8 | ja | `/g/glutwacht/` |
+| [Nashornalarm](src/games/nashornalarm/README.md) | Gemeinsam einmauern: Gold und Holz holen, Burg ausbauen, Nashornherden überstehen | 1 bis 8 | nein | `/g/nashornalarm/` |
+| [Alte Mauern](src/games/alte-mauern/README.md) | Turmverteidigung in einer untergegangenen Stadt, acht Ruinen, vier Viertel mit eigenen Gegnern | 1 bis 8 | nein | `/g/alte-mauern/` |
 | [Turbo Kartel](src/games/turbo-kartel/README.md) | Rennen mit offenen Rennwagen, 8 Strecken | 1 bis 10 | ja | `/g/turbo-kartel/` |
 | [Asphaltfieber](src/games/asphaltfieber/README.md) | Autorennen mit 3D-Bild auf jedem Handy, der Fernseher zeigt das vordere Feld von oben, 3 Strecken | 1 bis 8 | nein | `/g/asphaltfieber/` |
 | [Kistenkracher](src/games/kistenkracher/README.md) | Bomben legen im Labyrinth, Kisten sprengen und schieben | 1 bis 8 | nein | `/g/kistenkracher/` |
@@ -41,7 +43,7 @@ Eine feste Adresse geht mit `ADVERTISE_HOST=192.168.1.5 bun run start`.
 | [Fingerfarben](src/games/fingerfarben/README.md) | Für Kinder: mit allen Fingern malen und ausmalen, auf mehreren Tablets, mit Kindersicherung. Dazu eine [eigene iPad-App](src/games/fingerfarben/ios/README.md) ohne Server | ab 1 | nein | `/g/fingerfarben/` |
 | Orb Rush | 60 Sekunden Orbs sammeln | ab 1 | ja | `/tv` und `/pad` |
 
-In Breitseite, Asphaltfieber, Kistenkracher und Querschläger füllen Computer die freien Plätze. Wer zuerst da ist, stellt Karte, Stärke und Regeln ein und startet.
+In Breitseite, Nashornalarm, Alte Mauern, Asphaltfieber, Kistenkracher und Querschläger füllen Computer die freien Plätze. Wer zuerst da ist, stellt Karte, Stärke und Regeln ein und startet.
 
 **Wer hier mitentwickelt, liest zuerst [AGENTS.md](AGENTS.md)** (wer welche Ordner und Branches bearbeitet) **und [PLAN.md](PLAN.md)** (Stand und nächste Schritte).
 

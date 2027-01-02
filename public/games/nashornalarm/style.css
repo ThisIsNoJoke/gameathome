@@ -1,0 +1,10 @@
+/* Schrift: Chango, OFL 1.1, siehe title-LICENSE.txt */
+@font-face { font-family: "Chango"; src: url(title.woff2) format("woff2"); font-display: swap; }
+:root {
+  --title: "Chango", system-ui, sans-serif; --round: 13px;
+  --back: #3a2415; --card: #4a301e; --row: #5d3f29; --btn: #7a5437; --ink: #fff1d9; --soft: #dfc09a;
+  --accent: #ffb01f; --on-accent: #331a02; --second: #e8703a;
+}
+h1 { font-size: clamp(25px, 5.4vw, 42px); }
+.chip b { font-size: 14.5px; }
+@media (max-width: 420px) { .chip b { font-size: 12.5px; } }
