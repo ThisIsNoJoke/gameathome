@@ -96,7 +96,7 @@ export const hubschrauber: Script = {
         yield* fly(() => at(p, p.t.x > ship.x ? -220 : 220), 0.9, 2.4);
         if (Math.random() < 0.6) { stop(); yield* st.wait(2.4); }
       },
-      drop(t) { if (t === ship) { goal = { x: ship.x, y: ship.y }; speed = 1.5; if (!on) { caught = false; down = 0; bed = max(-high() + 190, ship.y - FOOT - 120); } } return true; },
+      drop(t) { if (t === ship) { goal = { x: lim(ship.x + ship.push * 0.45, -wide() + 200, wide() - 200), y: ship.y }; speed = 1.5; if (!on) { caught = false; down = 0; bed = max(-high() + 190, ship.y - FOOT - 120); } } return true; },
       tap(t) {
         if (t === ship) { if (on) stop(); else go(); ship.plop(1.5); return; }
         if (t === sun) { t.plop(4); const a = rays.r; jobs.add(st.tween(0.9, (k) => { rays.r = a + k * PI / 2; })); sound.blip("chime", 2); return; }

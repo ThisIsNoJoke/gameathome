@@ -4,7 +4,7 @@ import WebKit
 /// Nimmt Wünsche aus dem Malspiel entgegen: speichern, teilen, kaufen. Gegenstück: client/native.ts
 @MainActor
 final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelegate {
-    #if SHOP
+    #if SHOP && !PROBE
     private let store = Store()
     private var owned: [String] { store.ownedList }
     #else
@@ -20,14 +20,14 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDeleg
 
     func start(_ view: WKWebView) {
         self.view = view
-        #if SHOP
-        store.changed = { [weak self] in self?.tellOwned() }
-        Task {
-            await store.refresh()
-            load()
-        }
-        #else
         load()
+        #if SHOP && !PROBE
+        store.changed = { [weak self] in self?.tellOwned() }
+        // Gleich beim Start und immer, wenn die App wieder nach vorn kommt: Dazwischen kann das Abo geendet haben
+        Task { [store] in
+            await store.refresh()
+            for await _ in NotificationCenter.default.notifications(named: UIApplication.didBecomeActiveNotification).map({ _ in true }) { await store.refresh() }
+        }
         #endif
     }
 
@@ -38,10 +38,14 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDeleg
         scripts.removeAllUserScripts()
         scripts.addUserScript(WKUserScript(source: "window.ffSaved = \(Self.json(art)); window.ffOwned = \(Self.json(owned));",
                                            injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        #if PROBE
+        // Testfassung: Das Abo spielt diese Datei vor, Apple wird nie gefragt
+        if Probe.allowed { scripts.addUserScript(WKUserScript(source: Probe.script, injectionTime: .atDocumentStart, forMainFrameOnly: true)) }
+        #endif
         view.load(URLRequest(url: BundleFiles.start))
     }
 
-    #if SHOP
+    #if SHOP && !PROBE
     private func tellOwned() {
         view?.evaluateJavaScript("window.ffOwnedChanged && window.ffOwnedChanged(\(Self.json(owned)))", completionHandler: nil)
     }
@@ -68,6 +72,11 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDeleg
             do { try text.write(to: Self.artFile, atomically: true, encoding: .utf8) } catch { return (false, nil) }
             return (true, nil)
         #if SHOP
+        case "terms":
+            // Apples Standardvertrag für Apps. Die Seite erreicht das nur hinter der Rechenaufgabe.
+            return (await UIApplication.shared.open(URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!), nil)
+        #endif
+        #if SHOP && !PROBE
         case "offers":
             return (await store.offers(), nil)
         case "buy":
@@ -75,6 +84,9 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDeleg
             return (await store.buy(id, in: scene), nil)
         case "restore":
             return (await store.restore(), nil)
+        case "manage":
+            guard let scene = view?.window?.windowScene else { return (false, nil) }
+            return (await store.manage(in: scene), nil)
         #endif
         case "share":
             guard let name = body["name"] as? String, let text = body["data"] as? String, let data = Data(base64Encoded: text) else { return (false, nil) }
@@ -99,6 +111,11 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDeleg
     }
 
     // MARK: Seite
+
+    #if SHOP && !PROBE
+    /// Hat sich beim Laden etwas geändert, erfährt es die Seite jetzt. Bleibt alles gleich, tut sie nichts.
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { tellOwned() }
+    #endif
 
     /// Nur die eigenen Dateien, nie eine fremde Seite
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {

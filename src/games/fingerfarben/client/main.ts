@@ -11,8 +11,8 @@ import { outline, Paper } from "./paper";
 import { lines } from "./play/cut";
 import * as native from "./native";
 import { Album, strokesOf, type Art } from "./album";
-import { openSheets } from "../packs";
-import { counted, gate, guide, note } from "./parents";
+import { closedSheets, OPEN, openSheets, weekly } from "../packs";
+import { adults, counted, gate, guide, note } from "./parents";
 import { PICTURES } from "./pictures";
 import { shop } from "./shop";
 import { NAME, say, sheetName, texture } from "./words";
@@ -48,6 +48,8 @@ const own = q.get("pid") ?? q.get("partyPid") ?? store.get("ff-pid") ?? random(1
 if (!q.has("pid") && !q.has("partyPid")) store.set("ff-pid", own);
 const pid = watch ? "tv" + random(10) : own;
 
+/** Ohne Kauf-Code (Schalter SHOP aus) sind in der App alle Bilder offen */
+const owned = (): string[] => shop ? native.ownedPacks() : [OPEN];
 const WAND = say("Lebendig machen", "Bring it to life");
 const app = document.createElement("div");
 app.id = "app";
@@ -61,6 +63,7 @@ app.innerHTML = `
     <i class="group modes"></i><button data-free="0" class="tool m0" aria-label="${say("In den Formen malen", "Paint inside the shapes")}">${ICON.inside}</button><button data-free="1" class="tool m1" aria-label="${say("Frei über alles malen", "Paint anywhere")}">${ICON.across}</button><button data-tex="${ERASER}" class="tool m2" aria-label="${say("Radierer", "Eraser")}">${ICON.eraser}</button>
     <i class="group sizes"></i>${SIZES.map((_, i) => `<button data-size="${i}" class="tool s${i}" aria-label="${say("Pinsel", "Brush")} ${i + 1}"><i style="--s:${[18, 38, 66][i]}%"></i></button>`).join("")}
     <button data-play class="tool big" aria-label="${WAND}" aria-pressed="false">${ICON.stop}</button></nav>
+  <button id="nap" data-adults hidden>${say("Für Erwachsene", "For grown-ups")}</button>
   <div id="net" role="status" hidden>Keine Verbindung. Weitermalen geht trotzdem.</div>
   <section id="stage" hidden><button id="home" hidden aria-label="${say("Zurück zu meinem Bild", "Back to my picture")}"><canvas width="480" height="360"></canvas><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.500 5 7.500 12l7 7"/></svg></button></section>
   <section id="picker" hidden></section>
@@ -127,12 +130,15 @@ function press(b: HTMLElement): void {
   else if ("redo" in d) { flush(); send({ t: "redo" }); }
   else if ("play" in d) {
     if (leave) { if (!send({ t: "play", on: false })) play(false); return; }
+    if (doze()) return yawn(b);
     if (!magic) { sound.blip("boing"); hint(b, sheetBox, paper.filled!.gap(), COLORS[color] ?? COLORS[2]); return; }
     // Sofort sperren, nicht erst nach der Antwort: Kinder tippen schneller
     hush(WAIT_MS, !playing);
     if (!send({ t: "play", on: !playing })) ready();
   }
   else if ("sheets" in d) pick();
+  else if (d.closed) tease(b);
+  else if ("adults" in d) adults(() => void shop?.());
   else if ("shut" in d) { trash = false; picker.hidden = true; }
   else if (d.art) { if (trash) bin(b, d.art); else { picker.hidden = true; if (d.art !== current) bring(album.arts.get(d.art)!); } }
   else if (d.sheet) { trash = false; picker.hidden = true; if (den) begun(d.sheet as SheetId); else if (d.sheet !== paper.sheet) turn(d.sheet as SheetId); }
@@ -182,7 +188,7 @@ function exit(open: boolean): void {
   clearTimeout(door);
   leave = open;
   document.body.classList.toggle("leave", open);
-  $("[data-play]").setAttribute("aria-label", open ? say("Aufhören, zurück zum Bild", "Stop, back to the picture") : magic ? WAND : say("Erst malen, dann wird es lebendig", "Paint first, then it comes to life"));
+  $("[data-play]").setAttribute("aria-label", open ? say("Aufhören, zurück zum Bild", "Stop, back to the picture") : asleep() ? say("Zauberknopf, schläft", "Magic button, asleep") : magic ? WAND : say("Erst malen, dann wird es lebendig", "Paint first, then it comes to life"));
 }
 /** Zauberknopf: grau, bis genug ausgemalt ist. Wie Wasser steigt darin die Farbe. known: Für dieses Blatt steht fest, wie voll es beim Aufschlagen war. */
 let magic = true, known = false, water = -1;
@@ -195,6 +201,32 @@ function dryUp(): void {
   known = false; water = -1;
   thirsty(!blank() && !(paper.count && (den ? album.arts.get(current)?.magic : woken.has(paper.sheet))));
 }
+/**
+ * Ohne Abo schläft der Zauberknopf auf den Bildern daraus: grau, mit kleinem Schloss. Gemaltes bleibt, ansehen und weitermalen geht immer.
+ * Freie Bilder und das Bild der Woche bleiben wach. Im Spieleabend schläft nie etwas.
+ */
+const asleep = (): boolean => native.app && !playable().includes(paper.sheet);
+let napping = 0;
+function doze(): boolean {
+  const on = asleep(), b = $("[data-play]");
+  if (on && !b.querySelector(".padlock")) b.insertAdjacentHTML("beforeend", PADLOCK);
+  b.classList.toggle("asleep", on);
+  exit(leave);
+  if (!on) $("#nap").hidden = true;
+  return on;
+}
+/** Getippt, während er schläft: Er gähnt kurz, daneben steht „Für Erwachsene“. Mehr sieht ein Kind hier nicht, das Abo kommt erst nach der Rechenaufgabe. */
+function yawn(b: HTMLElement): void {
+  const n = $("#nap"), at = b.getBoundingClientRect(), side = at.left + at.width / 2 > innerWidth / 2;
+  b.classList.remove("nope"); void b.offsetWidth; b.classList.add("nope");
+  n.hidden = false;
+  // Neben den Knopf, zur Blattmitte hin
+  n.style.top = `${Math.max(8, Math.min(innerHeight - n.offsetHeight - 8, at.top + at.height / 2 - n.offsetHeight / 2))}px`;
+  n.style.left = `${side ? Math.max(8, at.left - n.offsetWidth - 16) : at.right + 16}px`;
+  sound.speak(say("Der Zauberknopf schläft. Aufwecken können ihn nur Erwachsene.", "The magic button is asleep. Only grown-ups can wake it up."), say("de-DE", "en-US"));
+  clearTimeout(napping); napping = window.setTimeout(() => { n.hidden = true; }, 7000);
+}
+$("#nap").addEventListener("click", () => { $("#nap").hidden = true; adults(() => void shop?.(true)); });
 function pour(): void {
   if (magic || !paper.filled!.ready) return;
   const v = paper.filled!.level, b = $("[data-play]"), at = v ? Math.round(Math.max(0.1, v) * 50) * 2 : 0;
@@ -207,6 +239,7 @@ function pour(): void {
   // War es beim Aufschlagen schon genug, gibt es nichts zu feiern
   if (first) return;
   if (den) dirty = true;
+  if (asleep()) return;
   called = performance.now(); // fürs Erste hat er genug gewunken
   burst(b); [0, 2, 4].forEach((n, i) => setTimeout(() => sound.blip("chime", n), i * 130));
 }
@@ -247,7 +280,7 @@ function play(on: boolean, variant = 0): void {
 function fresh(): void {
   document.body.classList.toggle("blank", blank());
   tools();
-  leave = false; dryUp();
+  leave = false; dryUp(); doze();
   playing = false;
   clearTimeout(curtain);
   sound.quiet();
@@ -261,16 +294,18 @@ function fresh(): void {
 }
 /** Seit wann ist Ruhe? Vorgearbeitet wird nur, wenn kein Finger malt und niemand gerade blättert. */
 let still = 0, called = 0;
+/** In der App gerade zu malen: gratis, mit Abo alles, und das Bild der Woche */
+const playable = (): SheetId[] => { const have = owned(), week = shop && weekly(have, native.clock()); return week ? [...openSheets(have), week] : openSheets(have); };
 const CALM_MS = 350;
 function ahead(now: number): void {
   if (fingers.size || lives() || theater.shown || playing || camera || !paper.calm) { if (fingers.size) still = now; return; }
   if (now - still < CALM_MS || paper.hold) return;
   // So viel, wie in ein Bild passt
-  if (staged()) for (const t = performance.now(); !theater.ripe(paper.sheet, paper.version) && performance.now() - t < 7;) theater.idle(paper.sheet, paper.version, () => paper.colors());
-  if (!staged() || theater.ripe(paper.sheet, paper.version)) theater.ahead(native.app ? openSheets(native.ownedPacks()) : STAGED);
+  if (staged() && !asleep()) for (const t = performance.now(); !theater.ripe(paper.sheet, paper.version) && performance.now() - t < 7;) theater.idle(paper.sheet, paper.version, () => paper.colors());
+  if (!staged() || asleep() || theater.ripe(paper.sheet, paper.version)) theater.ahead(native.app ? playable() : STAGED);
   paper.rework(5);
   // Gemalt und dann still: Der Zauberstab macht kurz auf sich aufmerksam
-  if (magic && paper.count && !blank() && now - still > 5000 && now - called > 14_000) { called = now; const b = $("[data-play]"); b.classList.remove("call"); void b.offsetWidth; b.classList.add("call"); }
+  if (magic && !asleep() && paper.count && !blank() && now - still > 5000 && now - called > 14_000) { called = now; const b = $("[data-play]"); b.classList.remove("call"); void b.offsetWidth; b.classList.add("call"); }
   if (unsaved && now - still > 1500) write();
 }
 /** Vorhang auf: Das Blatt selbst wird zur Bühne. Auf dem Knopf zurück steht das eigene Bild. */
@@ -294,7 +329,7 @@ const parents = () => locked() ? gate({
   }),
   free: unlock,
   tidy: den ? () => { trash = true; pick(); if (!album.arts.size) { trash = false; pick(); } } : undefined,
-  shop,
+  shop: shop && (() => void shop?.()),
   film: record,
   quit: () => { if (mode === "solo" || !send({ t: "quit" })) quit(); },
   mode: () => { $("#start").hidden = false; },
@@ -305,6 +340,8 @@ let camera: Film | null = null;
 const STAGE_MS = 16_000;
 function record(): void {
   if (camera) return;
+  // Das Video zeigt die Animation, und die schläft hier. Wer das liest, ist schon an der Rechenaufgabe vorbei.
+  if (asleep()) return void shop?.(true);
   if (playing || lives()) { send({ t: "play", on: false }); play(false); alive.clear(); theater.clear(); }
   send({ t: "play", on: true });
   const began = performance.now();
@@ -355,9 +392,46 @@ function badges(): void {
 const PLUS = `<svg class="plus" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>`;
 /** Die Karten der leeren Bilder bleiben fertig gezeichnet liegen */
 const cards = new Map<SheetId, HTMLElement>();
+/** Noch verschlossene Bilder: ansehen darf sie jedes Kind, auf geht es nur über die Rechenaufgabe. Hier steht kein Preis und keine Aufforderung (README). */
+const PADLOCK = `<svg class="padlock" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 11V8a4 4 0 0 1 8 0v3"/><rect x="5.500" y="11" width="13" height="9.500" rx="2.500"/></svg>`;
+const shutCards = new Map<SheetId, HTMLElement>();
+function closed(list: SheetId[]): HTMLElement {
+  const part = document.createElement("section"), grid = document.createElement("div");
+  part.className = "closed";
+  part.innerHTML = `<header><h2>${say("Noch verschlossen", "Still closed")}</h2><button data-adults>${say("Für Erwachsene", "For grown-ups")}</button></header>`;
+  const todo: [SheetId, HTMLCanvasElement][] = [];
+  for (const id of list) {
+    let b = shutCards.get(id);
+    if (!b) {
+      b = document.createElement("button");
+      const c = document.createElement("canvas");
+      shutCards.set(id, b); todo.push([id, c]);
+      b.dataset.closed = id; b.setAttribute("aria-label", `${sheetName(id, PICTURES[id].name)}, ${say("verschlossen", "closed")}`);
+      b.append(c); b.insertAdjacentHTML("beforeend", PADLOCK);
+    }
+    grid.append(b);
+  }
+  // Nach und nach, damit das Bilderbuch sofort aufgeht
+  const draw = () => { for (const t = performance.now(); todo.length && performance.now() - t < 8;) { const [id, c] = todo.shift()!, g = c.getContext("2d")!; c.width = W / 4; c.height = H / 4; g.scale(0.25, 0.25); outline(g, id); } if (todo.length) requestAnimationFrame(draw); };
+  requestAnimationFrame(draw);
+  part.append(grid);
+  return part;
+}
+function tease(b: HTMLElement): void {
+  for (const x of [b, picker.querySelector<HTMLElement>("[data-adults]")!]) { x.classList.remove("no"); void x.offsetWidth; x.classList.add("no"); }
+  // Sachlich, ohne „frag Mama“: Kinder zum Kaufen zu drängen ist verboten, und es wäre auch nicht nett
+  sound.speak(say("Dieses Bild ist noch zu. Aufmachen können es nur Erwachsene.", "This picture is still closed. Only grown-ups can open it."), say("de-DE", "en-US"));
+}
+/** Bild der Woche: ein Stern, den auch versteht, wer nicht liest */
+function star(b: HTMLElement, on: boolean): void {
+  b.querySelector(".week")?.remove();
+  if (on) b.insertAdjacentHTML("beforeend", `<em class="week"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.500 2.900 6.100 6.600.900-4.800 4.600 1.200 6.600L12 17.500l-5.900 3.200 1.200-6.600L2.500 9.500l6.600-.900z"/></svg>${say("Bild der Woche", "Picture of the week")}</em>`);
+}
 function pick(): void {
   keep();
   picker.replaceChildren();
+  const week = native.app && shop ? weekly(owned(), native.clock()) : null, rest = native.app && shop && !trash ? closedSheets(owned()).filter((s) => s !== week) : [];
+
   const part = (title: string, kind: string) => { const h = document.createElement("h2"), box = document.createElement("div"); h.textContent = title; box.className = kind; picker.append(h, box); return box; };
   const shut = document.createElement("button");
   shut.dataset.shut = ""; shut.className = "shut-book"; shut.setAttribute("aria-label", say("Weiter malen", "Keep painting"));
@@ -375,20 +449,24 @@ function pick(): void {
   }
   if (!trash) {
     const grid = part(den ? say("Neues Bild", "New picture") : say("Bild aussuchen", "Choose a picture"), "fresh");
-    // In der App sehen Kinder nur, was offen ist. Kein Schloss, kein Kaufknopf: Pakete stehen, wenn es sie gibt, im Bereich für Erwachsene.
-    for (const id of native.app ? openSheets(native.ownedPacks()) : SHEETS) {
+    // Das Bild der Woche kommt gleich nach dem leeren Blatt
+    const list = native.app ? openSheets(owned()) : [...SHEETS];
+    if (week) list.splice(list.findIndex((s) => !s.startsWith("leer")), 0, week);
+    for (const id of list) {
       if (den && id === "leer-2") continue; // Jedes neue Bild ist ein eigenes, da genügt ein leeres Blatt
       const had = cards.get(id);
-      if (had) { had.querySelector("span")!.textContent = ""; had.removeAttribute("aria-pressed"); grid.append(had); continue; }
+      if (had) { star(had, id === week); had.querySelector("span")!.textContent = ""; had.removeAttribute("aria-pressed"); grid.append(had); continue; }
       const b = document.createElement("button"), c = document.createElement("canvas"), g = c.getContext("2d")!;
       cards.set(id, b);
       b.dataset.sheet = id; b.setAttribute("aria-label", sheetName(id, PICTURES[id].name));
       c.width = W / 4; c.height = H / 4; g.scale(0.25, 0.25); outline(g, id);
       b.append(c, document.createElement("span"));
       if (id === "leer") b.insertAdjacentHTML("beforeend", PLUS);
+      star(b, id === week);
       grid.append(b);
     }
     if (!den) badges();
+    if (rest.length) picker.append(closed(rest));
   }
   picker.hidden = false;
   picker.scrollTop = 0;
@@ -716,13 +794,16 @@ if (native.app) {
   choose("solo");
   native.onOwned(() => {
     if (!picker.hidden) pick();
-    // Erstattet, während das Bild offen ist: zurück zu einem freien
-    if (!openSheets(native.ownedPacks()).includes(paper.sheet)) begun("leer");
+    // Abo zu Ende, während ein noch leeres Bild daraus offen ist: zurück zu einem freien. Was schon gemalt ist, bleibt dem Kind.
+    if (!playable().includes(paper.sheet) && !paper.count && !album.arts.has(current)) begun("leer");
+    doze();
   });
   for (const kind of ["pointerdown", "pointerup"]) addEventListener(kind, sound.wake, { capture: true });
   addEventListener("pointerdown", native.hurry, { capture: true, once: true });
   document.addEventListener("visibilitychange", () => { if (document.hidden) sound.quiet(); });
-  // Nur gekaufte Bilder brauchen noch die andere Art von Figuren
-  setTimeout(() => { if (openSheets(native.ownedPacks()).some((s) => PICTURES[s].areas.length && !STAGED.has(s))) alive.warm(); }, 6000);
+  // Nur Bilder ohne eigene Bühne brauchen noch die andere Art von Figuren
+  setTimeout(() => { if (openSheets(owned()).some((s) => PICTURES[s].areas.length && !STAGED.has(s))) alive.warm(); }, 6000);
   setInterval(() => { if (performance.now() - still > 500 && !fingers.size && !busy && !lives()) keep(true); }, 15_000);
+  // Nur für Testfassung und Vorführung (ios/probe.ts): Bilderbuch neu zeigen, nachdem dort umgeschaltet wurde
+  if (native.pretend) Object.assign(window, { ffShow: () => pick() });
 } else connect();

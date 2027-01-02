@@ -1,73 +1,83 @@
 {
   "identifier": "FF000001",
   "nonRenewingSubscriptions": [],
-  "products": [
-    {
-      "displayPrice": "2.99",
-      "familyShareable": true,
-      "internalID": "60000000",
-      "localizations": [
-        {
-          "description": "Mehr Ausmalbilder",
-          "displayName": "Baustelle und Kraftpakete",
-          "locale": "de"
-        }
-      ],
-      "productID": "fingerfarben.baustelle",
-      "referenceName": "Baustelle und Kraftpakete",
-      "type": "NonConsumable"
-    },
-    {
-      "displayPrice": "2.99",
-      "familyShareable": true,
-      "internalID": "60000001",
-      "localizations": [
-        {
-          "description": "Mehr Ausmalbilder",
-          "displayName": "Unterwegs",
-          "locale": "de"
-        }
-      ],
-      "productID": "fingerfarben.unterwegs",
-      "referenceName": "Unterwegs",
-      "type": "NonConsumable"
-    },
-    {
-      "displayPrice": "2.99",
-      "familyShareable": true,
-      "internalID": "60000002",
-      "localizations": [
-        {
-          "description": "Mehr Ausmalbilder",
-          "displayName": "Tiere und mehr",
-          "locale": "de"
-        }
-      ],
-      "productID": "fingerfarben.tiere",
-      "referenceName": "Tiere und mehr",
-      "type": "NonConsumable"
-    },
-    {
-      "displayPrice": "9.99",
-      "familyShareable": true,
-      "internalID": "60000003",
-      "localizations": [
-        {
-          "description": "Mehr Ausmalbilder",
-          "displayName": "Alles",
-          "locale": "de"
-        }
-      ],
-      "productID": "fingerfarben.alles",
-      "referenceName": "Alles",
-      "type": "NonConsumable"
-    }
-  ],
+  "products": [],
   "settings": {
     "_storefront": "DEU",
     "_locale": "de"
   },
-  "subscriptionGroups": [],
+  "subscriptionGroups": [
+    {
+      "id": "21000001",
+      "localizations": [
+        {
+          "description": "",
+          "displayName": "Fingerfarben",
+          "locale": "de"
+        },
+        {
+          "description": "",
+          "displayName": "Finger Paint Pals",
+          "locale": "en_US"
+        }
+      ],
+      "name": "Alle Bilder",
+      "subscriptions": [
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "29.99",
+          "familyShareable": true,
+          "groupNumber": 1,
+          "internalID": "61000001",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "Alle Bilder mit Animation",
+              "displayName": "Jahresabo",
+              "locale": "de"
+            },
+            {
+              "description": "All pictures with animations",
+              "displayName": "Yearly",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "fingerfarben.abo.jahr",
+          "recurringSubscriptionPeriod": "P1Y",
+          "referenceName": "Jahresabo",
+          "subscriptionGroupID": "21000001",
+          "type": "RecurringSubscription"
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "3.99",
+          "familyShareable": true,
+          "groupNumber": 1,
+          "internalID": "61000002",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "Alle Bilder mit Animation",
+              "displayName": "Monatsabo",
+              "locale": "de"
+            },
+            {
+              "description": "All pictures with animations",
+              "displayName": "Monthly",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "fingerfarben.abo.monat",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "Monatsabo",
+          "subscriptionGroupID": "21000001",
+          "type": "RecurringSubscription"
+        }
+      ]
+    }
+  ],
   "version": {
     "major": 3,
     "minor": 0

@@ -2,6 +2,7 @@
 import * as sound from "../sound";
 import { drive, GROUND, Jobs, lim, mix, stand, sunny, sunPieces, wheels, windUp, once } from "./kit";
 import type { Act, Script } from "./script";
+import { NUDGE } from "./glide";
 import type { Theater } from "./theater";
 import type { Thing } from "./thing";
 
@@ -18,7 +19,7 @@ export const auto: Script = {
   },
   setup(st: Theater) {
     const car = st.get("auto"), cloud = st.get("wolke"), jobs = new Jobs(), sky = sunny(st, jobs, -0.35), roll = wheels(car, [st.get("rad1"), st.get("rad2")], 130), tires = [st.get("rad1"), st.get("rad2")];
-    car.grab = cloud.grab = cloud.peel = true; car.faces = 1; car.reach = 575; car.bounce = 0.15;
+    car.grab = cloud.grab = cloud.peel = true; car.faces = 1; car.reach = 575; car.rolls = 1.1; car.bounce = 0.15;
     stand(car, 0, 60);
     cloud.s = 0.72; cloud.x = st.half(0) * 0.3; cloud.y = 250; cloud.z = -60;
     /** tame: Die Wolke geht mit. flying: Sie trägt gerade. */
@@ -98,6 +99,7 @@ export const auto: Script = {
           // Wie ein Spielzeugauto zurückgezogen
           const pull = from - car.x;
           car.y = GROUND; car.r = 0; car.mode = "rest";
+          if (abs(t.push) > (pull > 70 ? 420 : NUDGE)) { st.shove(t); return true; }
           if (pull > 70) st.begin(windUp(st, car, pull, lim(from, -edge() * 0.5, edge() * 0.5)));
           return true;
         }

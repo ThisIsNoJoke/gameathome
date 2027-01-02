@@ -33,7 +33,7 @@ export const boot: Script = {
     ship.grab = true; flag.grab = flag.peel = true; ship.reach = 500; ship.faces = 1; ship.x = -wide() * 0.3; ship.z = 0;
     const waves: Wave[] = [];
     /** air: Das Boot fliegt. sway: So sehr schaukelt es aus eigenem Antrieb. */
-    let air = false, wet = 1, vy = 0, was = 0, rock = 0, calm = 0, mine: Wave | null = null, fx = 0, fy = 0, lost = false, lastTop = 0, level = 0;
+    let air = false, wet = 1, vy = 0, way = 0, rock = 0, calm = 0, mine: Wave | null = null, fx = 0, fy = 0, lost = false, lastTop = 0, level = 0;
     const gauss = (x: number, c: number, w: number) => exp(-(((x - c) / w) ** 2));
     const high2 = (x: number) => { let y = sin(x * 0.0042 + st.t * 1.15) * 15 + sin(x * 0.009 - st.t * 0.8) * 7; for (const q of waves) y += q.h * gauss(x, q.x, q.w); return y; };
     /** Wasseroberfläche in der Mitte zwischen den beiden Reihen */
@@ -102,8 +102,11 @@ export const boot: Script = {
         rear.shape((x) => high2(x + 40)); fore.shape((x) => high2(x - 30) * 0.96);
         const top = water(ship.x), rise = (top - lastTop) / max(0.001, dt); lastTop = top;
         calm += dt; wet = air ? 0 : wet + dt;
-        if (ship.grip) { air = true; vy = lim(ship.grip.vy, -900, 800) * 0.5; was = ship.x; }
+        if (ship.grip) { air = true; vy = lim(ship.grip.vy, -900, 800) * 0.5; way = lim(ship.grip.vx, -1100, 1100); }
         else {
+          // Angeschubst gleitet es weiter, das Wasser bremst es
+          ship.x += way * dt; way *= 1 - min(1, dt * (air ? 0.3 : 0.9)); if (abs(way) < 8) way = 0;
+          if (abs(ship.x) > wide() - 190 && ship.x * way > 0) way *= -0.4;
           if (air) { vy -= 1500 * dt; ship.y += vy * dt; ship.r += (-ship.r * 0.6) * min(1, dt * 3); if (vy < 0 && ship.y <= top) { air = false; ship.y = top; if (vy < -260) splash(-vy); vy = 0; } }
           else {
             // Hebt sich das Wasser schnell und sackt dann weg, fliegt das Boot

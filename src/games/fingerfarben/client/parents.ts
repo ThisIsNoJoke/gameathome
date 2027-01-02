@@ -82,11 +82,13 @@ export function guide(back: () => void = close): void {
   d.querySelector("button")!.onclick = back;
 }
 
+/** Nur in der Fassung mit Käufen */
+const PAYING = say(`<h3>Abo</h3><p>Das Abo läuft vollständig über Apple. Wenn Sie „Abo: alle Bilder“ öffnen, fragt das iPad beim App Store die Preise ab. Die App erfährt nur, ob ein Abo läuft, nie Ihre Zahlungsdaten.</p>`, `<h3>Subscription</h3><p>Apple handles the subscription. When you open “Subscription: all pictures”, the iPad asks the App Store for prices. The app only learns whether a subscription is active and never sees your payment details.</p>`);
 const ADULTS = say("Für Erwachsene", "For grown-ups"), BACK = say("Weiter malen", "Keep painting");
 const tone = () => soundOn() ? say("Ton ausschalten", "Turn sound off") : say("Ton einschalten", "Turn sound on");
 function menu(a: Actions): void {
   const d = show(app ? `<h2>${ADULTS}</h2>
-    ${a.shop ? `<button data-do="shop">${say("Mehr Bilder", "More pictures")}</button>` : ""}<button data-do="film">${say("Als Video teilen", "Share as a video")}</button>
+    ${a.shop ? `<button data-do="shop">${say("Abo: alle Bilder", "Subscription: all pictures")}</button>` : ""}<button data-do="film">${say("Als Video teilen", "Share as a video")}</button>
     <button data-do="save">${say("Bild speichern oder teilen", "Save or share picture")}</button><button data-do="clear">${say("Dieses Blatt leeren", "Clear this page")}</button>${a.tidy ? `<button data-do="tidy">${say("Alte Bilder löschen", "Delete old pictures")}</button>` : ""}
     <button data-do="sound">${tone()}</button><button data-do="guide">${say("iPad richtig sperren", "Lock this iPad")}</button>
     <button data-do="privacy">${say("Datenschutz", "Privacy")}</button><button data-do="close" class="main">${BACK}</button>` : `<h2>Für Erwachsene</h2>
@@ -100,15 +102,21 @@ function menu(a: Actions): void {
     if (!b || !what) return;
     if ((what === "clear" || what === "quit") && sure !== what) { sure = what; b.textContent = what === "clear" ? say("Wirklich leeren? Noch einmal tippen", "Really clear it? Tap again") : "Wirklich beenden? Noch einmal tippen"; b.classList.add("sure"); return; }
     if (what === "sound") { toggleSound(); b.textContent = tone(); return; }
-    if (what === "privacy") { const p = show(`${PRIVACY}<button class="main">${say("Fertig", "Done")}</button>`, 300); p.firstElementChild!.classList.add("guide"); p.querySelector("button")!.onclick = () => menu(a); return; }
+    if (what === "privacy") return privacy(Boolean(a.shop), () => menu(a));
     if (what === "guide") return guide(() => menu(a));
     close();
     if (what !== "close") a[what as keyof Actions]?.();
   };
 }
 
-export function gate(a: Actions, alone: boolean): void {
-  solo = alone;
+export function privacy(paying: boolean, back: () => void): void {
+  const p = show(`${PRIVACY}${paying ? PAYING : ""}<button class="main">${say("Fertig", "Done")}</button>`, 300);
+  p.firstElementChild!.classList.add("guide");
+  p.querySelector("button")!.onclick = back;
+}
+export function gate(a: Actions, alone: boolean): void { solo = alone; adults(() => menu(a)); }
+/** Rechenaufgabe, danach geht es weiter. Alles, was mit Geld oder Löschen zu tun hat, liegt dahinter. */
+export function adults(then: () => void): void {
   const x = 6 + Math.floor(Math.random() * 4), y = 6 + Math.floor(Math.random() * 4), right = String(x * y);
   const d = show(`<h2>${ADULTS}</h2><p class="sum">${x} × ${y} = <output>?</output></p>
     <div class="keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button>${n}</button>`).join("")}<button data-back class="wide">${say("Zurück zum Malen", "Back to painting")}</button><button>0</button></div>`, 15);
@@ -117,7 +125,7 @@ export function gate(a: Actions, alone: boolean): void {
     typed += n;
     d.querySelector("output")!.textContent = typed;
     if (typed.length < right.length) return;
-    if (typed === right) menu(a); else close();
+    if (typed === right) then(); else close();
   };
   d.onclick = (e) => {
     const b = (e.target as Element).closest("button");
