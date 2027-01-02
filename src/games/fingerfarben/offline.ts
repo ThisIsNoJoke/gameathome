@@ -16,10 +16,10 @@ const DEMO_SHOP = `
     return true;
   }
   addEventListener("DOMContentLoaded", () => {
-    const bar = document.createElement("aside"), look = () => window.ffTeaser || "buch";
+    const bar = document.createElement("aside");
     bar.style.cssText = "position:fixed;z-index:20;left:50%;bottom:10px;transform:translateX(-50%);display:flex;gap:6px;align-items:center;background:#22262b;color:#fff;border-radius:99px;padding:6px 8px 6px 16px;font:600 15px system-ui;white-space:nowrap;box-shadow:0 4px 14px #0006";
-    const draw = () => { bar.innerHTML = "<span>Sample</span>" + [["buch", "A Book"], ["liste", "B List"], ["lock", "Lock again"]].map(([k, t]) => '<button data-k="' + k + '" style="min-height:44px;padding:0 14px;border-radius:99px;background:' + (k === look() ? "#eabf4b;color:#22262b" : "#ffffff22;color:#fff") + '">' + t + "</button>").join(""); };
-    bar.onclick = (e) => { const k = e.target.dataset.k; if (!k) return; if (k === "lock") { window.ffOwned = []; own([]); } else window.ffTeaser = k; draw(); window.ffShow(); };
+    const draw = () => { bar.innerHTML = "<span>Sample</span>" + [["lock", "Lock again"]].map(([k, t]) => '<button data-k="' + k + '" style="min-height:44px;padding:0 14px;border-radius:99px;background:' + "#ffffff22;color:#fff" + '">' + t + "</button>").join(""); };
+    bar.onclick = (e) => { const k = e.target.dataset.k; if (!k) return; window.ffOwned = []; own([]); window.ffShow(); };
     draw(); document.body.append(bar);
   });`;
 // Statt der iPad-App antwortet hier der Browser: speichern im Browserspeicher, teilen übers Teilen-Menü oder als Download

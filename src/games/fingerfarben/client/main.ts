@@ -22,7 +22,7 @@ import { SCRIPTS } from "./play";
 import { STAGED } from "./play/list";
 import { Theater } from "./play/theater";
 import * as shelf from "./shelf";
-import { book, dressSheets, dressWand } from "./wand";
+import { dressSheets, dressWand } from "./wand";
 
 /** Jeder Finger bekommt eine eigene Farbe */
 const MIXED = RAINBOW + 1;
@@ -132,8 +132,6 @@ function press(b: HTMLElement): void {
   }
   else if ("sheets" in d) pick();
   else if (d.closed) tease(b);
-  else if ("book" in d) pick(true);
-  else if ("front" in d) pick();
   else if ("adults" in d) adults(() => void shop?.());
   else if ("shut" in d) { trash = false; picker.hidden = true; }
   else if (d.art) { if (trash) bin(b, d.art); else { picker.hidden = true; if (d.art !== current) bring(album.arts.get(d.art)!); } }
@@ -334,10 +332,10 @@ const cards = new Map<SheetId, HTMLElement>();
 /** Noch verschlossene Bilder: ansehen darf sie jedes Kind, auf geht es nur über die Rechenaufgabe. Hier steht kein Preis und keine Aufforderung (README). */
 const PADLOCK = `<svg class="padlock" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 11V8a4 4 0 0 1 8 0v3"/><rect x="5.500" y="11" width="13" height="9.500" rx="2.500"/></svg>`;
 const shutCards = new Map<SheetId, HTMLElement>();
-function closed(list: SheetId[], alone: boolean): HTMLElement {
+function closed(list: SheetId[]): HTMLElement {
   const part = document.createElement("section"), grid = document.createElement("div");
-  part.className = "closed"; part.classList.toggle("alone", alone);
-  part.innerHTML = `<header>${alone ? `<button data-front aria-label="${say("Zurück zu meinen Bildern", "Back to my pictures")}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.500 5 7.500 12l7 7"/></svg></button>` : ""}<h2>${say("Noch verschlossen", "Still closed")}</h2><button data-adults>${say("Für Erwachsene", "For grown-ups")}</button></header>`;
+  part.className = "closed";
+  part.innerHTML = `<header><h2>${say("Noch verschlossen", "Still closed")}</h2><button data-adults>${say("Für Erwachsene", "For grown-ups")}</button></header>`;
   const todo: [SheetId, HTMLCanvasElement][] = [];
   for (const id of list) {
     let b = shutCards.get(id);
@@ -361,12 +359,11 @@ function tease(b: HTMLElement): void {
   // Sachlich, ohne „frag Mama“: Kinder zum Kaufen zu drängen ist verboten, und es wäre auch nicht nett
   sound.speak(say("Dieses Bild ist noch zu. Aufmachen können es nur Erwachsene.", "This picture is still closed. Only grown-ups can open it."), say("de-DE", "en-US"));
 }
-function pick(inside = false): void {
+function pick(): void {
   keep();
   picker.replaceChildren();
   const rest = native.app && shop && !trash ? closedSheets(native.ownedPacks()) : [];
-  picker.classList.toggle("inside", inside && rest.length > 0);
-  if (inside && rest.length) { picker.classList.remove("trash"); picker.append(closed(rest, true)); picker.hidden = false; picker.scrollTop = 0; return; }
+
   const part = (title: string, kind: string) => { const h = document.createElement("h2"), box = document.createElement("div"); h.textContent = title; box.className = kind; picker.append(h, box); return box; };
   const shut = document.createElement("button");
   shut.dataset.shut = ""; shut.className = "shut-book"; shut.setAttribute("aria-label", say("Weiter malen", "Keep painting"));
@@ -397,8 +394,7 @@ function pick(inside = false): void {
       grid.append(b);
     }
     if (!den) badges();
-    if (rest.length && native.teaser() === "buch") grid.append(book(rest, say(`Noch ${rest.length} Bilder`, `${rest.length} more pictures`)));
-    else if (rest.length) picker.append(closed(rest, false));
+    if (rest.length) picker.append(closed(rest));
   }
   picker.hidden = false;
   picker.scrollTop = 0;

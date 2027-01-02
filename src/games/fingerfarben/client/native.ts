@@ -1,6 +1,6 @@
 // client/native.ts — Brücke zur iPad-App (ios/). Im Browser ist app = false und nichts hiervon läuft.
 type Port = { postMessage(m: unknown): Promise<unknown> };
-type Host = Window & { /** Ersatz-Brücke der Datei zum Mitnehmen (offline.ts) */ ffPort?: Port; webkit?: { messageHandlers?: { fingerfarben?: Port } }; ffSaved?: string; ffKeep?: (text: string) => boolean; ffOwned?: string[]; ffOwnedChanged?: (ids: string[]) => void; ffTeaser?: string };
+type Host = Window & { /** Ersatz-Brücke der Datei zum Mitnehmen (offline.ts) */ ffPort?: Port; webkit?: { messageHandlers?: { fingerfarben?: Port } }; ffSaved?: string; ffKeep?: (text: string) => boolean; ffOwned?: string[]; ffOwnedChanged?: (ids: string[]) => void };
 const host = window as Host, port = host.ffPort ?? host.webkit?.messageHandlers?.fingerfarben;
 /** Eine einzelne HTML-Datei im Browser: verhält sich wie die App, hat aber deren Rahmen nicht */
 export const file = Boolean(host.ffPort);
@@ -15,9 +15,6 @@ const listeners = new Set<() => void>();
 export const ownedPacks = () => owned;
 export const onOwned = (f: () => void) => { listeners.add(f); return () => listeners.delete(f); };
 if (app) host.ffOwnedChanged = (ids) => { if (String(ids) === String(owned)) return; owned = ids; for (const f of listeners) f(); };
-
-/** So zeigen sich verschlossene Bilder: "buch" (ein geschlossenes Buch zum Aufschlagen) oder "liste" (alle gleich unter den freien). Die Vorführung (offline.ts --shop) schaltet um. */
-export const teaser = (): string => host.ffTeaser ?? "buch";
 
 async function ask<T>(m: Record<string, unknown>, otherwise: T): Promise<T> {
   try { return (await port!.postMessage(m)) as T; } catch { return otherwise; }
