@@ -22,6 +22,8 @@ async function ask<T>(m: Record<string, unknown>, otherwise: T): Promise<T> {
 export const offers = () => ask<Offer[]>({ do: "offers" }, []);
 export const buy = (id: string) => ask<Bought>({ do: "buy", id }, "failed");
 export const restore = () => ask<boolean>({ do: "restore" }, false);
+/** Die Bilder sind zu sehen: Das Startbild darf gehen */
+export const shown = () => void ask({ do: "shown" }, null);
 /** Gemalte Bilder liegen als Datei in der App, nicht im Browserspeicher: den darf iOS bei Platzmangel leeren */
 export const saved = () => host.ffSaved ?? "";
 export function saveArt(text: string): boolean {
