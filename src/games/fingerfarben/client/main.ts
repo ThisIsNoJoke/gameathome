@@ -389,12 +389,25 @@ function write(): void {
   if (!ok && !full) note(say("Der Speicher ist voll. Bitte im Bereich für Erwachsene alte Bilder löschen, sonst geht Neues verloren.", "Storage is full. Please delete some old pictures in the grown-ups area, or new ones will be lost."));
   full = !ok;
 }
+/** Gesichert sind nur die Striche, Vorschau und fertiges Bild kommen nach */
+let late = false, jotted = 0;
+const JOT_MS = 1000, JOT_MAX_MS = 8000;
+/** Kurz nach jedem Strich nur die Striche sichern: Stürzt die App ab, fehlt höchstens der letzte. Malt ein Kind ohne Pause, dann in der nächsten kleinen Lücke. */
+function jot(now: number): void {
+  if (!den || !dirty || fingers.size || now - still < (now - jotted > JOT_MAX_MS ? 120 : JOT_MS)) return;
+  flush();
+  dirty = false; late = true; jotted = now;
+  album.put(current, paper.sheet, den.take(paper.sheet), "");
+  album.last = current;
+  unsaved = true;
+  write();
+}
 /** now: sofort schreiben, weil die App gleich weg sein kann */
 function keep(now = false): void {
   if (!den) return;
   flush();
-  if (dirty) {
-    dirty = false;
+  if (dirty || late) {
+    dirty = late = false;
     const list = den.take(paper.sheet);
     album.put(current, paper.sheet, list, thumb());
     album.last = current;
@@ -413,7 +426,7 @@ function bring(a: Art): void {
   cover.hidden = Boolean(ready) || !a.thumb;
   if (!cover.hidden) cover.src = a.thumb;
   turn(a.sheet, true);
-  dirty = false;
+  dirty = late = false;
   if (ready) { paper.adopt(ready, paper.count); return; }
   const go = (img: ImageBitmap | null) => { if (turnOf !== opened || !paper.hold) { img?.close(); return; } if (!img || !paper.adopt(img, paper.count)) paper.hold = false; img?.close(); };
   void shelf.find(a.id, stamp).then(go);
@@ -428,14 +441,14 @@ function begun(sheet: SheetId): void {
   opened++; cover.hidden = true;
   den!.lay(me, sheet, []);
   turn(sheet);
-  dirty = false;
+  dirty = late = false;
 }
 /** Löschen, nur aus dem Bereich für Erwachsene: erst beim zweiten Tippen */
 function bin(b: HTMLElement, id: string): void {
   if (!b.classList.contains("sure")) { for (const q of picker.querySelectorAll(".sure")) q.classList.remove("sure"); b.classList.add("sure"); return; }
   album.arts.delete(id); shelf.drop(id);
   album.save(); full = false; unsaved = false;
-  if (id === current) { dirty = false; begun(paper.sheet); }
+  if (id === current) { dirty = late = false; begun(paper.sheet); }
   if (!album.arts.size) trash = false;
   pick();
 }
@@ -654,6 +667,8 @@ requestAnimationFrame(function frame(now) {
   for (const s of fingers.values()) paper.draw(s);
   paper.tick();
   if (!cover.hidden && !paper.behind) cover.hidden = true;
+  if (fingers.size) still = performance.now();
+  jot(performance.now());
   ahead(performance.now());
   alive.frame(performance.now());
   if (theater.shown) theater.frame(performance.now()); else if (!stage.hidden && !playing) stage.hidden = true;
@@ -678,5 +693,5 @@ if (native.app) {
   document.addEventListener("visibilitychange", () => { if (document.hidden) sound.quiet(); });
   // Nur gekaufte Bilder brauchen noch die andere Art von Figuren
   setTimeout(() => { if (openSheets(native.ownedPacks()).some((s) => PICTURES[s].areas.length && !STAGED.has(s))) alive.warm(); }, 6000);
-  setInterval(() => { if (!fingers.size && !busy && !lives()) keep(true); }, 15_000);
+  setInterval(() => { if (performance.now() - still > 500 && !fingers.size && !busy && !lives()) keep(true); }, 15_000);
 } else connect();
