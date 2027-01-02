@@ -124,6 +124,17 @@ nav { transition: opacity .35s .3s; }
 #picker h2 { color: #fff; font-size: 26px; line-height: 56px; margin: 0 72px 6px 2px; }
 #picker h2:not(:first-of-type) { margin-top: 18px; }
 #picker .fresh { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(210px, 28vw), 1fr)); gap: 16px; }
+/* Bildknöpfe: zeigen nur noch, was dazugehört */
+#picker .shelves { display: flex; flex-wrap: wrap; gap: 14px; margin: 2px 0 18px; }
+#picker .shelves button { width: clamp(104px, 15vw, 150px); aspect-ratio: 4 / 3; padding: 8px; border-radius: 26px; background: #efe6d3; transition: transform .15s, opacity .15s; }
+#picker .shelves button:active { transform: scale(.94); }
+#picker .shelves:has([aria-pressed=true]) [aria-pressed=false] { opacity: .5; }
+#picker .shelves [aria-pressed=true] { background: #fffdf7; }
+/* Neue Bilder funkeln ein paar Mal, dann ist Ruhe */
+#picker .new::before, #picker .new::after { content: ""; position: absolute; z-index: 1; right: 8px; top: 8px; width: 46px; height: 46px; background: #eabf4b; clip-path: polygon(50% 0, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0 50%, 40% 40%); animation: twinkle 1.6s ease-in-out 4; }
+#picker .new::after { right: 46px; top: 40px; width: 24px; height: 24px; animation-delay: .5s; }
+@keyframes twinkle { 50% { transform: scale(.55) rotate(30deg); opacity: .5; } }
+@media (prefers-reduced-motion: reduce) { #picker .new::before, #picker .new::after { animation: none; } }
 #picker .mine { display: grid; grid-auto-flow: column; grid-auto-columns: min(250px, 42vw); gap: 16px; overflow-x: auto; margin: 0 -20px; padding: 8px 20px 12px; scrollbar-width: none; }
 #picker .mine, #picker .mine button { touch-action: pan-x pan-y; }
 #picker.trash .mine { grid-auto-flow: row; grid-template-columns: repeat(auto-fill, minmax(min(210px, 28vw), 1fr)); }
