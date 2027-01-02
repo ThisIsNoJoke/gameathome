@@ -34,7 +34,7 @@ export const kran: Script = {
     sky.add(sun, hang(st, sun, 0.74, 0.72, 165, -170)); const clouds = sky.add(cloud, hang(st, cloud, 0, 1.15, 0, -140), 130);
     clouds.y = GROUND + 175; clouds.x = world(880) - 260; cloud.y = clouds.y; cloud.x = clouds.x; cloud.reach = 130; sun.reach = 130; sun.bounce = 0.5;
     for (const q of loads) { q.t.grab = true; if (q !== ball) { q.t.s = lift; q.t.z = -50; } } box.reach = 105; hut.reach = 200; hook.grab = hook.handle = rope.grab = rope.handle = true; box.bounce = 0.18; hut.bounce = 0.08;
-    crate.home = min(crate.home, sheet(st.half(0) - 115 * lift));
+    crate.home = min(crate.home, sheet(st.half(0) - 130 * lift));
     hut.x = world(house.home); hut.y = GROUND + 74 * lift;
     const surface = () => cloud.y + 44 * cloud.s;
     const above = (q: Load) => !q.past && !cloud.grip && abs(q.t.x - cloud.x) < 165 * cloud.s && q.t.y - q.low * q.t.s > surface() - 70;
