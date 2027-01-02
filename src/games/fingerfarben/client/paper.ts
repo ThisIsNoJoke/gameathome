@@ -1,6 +1,7 @@
 // client/paper.ts — Das Blatt: malt Striche, hält sie in den Linien und kann sie zurücknehmen
 import { ERASER, FREE, H, RAINBOW, SIZES, UNDO_WINDOW, W, type SheetId, type Stroke } from "../shared";
 import { Brush, hash, isPaint, type Rect, type Stencil } from "./brush";
+import { Filled } from "./filled";
 import { app } from "./native";
 import { PICTURES } from "./pictures";
 import { draw } from "./play/cut";
@@ -58,9 +59,11 @@ export class Paper {
   private due: Rect | null = null;
   readonly layers = [this.paint.canvas, this.lines.canvas];
   sheet: SheetId = "leer";
+  /** Wie viel schon ausgemalt ist. Nicht beim Nachmalen im Hintergrund. */
+  readonly filled: Filled | null = null;
 
   /** bare: nur die Farbe, ohne Linien (zum Nachmalen im Hintergrund) */
-  constructor(private readonly bare = false) { if (bare) this.lines.canvas.width = this.lines.canvas.height = 1; this.lines.scale(FINE, FINE); this.open("leer", []); }
+  constructor(private readonly bare = false) { if (!bare) this.filled = new Filled((x, y) => this.region(x, y)); if (bare) this.lines.canvas.width = this.lines.canvas.height = 1; this.lines.scale(FINE, FINE); this.open("leer", []); }
 
   /** Zählt jede Änderung: Daran merkt die Bühne, ob sie neu bemalt werden muss */
   version = 0;
@@ -108,6 +111,7 @@ export class Paper {
   /** hold: erst einmal nicht malen, vielleicht kommt das fertige Bild gleich */
   hold = false;
   open(sheet: SheetId, strokes: Stroke[], hold = false): void {
+    const same = sheet === this.sheet && this.areas.length > 0;
     this.hold = hold; this.thin = 0; this.twin = null;
     if (sheet !== this.sheet || !this.areas.length) {
       this.sheet = sheet;
@@ -117,6 +121,7 @@ export class Paper {
     }
     this.base.fillStyle = paperFill(this.base);
     this.base.fillRect(0, 0, W, H);
+    this.filled?.open(strokes, same);
     this.strokes = strokes; this.past = strokes.slice(); this.veil?.p.drop(); this.veil = null;
     this.stands = [];
     this.redraw(0);
@@ -126,6 +131,7 @@ export class Paper {
 
   /** Neuer Strich, oder derselbe noch einmal ganz (nach einem Funkloch) */
   add(s: Stroke): void {
+    this.filled?.add(s);
     const i = this.strokes.findIndex((q) => q.id === s.id);
     if (i >= 0) { this.strokes[i] = s; this.past = this.past.map((q) => q.id === s.id ? s : q); return this.redraw(i); }
     this.settle(0);
@@ -135,6 +141,7 @@ export class Paper {
   }
 
   remove(id: string): void {
+    this.filled?.remove(id);
     const i = this.strokes.findIndex((s) => s.id === id);
     if (i < 0) return;
     this.strokes.splice(i, 1); this.past = this.past.filter((s) => s.id !== id);
@@ -147,7 +154,7 @@ export class Paper {
   }
 
   /** In jedem Bild: fertige Striche trocknen lassen, weitermalen, was noch fehlt */
-  tick(): void { this.settle(7); if (this.todo < this.strokes.length && !this.hold) this.work(20); }
+  tick(): void { this.settle(7); if (this.todo < this.strokes.length && !this.hold) this.work(20); this.filled?.tick(1); }
 
   /** Ab Strich i neu, vom letzten Zwischenstand davor */
   private redraw(i: number): void {

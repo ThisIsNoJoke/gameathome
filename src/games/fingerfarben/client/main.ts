@@ -22,7 +22,7 @@ import { SCRIPTS } from "./play";
 import { STAGED } from "./play/list";
 import { Theater } from "./play/theater";
 import * as shelf from "./shelf";
-import { dressSheets, dressWand } from "./wand";
+import { burst, dressSheets, dressWand, hint } from "./wand";
 
 /** Jeder Finger bekommt eine eigene Farbe */
 const MIXED = RAINBOW + 1;
@@ -127,6 +127,7 @@ function press(b: HTMLElement): void {
   else if ("redo" in d) { flush(); send({ t: "redo" }); }
   else if ("play" in d) {
     if (leave) { if (!send({ t: "play", on: false })) play(false); return; }
+    if (!magic) { sound.blip("boing"); hint(b, sheetBox, paper.filled!.gap(), COLORS[color] ?? COLORS[2]); return; }
     // Sofort sperren, nicht erst nach der Antwort: Kinder tippen schneller
     hush(WAIT_MS, !playing);
     if (!send({ t: "play", on: !playing })) ready();
@@ -181,7 +182,33 @@ function exit(open: boolean): void {
   clearTimeout(door);
   leave = open;
   document.body.classList.toggle("leave", open);
-  $("[data-play]").setAttribute("aria-label", open ? say("Aufhören, zurück zum Bild", "Stop, back to the picture") : WAND);
+  $("[data-play]").setAttribute("aria-label", open ? say("Aufhören, zurück zum Bild", "Stop, back to the picture") : magic ? WAND : say("Erst malen, dann wird es lebendig", "Paint first, then it comes to life"));
+}
+/** Zauberknopf: grau, bis genug ausgemalt ist. Wie Wasser steigt darin die Farbe. known: Für dieses Blatt steht fest, wie voll es beim Aufschlagen war. */
+let magic = true, known = false, water = -1;
+/** Im Zusammen-Malen: Blätter, auf denen er schon wach war */
+const woken = new Set<SheetId>();
+function thirsty(on: boolean): void { magic = !on; $("[data-play]").classList.toggle("thirsty", on); exit(leave); }
+/** Ein anderes Blatt, oder dasselbe ganz leer */
+function dryUp(): void {
+  if (!paper.count) woken.delete(paper.sheet);
+  known = false; water = -1;
+  thirsty(!blank() && !(paper.count && (den ? album.arts.get(current)?.magic : woken.has(paper.sheet))));
+}
+function pour(): void {
+  if (magic || !paper.filled!.ready) return;
+  const v = paper.filled!.level, b = $("[data-play]"), at = v ? Math.round(Math.max(0.1, v) * 50) * 2 : 0;
+  if (at !== water) { water = at; b.style.setProperty("--dry", `${100 - at}%`); }
+  const first = !known;
+  known = true;
+  if (v < 1) return;
+  woken.add(paper.sheet);
+  thirsty(false);
+  // War es beim Aufschlagen schon genug, gibt es nichts zu feiern
+  if (first) return;
+  if (den) dirty = true;
+  called = performance.now(); // fürs Erste hat er genug gewunken
+  burst(b); [0, 2, 4].forEach((n, i) => setTimeout(() => sound.blip("chime", n), i * 130));
 }
 function play(on: boolean, variant = 0): void {
   playing = on;
@@ -220,7 +247,7 @@ function play(on: boolean, variant = 0): void {
 function fresh(): void {
   document.body.classList.toggle("blank", blank());
   tools();
-  exit(false);
+  leave = false; dryUp();
   playing = false;
   clearTimeout(curtain);
   sound.quiet();
@@ -243,7 +270,7 @@ function ahead(now: number): void {
   if (!staged() || theater.ripe(paper.sheet, paper.version)) theater.ahead(native.app ? openSheets(native.ownedPacks()) : STAGED);
   paper.rework(5);
   // Gemalt und dann still: Der Zauberstab macht kurz auf sich aufmerksam
-  if (paper.count && !blank() && now - still > 5000 && now - called > 14_000) { called = now; const b = $("[data-play]"); b.classList.remove("call"); void b.offsetWidth; b.classList.add("call"); }
+  if (magic && paper.count && !blank() && now - still > 5000 && now - called > 14_000) { called = now; const b = $("[data-play]"); b.classList.remove("call"); void b.offsetWidth; b.classList.add("call"); }
   if (unsaved && now - still > 1500) write();
 }
 /** Vorhang auf: Das Blatt selbst wird zur Bühne. Auf dem Knopf zurück steht das eigene Bild. */
@@ -398,7 +425,7 @@ function jot(now: number): void {
   if (!den || !dirty || fingers.size || now - still < (now - jotted > JOT_MAX_MS ? 120 : JOT_MS)) return;
   flush();
   dirty = false; late = true; jotted = now;
-  album.put(current, paper.sheet, den.take(paper.sheet), "");
+  album.put(current, paper.sheet, den.take(paper.sheet), "", Date.now(), magic);
   album.last = current;
   unsaved = true;
   write();
@@ -410,7 +437,7 @@ function keep(now = false): void {
   if (dirty || late) {
     dirty = late = false;
     const list = den.take(paper.sheet);
-    album.put(current, paper.sheet, list, thumb());
+    album.put(current, paper.sheet, list, thumb(), Date.now(), magic);
     album.last = current;
     unsaved = true;
     if (list.length) shelf.put(current, shelf.stampOf(list), paper.copy()); else shelf.drop(current);
@@ -669,6 +696,7 @@ requestAnimationFrame(function frame(now) {
   requestAnimationFrame(frame);
   for (const s of fingers.values()) paper.draw(s);
   paper.tick();
+  pour();
   if (!cover.hidden && !paper.behind) cover.hidden = true;
   if (fingers.size) still = performance.now();
   jot(performance.now());
@@ -682,7 +710,7 @@ requestAnimationFrame(function frame(now) {
 const dressUp = () => { dressWand($("[data-play]")); tools(); setTimeout(() => { dressSheets($("[data-sheets]")); brushes(); }); setTimeout(() => theater.warm(), 60); };
 if (native.app) requestAnimationFrame(() => setTimeout(dressUp, 20)); else { dressUp(); fresh(); }
 // Nur zum Prüfen (README): Seite mit #probe öffnen, dann lässt sich die Bühne von außen Bild für Bild weiterdrehen
-if (location.hash === "#probe") Object.assign(window, { probe: { theater, paper, begun, send, PICTURES, lines } });
+if (location.hash === "#probe") Object.assign(window, { probe: { theater, paper, begun, send, PICTURES, lines, wake: () => thirsty(false) } });
 if (native.app) {
   // Direkt aufs Blatt: ohne Auswahl, ohne Server
   choose("solo");

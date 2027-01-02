@@ -1,7 +1,7 @@
 // client/album.ts — Meine Bilder: jedes angefangene Bild bleibt liegen und lässt sich weitermalen. Nur beim Malen allein.
 import { SHEETS, type SheetId, type Stroke } from "../shared";
 
-export type Art = { id: string; sheet: SheetId; /** zuletzt gemalt */ at: number; /** kleines Vorschaubild */ thumb: string; ink: Packed[] };
+export type Art = { id: string; sheet: SheetId; /** zuletzt gemalt */ at: number; /** kleines Vorschaubild */ thumb: string; ink: Packed[]; /** Der Zauberknopf war hier schon voll und bleibt es, auch nach dem Radieren */ magic?: boolean };
 type Packed = [id: string, tex: number, color: number, size: number, region: number, pts: string];
 
 // Punkte als Abstand zum vorigen, je Zahl ein Zeichen: Ein ganzes Bild bleibt so klein genug für den Browserspeicher
@@ -30,9 +30,9 @@ export class Album {
     for (const a of arts) if (a && typeof a.id === "string" && SHEETS.includes(a.sheet) && Array.isArray(a.ink)) this.arts.set(a.id, a);
     this.last = typeof last === "string" ? last : "";
   }
-  put(id: string, sheet: SheetId, strokes: Stroke[], thumb: string, at = Date.now()): void {
+  put(id: string, sheet: SheetId, strokes: Stroke[], thumb: string, at = Date.now(), magic = false): void {
     if (!strokes.length) { this.arts.delete(id); return; }
-    this.arts.set(id, { id, sheet, at, thumb, ink: strokes.map((s) => [s.id, s.tex, s.color, s.size, s.region, pack(s.pts)]) });
+    this.arts.set(id, { id, sheet, at, thumb, ink: strokes.map((s) => [s.id, s.tex, s.color, s.size, s.region, pack(s.pts)]), ...(magic && { magic }) });
   }
   /** Was sich nicht geändert hat, wird nicht noch einmal umgewandelt: So kostet Speichern auch bei vielen Bildern kaum etwas */
   private readonly texts = new WeakMap<Art, { thumb: string; text: string }>();
