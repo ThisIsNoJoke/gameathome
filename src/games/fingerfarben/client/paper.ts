@@ -1,6 +1,6 @@
 // client/paper.ts — Das Blatt: malt Striche, hält sie in den Linien und kann sie zurücknehmen
 import { ERASER, FREE, H, RAINBOW, SIZES, UNDO_WINDOW, W, type SheetId, type Stroke } from "../shared";
-import { Brush, isPaint, type Rect, type Stencil } from "./brush";
+import { Brush, hash, isPaint, type Rect, type Stencil } from "./brush";
 import { app } from "./native";
 import { PICTURES } from "./pictures";
 import { draw } from "./play/cut";
@@ -282,9 +282,12 @@ export class Paper {
     g.lineJoin = g.lineCap = "round"; g.lineWidth = r * 2;
     const rainbow = s.color === RAINBOW && s.tex !== ERASER;
     const ink = () => { g.strokeStyle = fillFor(g, s.tex, s.color, Math.floor(way / 45) % RAINBOW_STEPS); };
-    ink();
+    // Der Druck der Hand schwankt: Der Strich wird unterwegs etwas dicker und dünner. Der Radierer bleibt genau.
+    const live = s.tex !== ERASER, mood = live ? (hash(s.id) >>> 0) % 628 / 100 : 0;
+    const press = () => { if (live) g.lineWidth = r * 2 * (0.94 + 0.045 * Math.sin(way / 130 + mood) + 0.025 * Math.sin(way / 47 + mood * 2)); };
+    ink(); press();
     g.beginPath();
-    if (from === 0) { g.moveTo(p[0], p[1]); g.lineTo(p[0], p[1]); if (rainbow) { g.stroke(); g.beginPath(); } }
+    if (from === 0) { g.moveTo(p[0], p[1]); g.lineTo(p[0], p[1]); if (live) { g.stroke(); g.beginPath(); } }
     // Runde Bögen durch die Mitten zwischen den Punkten, dazu bis zur Fingerspitze
     for (let i = Math.max(2, from); i < p.length; i += 2) {
       const ax = p[i - 2], ay = p[i - 1], bx = p[i], by = p[i + 1];
@@ -293,9 +296,9 @@ export class Paper {
       g.quadraticCurveTo(ax, ay, (ax + bx) / 2, (ay + by) / 2);
       g.lineTo(bx, by);
       way += Math.hypot(bx - ax, by - ay);
-      if (rainbow) { g.stroke(); g.beginPath(); ink(); }
+      if (live) { g.stroke(); g.beginPath(); if (rainbow) ink(); press(); }
     }
-    if (!rainbow) g.stroke();
+    if (!live) g.stroke();
     if (g !== to && visible) {
       const m = this.mask(s.region);
       g.globalCompositeOperation = "destination-in";

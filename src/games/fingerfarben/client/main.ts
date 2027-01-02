@@ -17,12 +17,12 @@ import { PICTURES } from "./pictures";
 import { shop } from "./shop";
 import { NAME, say, sheetName, texture } from "./words";
 import * as sound from "./sound";
-import { PAPER, tileFor } from "./textures";
+import { PAPER, prepare, sample } from "./textures";
 import { SCRIPTS } from "./play";
 import { STAGED } from "./play/list";
 import { Theater } from "./play/theater";
 import * as shelf from "./shelf";
-import { dressWand } from "./wand";
+import { dressSheets, dressWand } from "./wand";
 
 /** Jeder Finger bekommt eine eigene Farbe */
 const MIXED = RAINBOW + 1;
@@ -34,12 +34,9 @@ const ICON = {
   undo: svg(`<path d="M9 5 4 10l5 5M4 10h10a5 5 0 0 1 0 10h-3"/>`),
   redo: svg(`<path d="m15 5 5 5-5 5M20 10H10a5 5 0 0 0 0 10h3"/>`),
   stop: svg(`<path d="M6 6l12 12M18 6 6 18"/>`),
-  sheets: svg(`<path d="M21 12.5V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h7.5M3 15l4.5-4.5 4 4 2.5-2 1.5 1.2"/><circle cx="15.5" cy="8.3" r="1.5"/><path d="M18.5 15v7M15 18.5h7" stroke-width="2.4"/>`),
   lock: svg(`<rect x="5" y="11" width="14" height="10" rx="2"/><path class="shut" d="M8 11V7a4 4 0 0 1 8 0v4"/><path class="free" d="M8 11V7a4 4 0 0 1 7.500-2"/>`),
   inside: svg(`<path d="M7 9c2-2 2 7 4 5s1-8 3-7 1 9 3 7" stroke="#e5322d" stroke-width="3"/><circle cx="12" cy="12" r="9.500"/>`),
   across: svg(`<circle cx="12" cy="12" r="7"/><path d="M2 8c4-6 3 13 7 8s1-14 5-12 0 16 4 14 2-8 4-9" stroke="#e5322d" stroke-width="3"/>`),
-  water: `<svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c4 5 6.500 8 6.500 11.500a6.500 6.500 0 0 1-13 0C5.500 11 8 8 12 3z"/></svg>`,
-  finger: `<svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 21v-4.500l-2.600-4c-.9-1.500 1-2.800 2.200-1.500L8.500 13V4.800a1.800 1.800 0 0 1 3.600 0V10l5 1.200c1.300.3 2 1.200 1.800 2.500L18 21z"/></svg>`,
   eraser: svg(`<path d="m4 15 9-9a2 2 0 0 1 3 0l4 4a2 2 0 0 1 0 3l-7 7H8zM9 10l7 7M8 20h13"/>`),
 };
 const hand = (x: number, y: number, s: number, palm: string) => `<g transform="translate(${x} ${y}) scale(${s})">${[[22, 46, "#ff8a1f"], [38, 26, "#ffd21f"], [58, 21, "#9bd32c"], [76, 32, "#2f7de0"], [86, 60, "#f56bb0"]].map(([cx, cy, c]) => `<circle cx="${cx}" cy="${cy}" r="9" fill="${c}"/>`).join("")}<path d="M36 70c0-16 10-25 22-25s20 9 20 22-10 21-22 21-20-6-20-18z" fill="${palm}"/></g>`;
@@ -58,9 +55,9 @@ app.innerHTML = `
   <nav id="inks" aria-label="${say("Farben", "Colors")}">${[...COLORS.map((_, i) => i), RAINBOW, MIXED].map((c) => `<button data-color="${c}" aria-label="${c === RAINBOW ? say("Regenbogen", "Rainbow") : c === MIXED ? say("Jeder Finger eine andere Farbe", "A different color for every finger") : `${say("Farbe", "Color")} ${c + 1}`}" style="${c < RAINBOW ? `background:${COLORS[c]}` : ""}"></button>`).join("")}
     <i class="group steps"></i><button data-undo class="tool back" aria-label="${say("Zurück", "Undo")}">${ICON.undo}</button><button data-redo class="tool forth" aria-label="${say("Wieder vor", "Redo")}">${ICON.redo}</button>
     <button data-lock class="tool" aria-label="${say("Für Erwachsene: gedrückt halten", "For grown-ups: press and hold")}">${ICON.lock}</button>
-    <button data-sheets class="tool big" aria-label="${say("Bilder: neu anfangen oder weitermalen", "Pictures: start new or continue")}">${ICON.sheets}</button></nav>
+    <button data-sheets class="tool big" aria-label="${say("Bilder: neu anfangen oder weitermalen", "Pictures: start new or continue")}"></button></nav>
   <main id="board"><div id="sheet"></div></main>
-  <nav id="kit" aria-label="${say("Muster und Pinsel", "Patterns and brushes")}"><i class="group paints"></i><button data-tex="${WATER}" class="p0" aria-label="${say("Wasserfarbe", "Watercolor")}"></button><button data-tex="${FINGER}" class="p1" aria-label="${say("Fingerfarbe", "Finger paint")}"></button>${TEXTURES.map((t, i) => RETIRED.includes(i) ? "" : `<button data-tex="${i}" aria-label="${texture(i, t)}"></button>`).join("")}
+  <nav id="kit" aria-label="${say("Muster und Pinsel", "Patterns and brushes")}"><button data-tex="${WATER}" aria-label="${say("Wasserfarbe", "Watercolor")}"></button><button data-tex="${FINGER}" aria-label="${say("Fingerfarbe", "Finger paint")}"></button>${TEXTURES.map((t, i) => RETIRED.includes(i) ? "" : `<button data-tex="${i}" aria-label="${texture(i, t)}"></button>`).join("")}
     <i class="group modes"></i><button data-free="0" class="tool m0" aria-label="${say("In den Formen malen", "Paint inside the shapes")}">${ICON.inside}</button><button data-free="1" class="tool m1" aria-label="${say("Frei über alles malen", "Paint anywhere")}">${ICON.across}</button><button data-tex="${ERASER}" class="tool m2" aria-label="${say("Radierer", "Eraser")}">${ICON.eraser}</button>
     <i class="group sizes"></i>${SIZES.map((_, i) => `<button data-size="${i}" class="tool s${i}" aria-label="${say("Pinsel", "Brush")} ${i + 1}"><i style="--s:${[18, 38, 66][i]}%"></i></button>`).join("")}
     <button data-play class="tool big" aria-label="${WAND}" aria-pressed="false">${ICON.stop}</button></nav>
@@ -100,15 +97,22 @@ function tools(): void {
     if (d.tex && +d.tex > ERASER) {
       const many = color === MIXED ? [0, 2, 6] : color, key = String(many);
       // Echte Farbe zu malen dauert länger als eine Kachel: nur, wenn sich etwas geändert hat
-      if (d.shows !== key) { d.shows = key; b.innerHTML = +d.tex === WATER ? ICON.water : ICON.finger; b.prepend(swatch(+d.tex, many, PAPER)); }
-    } else if (d.tex && +d.tex !== ERASER) {
-      const c = document.createElement("canvas"), g = c.getContext("2d")!;
-      c.width = c.height = 96;
-      // Vier Streifen: bei Regenbogen und bunten Fingern verschiedene Farben
-      for (let i = 0; i < 4; i++) g.drawImage(tileFor(+d.tex, color === MIXED ? [0, 2, 6, 8][i] : color, i * 8), i * 24, 0, 24, 96, i * 24, 0, 24, 96);
-      b.replaceChildren(c);
+      if (d.shows !== key) { d.shows = key; b.replaceChildren(swatch(+d.tex, many, PAPER)); }
+    } else if (d.tex && +d.tex !== ERASER && d.shows !== String(color)) {
+      if (!prepare(+d.tex)) { b.style.background = COLORS[color] ?? COLORS[6]; continue; }
+      d.shows = String(color);
+      // Bei Regenbogen und bunten Fingern vier Farben nebeneinander
+      b.replaceChildren(sample(+d.tex, color === MIXED ? [[0, 0], [2, 0], [6, 0], [8, 0]] : color === RAINBOW ? [[color, 0], [color, 8], [color, 16], [color, 24]] : [[color, 0]]));
     }
   }
+}
+/** Die Muster auf den Knöpfen entstehen nacheinander, dazwischen hat der Finger Vorrang */
+function brushes(): void {
+  const next = TEXTURES.findIndex((_, i) => !RETIRED.includes(i) && !prepare(i));
+  // Auch am Ende noch einmal: Wer schon früher mit einem Muster malt, macht es fertig, bevor es hier dran ist
+  if (next < 0) return tools();
+  if (prepare(next, true)) tools();
+  setTimeout(brushes, 8);
 }
 function press(b: HTMLElement): void {
   const d = b.dataset;
@@ -658,7 +662,7 @@ requestAnimationFrame(function frame(now) {
   requestAnimationFrame(frame);
 });
 /** Farbmuster und Zauberstab malen dauert einen Moment: in der App erst, wenn die Bilder schon zu sehen sind */
-const dressUp = () => { dressWand($("[data-play]")); tools(); setTimeout(() => theater.warm(), 60); };
+const dressUp = () => { dressWand($("[data-play]")); tools(); setTimeout(() => { dressSheets($("[data-sheets]")); brushes(); }); setTimeout(() => theater.warm(), 60); };
 if (native.app) requestAnimationFrame(() => setTimeout(dressUp, 20)); else { dressUp(); fresh(); }
 // Nur zum Prüfen (README): Seite mit #probe öffnen, dann lässt sich die Bühne von außen Bild für Bild weiterdrehen
 if (location.hash === "#probe") Object.assign(window, { probe: { theater, paper, begun, send, PICTURES, lines } });
