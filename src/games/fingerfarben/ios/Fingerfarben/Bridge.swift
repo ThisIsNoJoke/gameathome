@@ -1,3 +1,4 @@
+import StoreKit
 import UIKit
 import WebKit
 
@@ -90,24 +91,39 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDeleg
         #endif
         case "share":
             guard let name = body["name"] as? String, let text = body["data"] as? String, let data = Data(base64Encoded: text) else { return (false, nil) }
-            return (share(data, name: name), nil)
+            return (share(data, name: name, rate: body["rate"] as? Bool ?? false), nil)
         default:
             return (nil, "Unbekannte Nachricht")
         }
     }
 
-    private func share(_ data: Data, name: String) -> Bool {
+    private func share(_ data: Data, name: String, rate: Bool) -> Bool {
         guard let view, let root = view.window?.rootViewController else { return false }
         let file = FileManager.default.temporaryDirectory.appending(path: (name as NSString).lastPathComponent)
         do { try data.write(to: file, options: .atomic) } catch { return false }
         let sheet = UIActivityViewController(activityItems: [file], applicationActivities: nil)
-        sheet.completionWithItemsHandler = { _, _, _, _ in try? FileManager.default.removeItem(at: file) }
+        sheet.completionWithItemsHandler = { [weak self] _, done, _, _ in
+            try? FileManager.default.removeItem(at: file)
+            if done && rate { Task { await self?.askForRating() } }
+        }
         // Auf dem iPad braucht das Menü einen Ankerpunkt
         sheet.popoverPresentationController?.sourceView = view
         sheet.popoverPresentationController?.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
         sheet.popoverPresentationController?.permittedArrowDirections = []
         root.present(sheet, animated: true)
         return true
+    }
+
+    /// Apples eigene Frage nach einer Bewertung. Sie kommt nur hier: Gerade hat ein Erwachsener hinter der Rechenaufgabe ein Bild oder Video geteilt.
+    /// Je Fassung höchstens einmal. Ob sie wirklich erscheint, entscheidet das iPad, höchstens dreimal im Jahr. Alle werden gefragt, niemand wird vorsortiert.
+    private func askForRating() async {
+        let key = "ratingAskedFor", version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+        guard UserDefaults.standard.string(forKey: key) != version else { return }
+        // Erst muss das Teilen-Menü ganz weg sein
+        try? await Task.sleep(for: .seconds(1))
+        guard let scene = view?.window?.windowScene, scene.activationState == .foregroundActive else { return }
+        UserDefaults.standard.set(version, forKey: key)
+        AppStore.requestReview(in: scene)
     }
 
     // MARK: Seite

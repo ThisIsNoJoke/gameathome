@@ -265,9 +265,9 @@ function play(on: boolean, variant = 0): void {
       if (staged()) curtainUp(); else alive.start(paper.sheet, paper.picture(), variant);
       $("[data-play]").setAttribute("aria-pressed", String(lives()));
       if (!lives()) return ready();
-      if (theater.running) { ready(); sound.magic(paper.sheet, false); door = window.setTimeout(() => { if (turn === show && theater.running && !camera) { exit(true); home.hidden = watch; } }, DOOR_MS); return; }
+      if (theater.running) { ready(); if (!taping) sound.magic(paper.sheet, false); door = window.setTimeout(() => { if (turn === show && theater.running && !camera) { exit(true); home.hidden = watch; } }, DOOR_MS); return; }
       hush(SHOWS[paper.sheet] ? STORY_MS : SHOW_MS);
-      sound.magic(paper.sheet);
+      if (!taping) sound.magic(paper.sheet);
       door = window.setTimeout(() => { if (turn === show && alive.running && !camera) exit(true); }, DOOR_MS);
       if (SHOWS[paper.sheet]) curtain = window.setTimeout(() => { if (turn === show && alive.running) send({ t: "play", on: false }); }, length(paper.sheet, act) * 1000 + CURTAIN_MS);
     });
@@ -325,7 +325,7 @@ const parents = () => locked() ? gate({
   clear: () => void send({ t: "clear" }),
   save: () => paper.picture().toBlob((b) => {
     if (!b) return;
-    if (native.app) return void native.share(b, `${NAME} ${sheetName(paper.sheet, PICTURES[paper.sheet].name)}.png`);
+    if (native.app) return void native.share(b, `${NAME} ${sheetName(paper.sheet, PICTURES[paper.sheet].name)}.png`, settled());
     const a = document.createElement("a");
     a.href = URL.createObjectURL(b); a.download = `fingerfarben-${paper.sheet}.png`; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
@@ -341,22 +341,30 @@ const parents = () => locked() ? gate({
 let camera: Film | null = null;
 /** So viel von der Bühne kommt ins Video: der kleine Film und ein wenig Spielen */
 const STAGE_MS = 16_000;
+/** Nach dem Teilen darf Apples Frage nach einer Bewertung kommen, aber erst, wenn die Familie die App schon kennt */
+const settled = () => album.arts.size >= KNOWN;
+const KNOWN = 3;
+/** Für ein Video kommt der Zauberklang erst, wenn die Aufnahme läuft */
+let taping = false;
 function record(): void {
   if (camera) return;
   // Das Video zeigt die Animation, und die schläft hier. Wer das liest, ist schon an der Rechenaufgabe vorbei.
   if (asleep()) return void shop?.(true);
   if (playing || lives()) { send({ t: "play", on: false }); play(false); alive.clear(); theater.clear(); }
+  const tape = sound.tape();
+  taping = true;
   send({ t: "play", on: true });
   const began = performance.now();
   // Der Aufbau der Figuren braucht einen Moment
   const wait = setInterval(() => {
     if (!lives()) {
-      if (performance.now() - began > WAIT_MS) { clearInterval(wait); note(say("Erst etwas malen, dann klappt das Video.", "Paint something first, then you can make a video.")); }
+      if (performance.now() - began > WAIT_MS) { clearInterval(wait); taping = false; tape.stop(); note(say("Erst etwas malen, dann klappt das Video.", "Paint something first, then you can make a video.")); }
       return;
     }
-    clearInterval(wait);
-    const c = camera = theater.running ? film(() => [...paper.layers], () => theater.crop(), theater.view) : film(() => [...paper.layers, ...alive.layers]);
-    if (!c) return note(say("Auf diesem Gerät lässt sich leider kein Video aufnehmen.", "Sorry, this device can’t record a video."));
+    clearInterval(wait); taping = false;
+    const c = camera = theater.running ? film(() => [...paper.layers], () => theater.crop(), theater.view, tape.track) : film(() => [...paper.layers, ...alive.layers], undefined, undefined, tape.track);
+    if (!c) { tape.stop(); return note(say("Auf diesem Gerät lässt sich leider kein Video aufnehmen.", "Sorry, this device can’t record a video.")); }
+    sound.magic(paper.sheet, !theater.running);
     const long = theater.running ? STAGE_MS : length(paper.sheet, act) * 1000 + 600;
     if (alive.running) hush(long + 1000);
     exit(false);
@@ -364,7 +372,8 @@ function record(): void {
       camera = null;
       if (theater.running) { exit(true); home.hidden = false; }
       const b = await c.stop();
-      if (!b || !await native.share(b, c.name)) note(say("Das Video hat nicht geklappt. Bitte noch einmal versuchen.", "The video didn’t work. Please try again."));
+      tape.stop();
+      if (!b || !await native.share(b, c.name, settled())) note(say("Das Video hat nicht geklappt. Bitte noch einmal versuchen.", "The video didn’t work. Please try again."));
     }, long);
   }, 50);
 }

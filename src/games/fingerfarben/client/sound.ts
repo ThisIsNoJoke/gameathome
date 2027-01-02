@@ -4,7 +4,7 @@ import * as native from "./native";
 
 const ENGINE: Partial<Record<SheetId, number>> = { bagger: 46, radlader: 48, kipper: 44, mischer: 45, walze: 42, traktor: 38, feuerwehr: 50, rennwagen: 92, rennen: 96, polizei: 64, krankenwagen: 60, bus: 44, motorrad: 78, monstertruck: 40, muellauto: 45, auto: 62, zug: 36, gueterzug: 34, hubschrauber: 30, flugzeug: 70, boot: 40 };
 const SIREN: SheetId[] = ["feuerwehr", "polizei", "krankenwagen"];
-let ctx: AudioContext | null = null, out: GainNode | null = null, running: { gain: GainNode; nodes: AudioScheduledSourceNode[] } | null = null;
+let ctx: AudioContext | null = null, out: GainNode | null = null, /** Was aus dem Lautsprecher kommt */ ear: GainNode | null = null, mix: AudioNode | null = null, /** Ein Video läuft mit */ taping = false, running: { gain: GainNode; nodes: AudioScheduledSourceNode[] } | null = null;
 let on = (() => { try { return localStorage.getItem("ff-sound") !== "0"; } catch { return true; } })();
 
 export const soundOn = () => on;
@@ -12,13 +12,30 @@ export function toggleSound(): void {
   on = !on;
   try { localStorage.setItem("ff-sound", on ? "1" : "0"); } catch { /* privater Modus */ }
   if (!on) quiet();
+  if (ear) ear.gain.value = on ? 1 : 0;
 }
+/** Darf gerade etwas klingen? Im Video auch dann, wenn die Eltern den Ton hier ausgeschaltet haben. */
+const mute = () => !ctx || !(on || taping) || ctx.state !== "running";
 /** Bei jeder Berührung: Töne darf der Browser erst danach machen, und nach dem App-Wechsel schlafen sie wieder */
 export function wake(): void {
-  if (!native.app || !on) return;
+  if (native.app && (on || taping)) start();
+}
+function start(): void {
   // Der Begrenzer macht es lauter, aber nie erschreckend laut
-  if (!ctx) { ctx = new AudioContext(); out = ctx.createGain(); out.gain.value = 1; const soft = ctx.createDynamicsCompressor(); soft.threshold.value = -14; soft.ratio.value = 8; soft.attack.value = 0.002; soft.release.value = 0.15; out.connect(soft).connect(ctx.destination); }
+  if (!ctx) { ctx = new AudioContext(); out = ctx.createGain(); out.gain.value = 1; const soft = ctx.createDynamicsCompressor(); soft.threshold.value = -14; soft.ratio.value = 8; soft.attack.value = 0.002; soft.release.value = 0.15; ear = ctx.createGain(); ear.gain.value = on ? 1 : 0; mix = soft; out.connect(soft).connect(ear).connect(ctx.destination); }
   if (ctx.state !== "running") void ctx.resume().catch(() => { /* nächste Berührung */ });
+}
+/** Tonspur fürs Video: dieselben Töne, auch bei stummem iPad. Gleich beim Tippen rufen, später darf der Browser keinen Ton mehr beginnen. */
+export function tape(): { track: MediaStreamTrack | null; stop(): void } {
+  const none = { track: null, stop: () => { /* nichts aufgenommen */ } };
+  if (!native.app || typeof MediaStreamAudioDestinationNode === "undefined") return none;
+  try {
+    taping = true; start();
+    const to = ctx!.createMediaStreamDestination(), still = ctx!.createConstantSource(), from = mix!;
+    // Stille ist auch ein Ton: So läuft die Spur von Anfang an mit, und Bild und Ton bleiben zusammen
+    still.offset.value = 0; still.connect(to); still.start(); from.connect(to);
+    return { track: to.stream.getAudioTracks()[0] ?? null, stop: () => { taping = false; from.disconnect(to); still.stop(); still.disconnect(); if (!on) quiet(); } };
+  } catch { taping = false; return none; }
 }
 function tone(freq: number, at: number, long: number, loud: number, type: OscillatorType = "sine"): void {
   const o = ctx!.createOscillator(), g = ctx!.createGain();
@@ -55,7 +72,7 @@ const SCALE = [523, 587, 659, 784, 880, 1047, 1175, 1319];
 export type Blip = "plop" | "boing" | "sniff" | "inhale" | "sneeze" | "chime" | "whoosh" | "thud" | "purr" | "beat" | "horn";
 /** Kleine Geräusche auf der Bühne. n: Tonhöhe, wenn mehrere hintereinander kommen. */
 export function blip(kind: Blip, n = 0): void {
-  if (!ctx || !on || ctx.state !== "running") return;
+  if (!ctx || mute()) return;
   switch (kind) {
     case "plop": return slide(280 + n * 60, 560 + n * 90, 0.12, 0.28);
     case "boing": slide(180, 420, 0.16, 0.22, "triangle"); return slide(420, 260, 0.2, 0.12, "triangle", 0.14);
@@ -73,7 +90,7 @@ export function blip(kind: Blip, n = 0): void {
 }
 /** Zauberklang, danach der Motor, bis alles wieder auf dem Blatt liegt */
 export function magic(sheet: SheetId, motor = true): void {
-  if (!ctx || !on || ctx.state !== "running") return;
+  if (!ctx || mute()) return;
   quiet();
   const now = ctx.currentTime;
   [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, now + i * 0.09, 0.7, 0.16));
@@ -100,6 +117,6 @@ export function quiet(): void {
 /** Zurück aufs Blatt */
 export function home(): void {
   if (running) quiet();
-  if (!ctx || !on || ctx.state !== "running") return;
+  if (!ctx || mute()) return;
   [784, 659, 523].forEach((f, i) => tone(f, ctx!.currentTime + i * 0.08, 0.35, 0.1));
 }

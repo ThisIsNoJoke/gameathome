@@ -44,8 +44,8 @@ export function saveArt(text: string): boolean {
   return true;
 }
 
-/** Teilen-Menü des iPads: speichern, Nachricht, AirDrop … */
-export async function share(file: Blob, name: string): Promise<boolean> {
+/** Teilen-Menü des iPads: speichern, Nachricht, AirDrop … rate: Hat es geklappt, darf die App danach die Eltern um eine Bewertung bitten (Bridge.swift). */
+export async function share(file: Blob, name: string, rate = false): Promise<boolean> {
   const url = await new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result as string); r.onerror = no; r.readAsDataURL(file); });
-  return ask({ do: "share", name, data: url.slice(url.indexOf(",") + 1) }, false);
+  return ask({ do: "share", name, rate, data: url.slice(url.indexOf(",") + 1) }, false);
 }
