@@ -364,6 +364,9 @@ export class Theater {
     return new MeshBasicMaterial({ map: this.soft, color, transparent: true, depthWrite: false, opacity: 0, side: DoubleSide });
   }
   beam(t: Thing, v: number): void { const m = (t.g.children[0] as Mesh).material as MeshBasicMaterial; m.opacity = v; t.g.children[0].visible = v > 0.01; }
+  /** Etwas, das eine Geschichte selbst formt (Stiel) */
+  grow<T extends { mesh: Object3D; dispose(): void }>(q: T): T { this.world.add(q.mesh); this.grown.push(q); return q; }
+  private readonly grown: { mesh: Object3D; dispose(): void }[] = [];
   /** Eine Spur in der Farbe eines Teils. dark: dunkler als gemalt. */
   trail(from: string, flat: boolean, life: number, dark = 1, solid = 0.9): Trail { const q = new Trail(flat, life, this.color(from).multiplyScalar(dark), solid); this.world.add(q.mesh); this.extra.push(q.mesh); return q; }
   /** Was keine ausgeschnittene Form ist und beim Aufräumen ganz weg muss */
@@ -433,6 +436,8 @@ export class Theater {
     for (const t of this.things) t.g.traverse((o) => { const m = o as Skin; if (m.isMesh && !this.spare.includes(m.material)) this.spare.push(m.material); });
     for (const m of [this.land.sky, this.land.floor, this.land.lip]) m?.geometry.dispose();
     for (const m of this.extra) m.geometry.dispose();
+    for (const q of this.grown) { q.mesh.removeFromParent(); q.dispose(); }
+    this.grown.length = 0;
     this.extra.length = this.swap.length = 0;
     this.world.clear(); this.things.length = 0; this.land = {};
     this.play = this.act = null; this.began = this.shut = 0;
