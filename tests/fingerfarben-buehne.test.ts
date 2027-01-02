@@ -54,10 +54,12 @@ test("Der Raum nimmt Wasserfarbe und Fingerfarbe an, Erfundenes nicht", () => {
 
 test("Himmel wird mit dem eigenen Muster zu Ende gemalt, fast leere Blätter bleiben Papier", () => {
   const w = 800, h = 600, paper = [255, 253, 247], tone = (x: number, y: number) => ((x >> 5) + (y >> 5)) % 2 ? [70, 120, 180] : [150, 180, 220];
-  const make = (painted: (x: number, y: number) => boolean) => {
+  const make = (painted: (x: number, y: number) => boolean, known = false) => {
     const px = new Uint8ClampedArray(w * h * 4), seen = new Uint8ClampedArray(w * h * 4);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { px.set([...(painted(x, y) ? tone(x, y) : paper), 255], (y * w + x) * 4); seen[(y * w + x) * 4 + 3] = Math.hypot(x - 400, y - 400) < 120 ? 0 : 255; }
-    spread(px, seen, w, h);
+    const real = new Uint32Array(px.slice().buffer);
+    for (let k = 0; k < w * h; k++) if (!seen[k * 4 + 3]) px[k * 4] = px[k * 4 + 1] = 0; // dort steht die Figur
+    spread(px, seen, w, h, known ? (k) => real[k] : null);
     return (x: number, y: number) => [...px.subarray((y * w + x) * 4, (y * w + x) * 4 + 3)];
   };
   const full = make((x, y) => x > 50 && x < 750 && y > 30);
@@ -66,8 +68,7 @@ test("Himmel wird mit dem eigenen Muster zu Ende gemalt, fast leere Blätter ble
   const empty = make((x, y) => x < 200 && y < 200);
   expect(empty(700, 500)).toEqual(paper);
   expect(empty(400, 400)).toEqual(paper);
-  // Ein Strich läuft am Loch vorbei und hinein: Dahinter kommt Papier, kein abgeschnittenes Stück davon
-  const line = make((x, y) => x > 60 && x < 340 && y > 380 && y < 420);
-  expect(line(200, 400)).toEqual(tone(200, 400));
-  for (let x = 320; x < 480; x += 8) for (let y = 320; y < 480; y += 8) expect(line(x, y)).toEqual(paper);
+  // Ein paar Striche: hinter der Figur genau das, was dort wirklich gemalt ist
+  const line = (x: number, y: number) => x > 60 && x < 740 && y > 380 && y < 420, few = make(line, true);
+  for (let x = 24; x < 800; x += 8) for (let y = 300; y < 500; y += 8) expect(few(x, y)).toEqual(line(x, y) ? tone(x, y) : paper);
 });

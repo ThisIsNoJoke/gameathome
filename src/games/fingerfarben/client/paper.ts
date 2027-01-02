@@ -88,7 +88,7 @@ export class Paper {
   private twin: { p: Paper; ids: string[] } | null = null;
   /** In Ruhe die Zwischenstände nachmalen, damit auch das Zurücknehmen nicht warten lässt. false: nichts zu tun. */
   rework(ms: number): boolean {
-    // Auch der erste Strich auf einem Blatt soll nicht warten: das Blatt als Zahlen und der Hintergrund liegen schon bereit
+    // Auch der erste Strich auf einem Blatt soll nicht warten: Das Blatt als Zahlen und der Hintergrund liegen schon bereit
     if (this.calm && (!this.dry || this.areas.length && !this.stencils.has(-1))) { this.sync(); this.stencil(-1); return true; }
     if (!this.thin) return false;
     if (!this.twin) { const list = this.strokes.slice(0, this.thin), p = new Paper(true); p.open(this.sheet, list.slice(), true); p.hold = false; this.twin = { p, ids: list.map((s) => s.id) }; return true; }
@@ -117,7 +117,7 @@ export class Paper {
     }
     this.base.fillStyle = paperFill(this.base);
     this.base.fillRect(0, 0, W, H);
-    this.strokes = strokes;
+    this.strokes = strokes; this.past = strokes.slice(); this.veil?.p.drop(); this.veil = null;
     this.stands = [];
     this.redraw(0);
   }
@@ -127,17 +127,17 @@ export class Paper {
   /** Neuer Strich, oder derselbe noch einmal ganz (nach einem Funkloch) */
   add(s: Stroke): void {
     const i = this.strokes.findIndex((q) => q.id === s.id);
-    if (i >= 0) { this.strokes[i] = s; return this.redraw(i); }
-    this.settle();
+    if (i >= 0) { this.strokes[i] = s; this.past = this.past.map((q) => q.id === s.id ? s : q); return this.redraw(i); }
+    this.settle(0);
     if (this.todo === this.strokes.length) this.stand();
-    this.strokes.push(s);
+    this.strokes.push(s); this.past.push(s);
     if (!this.hold) this.work(8);
   }
 
   remove(id: string): void {
     const i = this.strokes.findIndex((s) => s.id === id);
     if (i < 0) return;
-    this.strokes.splice(i, 1);
+    this.strokes.splice(i, 1); this.past = this.past.filter((s) => s.id !== id);
     this.redraw(i);
   }
 
@@ -147,7 +147,7 @@ export class Paper {
   }
 
   /** In jedem Bild: fertige Striche trocknen lassen, weitermalen, was noch fehlt */
-  tick(): void { this.settle(); if (this.todo < this.strokes.length && !this.hold) this.work(20); }
+  tick(): void { this.settle(7); if (this.todo < this.strokes.length && !this.hold) this.work(20); }
 
   /** Ab Strich i neu, vom letzten Zwischenstand davor */
   private redraw(i: number): void {
@@ -227,13 +227,17 @@ export class Paper {
     for (let y = y0; y < y1; y++) { const o = (y * W + x0) * 4; px.data.set(this.dry!.subarray(o, o + w), (y - y0) * w); }
     return px;
   }
-  private dried(b: Brush, show: boolean): void {
+  /** Trocken: in die Zahlen übernehmen */
+  private lay(b: Brush, r: Rect): void {
+    const px = this.cut(r), w = (r[2] - r[0]) * 4;
+    b.lay(px.data, r, this.stencil(b.s.region));
+    for (let y = r[1]; y < r[3]; y++) this.dry!.set(px.data.subarray((y - r[1]) * w, (y - r[1] + 1) * w), (y * W + r[0]) * 4);
+  }
+  private dried(b: Brush): void {
     const q = b.box, r: Rect | null = q && [Math.max(0, Math.floor(q[0])), Math.max(0, Math.floor(q[1])), Math.min(W, Math.ceil(q[2])), Math.min(H, Math.ceil(q[3]))];
     if (r && r[2] > r[0] && r[3] > r[1]) {
-      const px = this.cut(r), w = (r[2] - r[0]) * 4;
-      b.lay(px.data, r, this.stencil(b.s.region));
-      for (let y = r[1]; y < r[3]; y++) this.dry!.set(px.data.subarray((y - r[1]) * w, (y - r[1] + 1) * w), (y * W + r[0]) * 4);
-      if (show) this.mix(r); else this.due = this.due ? [Math.min(this.due[0], r[0]), Math.min(this.due[1], r[1]), Math.max(this.due[2], r[2]), Math.max(this.due[3], r[3])] : r;
+      this.lay(b, r);
+      this.due = this.due ? [Math.min(this.due[0], r[0]), Math.min(this.due[1], r[1]), Math.max(this.due[2], r[2]), Math.max(this.due[3], r[3])] : r;
     }
     b.free();
   }
@@ -242,7 +246,7 @@ export class Paper {
     this.sync();
     const b = new Brush(s);
     b.end();
-    this.dried(b, false);
+    this.dried(b);
     this.drawn.set(s.id, { n: s.pts.length, way: 0 });
   }
   private push(): void {
@@ -251,14 +255,25 @@ export class Paper {
     this.due = null;
     this.mix(r);
   }
-  private settle(): void {
+  /** Getrocknet wird in Streifen, ein großer Strich hielte sonst das nächste Bild auf. ms: So lange darf es dauern. */
+  private settle(ms = Infinity): void {
+    const until = performance.now() + ms;
     for (const [id, b] of this.wet) if (b.s.done) {
       // Hat inzwischen jemand mit einem Muster dazwischengemalt, zählt, was auf dem Blatt ist
       if (this.stale) { if (this.wet.size > 1) continue; b.free(); this.wet.delete(id); continue; }
-      b.end();
+      const q = b.box;
+      if (b.gone < 0) { b.end(); b.gone = q ? Math.max(0, Math.floor(q[1])) : H; this.version++; }
+      const x0 = Math.max(0, Math.floor(b.box![0])), x1 = Math.min(W, Math.ceil(b.box![2])), low = Math.min(H, Math.ceil(b.box![3]));
+      while (b.gone < low && x1 > x0) {
+        if (performance.now() >= until) return;
+        const r: Rect = [x0, b.gone, x1, Math.min(low, b.gone + 48)];
+        this.lay(b, r);
+        b.gone = r[3];
+        this.mix(r);
+      }
       this.version++;
       this.wet.delete(id);
-      this.dried(b, true);
+      b.free();
     }
   }
   private stencil(region: number): Stencil {
@@ -332,6 +347,33 @@ export class Paper {
     }
     return m;
   }
+
+  /** Alle Striche des Blatts, auch die schon eingebackenen */
+  private past: Stroke[] = [];
+  private veil: { p: Paper; key: string } | null = null;
+  /** Was ein Kind auf diese Fläche gemalt hat, auch dort, wo eine Figur davorsteht: ganzes Blatt, nur diese Striche. Lohnt sich nur bei wenigen; null: zu viel bemalt. undefined: noch nicht fertig. */
+  under(region: number, ms: number): Uint8ClampedArray | null | undefined {
+    const list = this.past.filter((s) => s.region === region || s.region === FREE);
+    let much = 0;
+    for (const s of list) { const w = SIZES[s.size]; much += w * w; for (let i = 2; i < s.pts.length; i += 2) much += Math.hypot(s.pts[i] - s.pts[i - 2], s.pts[i + 1] - s.pts[i - 1]) * w; }
+    if (!list.length || list.length > 60 || much > W * H) return null;
+    const key = `${region}:${list.map((s) => `${s.id}/${s.pts.length}`).join()}`;
+    if (this.veil?.key !== key) {
+      this.veil?.p.drop();
+      const p = new Paper(true);
+      p.open("leer", list.map((s) => ({ ...s, region: FREE, done: true })), true);
+      p.hold = false;
+      this.veil = { p, key };
+      if (ms < Infinity) return undefined;
+    }
+    const { p } = this.veil;
+    if (p.behind) { p.work(ms); if (p.behind || ms < Infinity) return undefined; }
+    const px = p.colors();
+    p.drop(); this.veil = null;
+    return px;
+  }
+  /** Speicher sofort zurückgeben, Safari wartet sonst lange damit */
+  private drop(): void { for (const g of [this.paint, this.lines, this.base, this.scratch, ...this.stands.map((q) => q.g)]) g.canvas.width = g.canvas.height = 0; this.stands = []; this.dry = null; }
 
   /** Nur die Farbe, ohne Linien */
   colors(): Uint8ClampedArray { this.finish(); return this.paint.getImageData(0, 0, W, H).data; }

@@ -3,10 +3,12 @@ import { H, W } from "../../shared";
 import { bounds, canvas, type Box } from "./cut";
 import { spread } from "./spread";
 
+/** Unbemaltes, als eine Zahl */
+const PAPER = 0xfff7fdff;
 /** Raster für die Suche nach dem nächsten bemalten Punkt */
 const Q = 4;
-/** paint: ganzes Blatt ohne Linien. layers: Formen von hinten nach vorn, eigene und fremde, die davor liegen. back: Das Teil ist der Hintergrund. */
-export function skin(paint: Uint8ClampedArray, layers: { d: string; own: boolean }[], box: Box, back = false): ImageData {
+/** paint: ganzes Blatt ohne Linien. layers: Formen von hinten nach vorn, eigene und fremde, die davor liegen. back: Das Teil ist der Hintergrund. under: alle Striche dieses Teils, auch die verdeckten Stücke. */
+export function skin(paint: Uint8ClampedArray, layers: { d: string; own: boolean }[], box: Box, back = false, under?: Uint8ClampedArray | null): ImageData {
   const w = Math.round(box.w), h = Math.round(box.h), bx = Math.round(box.x), by = Math.round(box.y), g = canvas(w, h, true);
   g.translate(-bx, -by);
   g.lineWidth = 3;
@@ -19,7 +21,8 @@ export function skin(paint: Uint8ClampedArray, layers: { d: string; own: boolean
   if (back || w >= W) {
     // Himmel, Hügel und Boden: mit Stücken aus sich selbst weitergemalt
     for (let y = 0; y < h; y++) { const k = (y + by) * W + bx; to.set(from.subarray(k, k + w), y * w); }
-    spread(out.data, seen, w, h);
+    const real = under && new Uint32Array(under.buffer, under.byteOffset, W * H);
+    spread(out.data, seen, w, h, real && ((k) => real[((k / w | 0) + by) * W + k % w + bx] || PAPER));
     const marks = layers.filter((l) => l.own).slice(1);
     if (marks.length) {
       // Fahrbahnstreifen bleiben, wie sie sind
@@ -63,7 +66,7 @@ export function skin(paint: Uint8ClampedArray, layers: { d: string; own: boolean
     let u = x, v = y;
     if (!ok(x, y)) {
       const k = Math.round(y / Q) * nx + Math.round(x / Q);
-      if (sx[k] === -9999) { to[y * w + x] = 0xfff7fdff; continue; }
+      if (sx[k] === -9999) { to[y * w + x] = PAPER; continue; }
       // Am Rand gespiegelt: So laufen Striche und Flecken weiter, statt zu verschmieren
       const a = sx[k], b = sy[k];
       u = 2 * a - x; v = 2 * b - y;

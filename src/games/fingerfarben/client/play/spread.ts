@@ -7,8 +7,8 @@ const STEPS = [48, 12, 6, 2];
 const PAINTED = 0.35;
 const bare = (r: number, g: number, b: number): boolean => { const lo = Math.min(r, g, b); return lo > 226 && Math.max(r, g, b) - lo < 26; };
 
-/** px: Ausschnitt mit Farbe. ok: davon sichtbar und echt (Deckkraft 255 im vierten Byte). Verändert px. */
-export function spread(px: Uint8ClampedArray, seen: Uint8ClampedArray, w: number, h: number): void {
+/** px: Ausschnitt mit Farbe. seen: davon sichtbar und echt (Deckkraft 255 im vierten Byte). under: was an einer verdeckten Stelle wirklich gemalt ist, falls bekannt. Verändert px. */
+export function spread(px: Uint8ClampedArray, seen: Uint8ClampedArray, w: number, h: number, under?: ((k: number) => number) | null): void {
   const nx = Math.ceil(w / G), ny = Math.ceil(h / G), N = nx * ny, sum = new Float32Array(N * 3), part = new Float32Array(N), ok = new Uint8Array(N).fill(1), few = new Uint8Array(N);
   const eye = new Uint32Array(seen.buffer, seen.byteOffset, w * h), FULL = 0xff000000;
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) look: for (let y = j * G, e = Math.min(h, y + G), q = Math.min(w, i * G + G); y < e; y++) for (let k = y * w + i * G, z = y * w + q; k < z; k++) if (eye[k] < FULL) { ok[j * nx + i] = 0; break look; }
@@ -21,25 +21,13 @@ export function spread(px: Uint8ClampedArray, seen: Uint8ClampedArray, w: number
   }
   if (!all) return;
   for (let k = 0; k < N; k++) if (few[k]) { part[k] /= few[k]; for (let c = 0; c < 3; c++) sum[k * 3 + c] /= few[k]; }
+  // Nur ein paar Striche: Die gehen hinter den Figuren genau so weiter, wie sie gemalt sind
+  if (under && full / all < PAINTED) { const to = new Uint32Array(px.buffer, px.byteOffset, w * h); for (let k = 0; k < to.length; k++) if (eye[k] < FULL) to[k] = under(k); return; }
   // Gut ist, was sichtbar und ringsum bemalt ist. Ist fast alles frei, gilt das Papier mit.
   const share = full / all, good = new Uint8Array(N), bad = new Int32Array((nx + 1) * (ny + 1));
   const clean = (x0: number, y0: number, x1: number, y1: number) => x0 >= 0 && y0 >= 0 && x1 <= nx && y1 <= ny && bad[y1 * (nx + 1) + x1] - bad[y0 * (nx + 1) + x1] - bad[y1 * (nx + 1) + x0] + bad[y0 * (nx + 1) + x0] === 0;
   /** Passt irgendwo ein ganzer Flicken hinein? */
   const roomy = (n: number) => { for (let j = 0; j + n <= ny; j++) for (let i = 0; i + n <= nx; i++) if (clean(i, j, i + n, j + n)) return true; return false; };
-  // Fast leeres Blatt: Weitergemalt wird dann nur mit Papier, sonst lägen abgeschnittene Strichstücke herum
-  const plain = (k: number) => part[k] < 0.01;
-  /** Winzige Reste eines Strichs, der sonst ganz verdeckt ist: lieber auch Papier */
-  const crumbs = () => {
-    const met = new Uint8Array(N);
-    for (let k = 0; k < N; k++) {
-      if (met[k] || !ok[k] || plain(k)) continue;
-      const group = [k];
-      let cut = false;
-      met[k] = 1;
-      for (let q = 0; q < group.length; q++) { const i = group[q] % nx, j = group[q] / nx | 0; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const u = i + a, v = j + b, o = v * nx + u; if (u < 0 || v < 0 || u >= nx || v >= ny) continue; if (!ok[o]) cut = true; else if (!met[o] && !plain(o)) { met[o] = 1; group.push(o); } } }
-      if (cut && group.length < 30) for (const o of group) good[o] = 0;
-    }
-  };
   const judge = (need: number) => {
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     const k = j * nx + i;
@@ -49,9 +37,8 @@ export function spread(px: Uint8ClampedArray, seen: Uint8ClampedArray, w: number
     for (let b = Math.max(0, j - 2); b <= Math.min(ny - 1, j + 2); b++) for (let a = Math.max(0, i - 2); a <= Math.min(nx - 1, i + 2); a++) if (ok[b * nx + a]) { s += part[b * nx + a]; n++; }
     good[k] = s / n >= need && part[k] >= need * (i && j && i < nx - 1 && j < ny - 1 ? 0.6 : 1.3) ? 1 : 0;
     }
-    if (need < 0) crumbs();
     // Schlechte Felder je Rechteck, schnell gezählt
-    for (let j = 0; j < ny; j++) for (let i = 0, r = 0; i < nx; i++) { r += good[j * nx + i] && (need >= 0 || plain(j * nx + i)) ? 0 : 1; bad[(j + 1) * (nx + 1) + i + 1] = bad[j * (nx + 1) + i + 1] + r; }
+    for (let j = 0; j < ny; j++) for (let i = 0, r = 0; i < nx; i++) { r += 1 - good[j * nx + i]; bad[(j + 1) * (nx + 1) + i + 1] = bad[j * (nx + 1) + i + 1] + r; }
   };
   // Locker gemalt: dann gehören die hellen Lücken zum Strich
   let need = share < PAINTED ? -1 : Math.min(0.62, share * 0.85);
