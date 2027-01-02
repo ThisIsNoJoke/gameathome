@@ -27,7 +27,7 @@ export const ease = (v: number): number => { const u = lim(v); return u * u * (3
 const OPEN = [0.5, 1.35], START = 0.8, SHUT = 0.8;
 /** So lange ist Ruhe, bis von selbst etwas Kleines geschieht */
 const QUIET = 8;
-type Cloth = { box: Box; map: Texture; ink: Texture; layers: { d: string; own: boolean }[]; back: boolean; /** Prüfsumme der Farbe, aus der die Haut geschnitten ist */ sum: number };
+type Cloth = { box: Box; map: Texture; ink: Texture; layers: { d: string; own: boolean }[]; back: boolean; /** Nummer der Fläche, -1: Hintergrund */ region: number; /** Prüfsumme der Farbe, aus der die Haut geschnitten ist */ sum: number };
 type Cut = { face: BufferGeometry; edge: BufferGeometry };
 type Made = { sheet: SheetId; script: Script; cloth: Map<string, Cloth>; cuts: Map<string, Cut>; ready: boolean; /** schon einmal gezeichnet */ seen: boolean };
 type Skin = Mesh<BufferGeometry, MeshLambertMaterial>;
@@ -129,7 +129,7 @@ export class Theater {
       ink.flipY = false; ink.anisotropy = 8;
       const map = new DataTexture(new Uint8Array(4), 1, 1);
       map.colorSpace = SRGBColorSpace;
-      cloth.set(name, { box, map, ink, layers, back, sum: NaN });
+      cloth.set(name, { box, map, ink, layers, back, region: own.length ? from : -1, sum: NaN });
     };
     for (const [name, p] of Object.entries(script.pieces)) {
       const c = this.snip(sheet, p, kept.get(name));
@@ -167,7 +167,7 @@ export class Theater {
   warm(): void {
     if (this.heat !== "cold" || this.shown || !this.lit()) return;
     this.heat = "busy";
-    const map = new DataTexture(new Uint8Array(4).fill(255), 1, 1), c: Cloth = { box: SHEET, map, ink: map, layers: [], back: false, sum: 0 }, all = this.samples = new Group();
+    const map = new DataTexture(new Uint8Array(4).fill(255), 1, 1), c: Cloth = { box: SHEET, map, ink: map, layers: [], back: false, region: -1, sum: 0 }, all = this.samples = new Group();
     map.colorSpace = SRGBColorSpace; map.needsUpdate = true;
     const show = (m: MeshLambertMaterial, morph = false, sheer = false) => {
       const g = new PlaneGeometry(40, 40);
@@ -210,10 +210,12 @@ export class Theater {
     return v;
   }
   /** Ein Teil neu bemalen, falls sich dort etwas geändert hat */
-  private dress(name: string, c: Cloth, paint: Uint8ClampedArray): boolean {
+  private dress(name: string, c: Cloth, paint: Uint8ClampedArray, ms = Infinity): boolean {
     const sum = this.sum(new Uint32Array(paint.buffer, paint.byteOffset, W * H), c.box);
     if (sum === c.sum) return false;
-    const img = skin(paint, c.layers, c.box, c.back), wide = name === "sky" || name === "ridge" || name === "floor", old = c.map;
+    const under = c.back || c.box.w >= W ? this.veil?.(c.region, ms) : null;
+    if (under === undefined && this.veil) return true;
+    const img = skin(paint, c.layers, c.box, c.back, under), wide = name === "sky" || name === "ridge" || name === "floor", old = c.map;
     const t = new DataTexture(new Uint8Array(img.data.buffer), img.width, img.height);
     t.colorSpace = SRGBColorSpace; t.generateMipmaps = true; t.minFilter = LinearMipmapLinearFilter; t.magFilter = LinearFilter; t.anisotropy = 8; t.needsUpdate = true;
     if (wide) for (const q of [t, c.ink]) q.wrapS = q.wrapT = MirroredRepeatWrapping;
@@ -221,6 +223,8 @@ export class Theater {
     old.dispose();
     return true;
   }
+  /** Was hinter den Figuren wirklich gemalt ist (Paper.under) */
+  veil: ((region: number, ms: number) => Uint8ClampedArray | null | undefined) | null = null;
   private round: { paint: Uint8ClampedArray; left: string[]; v: number } | null = null;
   private done = -1;
   /** In Ruhe vorarbeiten, immer nur ein kleines Stück: ausschneiden, bemalen, einmal unsichtbar zeichnen. Dann geht es nach dem Zauberstab sofort los. v: Stand des Blatts. */
@@ -235,7 +239,7 @@ export class Theater {
     }
     if (this.done === v) return;
     if (!this.round || this.round.v !== v) { this.round = { paint: paint(), left: [...this.made.cloth.keys()], v }; return; }
-    for (let n; (n = this.round.left.pop());) { const c = this.made.cloth.get(n)!; if (this.dress(n, c, this.round.paint)) { this.gl!.initTexture(c.map); return; } }
+    for (let n; (n = this.round.left.pop());) { const c = this.made.cloth.get(n)!; if (this.dress(n, c, this.round.paint, 7)) { if (c.sum !== this.sum(new Uint32Array(this.round.paint.buffer, this.round.paint.byteOffset, W * H), c.box)) this.round.left.push(n); else this.gl!.initTexture(c.map); return; } }
     if (!this.made.seen) { this.raise(sheet, this.round.paint); this.gl!.render(this.scene, this.cam); this.tidy(); this.clear(); this.made.seen = true; return; }
     this.done = v; this.round = null;
   }

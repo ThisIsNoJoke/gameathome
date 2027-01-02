@@ -57,6 +57,12 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDeleg
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) async -> (Any?, String?) {
         guard let body = message.body as? [String: Any], let what = body["do"] as? String else { return (nil, "Unbekannte Nachricht") }
         switch what {
+        case "shown":
+            NotificationCenter.default.post(name: .pageShown, object: nil)
+            return (true, nil)
+        case "hurry":
+            NotificationCenter.default.post(name: .pageTouched, object: nil)
+            return (true, nil)
         case "save":
             guard let text = body["text"] as? String else { return (false, nil) }
             do { try text.write(to: Self.artFile, atomically: true, encoding: .utf8) } catch { return (false, nil) }

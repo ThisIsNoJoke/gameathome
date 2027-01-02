@@ -84,6 +84,8 @@ export class Brush {
   /** Schon verarbeitete Zahlen aus pts */
   private at = 0;
   box: Rect | null = null;
+  /** Zeilen darüber sind schon trocken und stehen auf dem Blatt. -1: noch gar nichts. */
+  gone = -1;
   private fresh: Rect | null = null;
 
   constructor(readonly s: Stroke) {
@@ -180,7 +182,7 @@ export class Brush {
   lay(px: Uint8ClampedArray, r: Rect, mask: Stencil): void {
     const box = clip(this.box);
     if (!box) return;
-    const x0 = Math.max(r[0], box[0], mask ? mask.x : 0), y0 = Math.max(r[1], box[1], mask ? mask.y : 0), x1 = Math.min(r[2], box[2], mask ? mask.x + mask.w : W), y1 = Math.min(r[3], box[3], mask ? mask.y + mask.h : H);
+    const x0 = Math.max(r[0], box[0], mask ? mask.x : 0), y0 = Math.max(r[1], box[1], this.gone, mask ? mask.y : 0), x1 = Math.min(r[2], box[2], mask ? mask.x + mask.w : W), y1 = Math.min(r[3], box[3], mask ? mask.y + mask.h : H);
     if (x1 <= x0 || y1 <= y0) return;
     const { m, b, c } = this.room, water = this.water, wide = r[2] - r[0], own = this.rainbow ? null : RGB[this.s.color].map((v, i) => Math.min(255, v * (1 + this.mood[i])));
     let [R, G, B] = own ?? [0, 0, 0];
