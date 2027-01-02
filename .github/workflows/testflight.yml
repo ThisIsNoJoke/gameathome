@@ -83,10 +83,10 @@ jobs:
         env:
           APPLE_STORE_API_KEY: ${{ secrets.APPLE_STORE_API_KEY }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          APPLE_STORE_ISSUERID: ${{ secrets.APPLE_STORE_ISSUERID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
-          for NAME in APPLE_STORE_API_KEY ASC_KEY_ID ASC_ISSUER_ID APPLE_TEAM_ID; do
+          for NAME in APPLE_STORE_API_KEY ASC_KEY_ID APPLE_STORE_ISSUERID APPLE_TEAM_ID; do
             if [ -z "${!NAME}" ]; then echo "::error::Secret $NAME fehlt im Environment testflight"; exit 1; fi
           done
           cd "$RUNNER_TEMP"
@@ -109,4 +109,4 @@ jobs:
             -allowProvisioningUpdates \
             -authenticationKeyPath "$KEY" \
             -authenticationKeyID "$ASC_KEY_ID" \
-            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+            -authenticationKeyIssuerID "$APPLE_STORE_ISSUERID"
